@@ -1,0 +1,230 @@
+import { describe, expect, it } from 'vitest';
+import { splitHunks } from '../diff';
+import { ObjectStore, SandboxRepo, type Tree } from './repo';
+
+const me = { name: 'Demo Kitten', email: 'demo@gitkitten.test' };
+const file = (n: number, edits: Record<number, string> = {}) =>
+  Array.from({ length: n }, (_, i) => `${edits[i + 1] ?? `line ${i + 1}`}\n`).join('');
+
+function repo(tree: Tree = { 'cat.txt': file(30), 'dog.txt': 'woof\n' }) {
+  const store = new ObjectStore();
+  const r = new SandboxRepo('/sandbox/test', store, me);
+  const base = store.create(tree, 'base', [], me);
+  r.refs.set('refs/heads/main', base);
+  r.index = { ...tree };
+  r.worktree = { ...tree };
+  return r;
+}
+const run = (r: SandboxRepo, action: string, value?: string, paths?: string[]) =>
+  r.mutate({ action, value, paths });
+const error = (fn: () => unknown) => {
+  try {
+    fn();
+  } catch (e) {
+    return (e as { message: string }).message;
+  }
+  throw new Error('expected an error');
+};
+const commit = (r: SandboxRepo, path: string, text: string, message = text) => {
+  r.worktree[path] = text;
+  run(r, 'commit_selected', message, [path]);
+};
+
+describe('sandbox repository', () => {
+  it('reports porcelain-style status and commits selected files', () => {
+    const r = repo();
+    r.worktree['cat.txt'] = file(30, { 1: 'changed' });
+    r.worktree['new.txt'] = 'hello\n';
+    run(r, 'stage', undefined, ['cat.txt']);
+    r.worktree['cat.txt'] = file(30, { 1: 'changed', 5: 'again' });
+    expect(r.status().map((f) => [f.path, f.index + f.worktree])).toEqual([
+      ['cat.txt', 'MM'],
+      ['new.txt', '??'],
+    ]);
+    run(r, 'commit_selected', 'Add new', ['new.txt']);
+    expect(r.history(5)[0].subject).toBe('Add new');
+    expect(r.status().map((f) => f.path)).toEqual(['cat.txt']);
+    expect(r.index['cat.txt']).toBe(file(30, { 1: 'changed' }));
+  });
+
+  it('commits chosen hunks and leaves the rest pending', () => {
+    const r = repo();
+    r.worktree['cat.txt'] = file(30, { 2: 'top', 28: 'bottom' });
+    const [, bottom] = splitHunks(r.diff('cat.txt', 'working').text).hunks;
+    r.mutate({
+      action: 'commit_selected',
+      value: 'Top',
+      paths: ['cat.txt'],
+      hunks: [{ path: 'cat.txt', exclude: [bottom] }],
+    });
+    expect(r.headTree()['cat.txt']).toBe(file(30, { 2: 'top' }));
+    expect(splitHunks(r.diff('cat.txt', 'working').text).hunks).toEqual([bottom]);
+    expect(
+      error(() =>
+        r.mutate({
+          action: 'commit_selected',
+          value: 'x',
+          paths: ['cat.txt'],
+          hunks: [{ path: 'cat.txt', exclude: ['@@ -1 +1 @@'] }],
+        }),
+      ),
+    ).toMatch(/changed since/);
+  });
+
+  it('switches branches, carrying unrelated edits and refusing overwrites', () => {
+    const r = repo();
+    run(r, 'branch_create', 'feature');
+    commit(r, 'cat.txt', file(30, { 3: 'feature' }));
+    run(r, 'checkout', 'main');
+    expect(r.worktree['cat.txt']).toBe(file(30));
+    r.worktree['dog.txt'] = 'bark\n';
+    run(r, 'checkout', 'feature');
+    expect(r.worktree['dog.txt']).toBe('bark\n');
+    r.worktree['cat.txt'] = 'mine\n';
+    expect(error(() => run(r, 'checkout', 'main'))).toMatch(/would be overwritten/);
+  });
+
+  it('merges cleanly, then stops on a conflict that the editor resolves', () => {
+    const r = repo();
+    run(r, 'branch_create', 'feature');
+    commit(r, 'cat.txt', file(30, { 3: 'feature' }));
+    run(r, 'checkout', 'main');
+    commit(r, 'cat.txt', file(30, { 27: 'main' }));
+    run(r, 'merge', 'refs/heads/feature');
+    expect(r.headTree()['cat.txt']).toBe(file(30, { 3: 'feature', 27: 'main' }));
+    expect(r.history(1)[0].parents).toHaveLength(2);
+
+    run(r, 'checkout', 'feature');
+    commit(r, 'dog.txt', 'feature dog\n');
+    run(r, 'checkout', 'main');
+    commit(r, 'dog.txt', 'main dog\n');
+    expect(error(() => run(r, 'merge', 'refs/heads/feature'))).toMatch(
+      /CONFLICT \(content\): Merge conflict in dog.txt/,
+    );
+    expect(r.snapshot().operation).toBe('merge');
+    expect(r.status().find((f) => f.path === 'dog.txt')).toMatchObject({
+      index: 'U',
+      worktree: 'U',
+    });
+    const text = r.conflictFile('dog.txt').text!;
+    expect(text).toBe('<<<<<<< HEAD\nmain dog\n=======\nfeature dog\n>>>>>>> feature\n');
+    expect(error(() => run(r, 'operation_continue'))).toMatch(/unmerged/);
+    expect(() =>
+      r.mutate({ action: 'conflict_resolve', value: 'x', paths: ['dog.txt'], expected: 'stale' }),
+    ).toThrow();
+    r.mutate({
+      action: 'conflict_resolve',
+      value: 'both dogs\n',
+      paths: ['dog.txt'],
+      expected: text,
+    });
+    run(r, 'operation_continue');
+    expect(r.snapshot().operation).toBeNull();
+    expect(r.headTree()['dog.txt']).toBe('both dogs\n');
+  });
+
+  it('cherry-picks, and can skip or abort a conflicting pick', () => {
+    const r = repo();
+    run(r, 'branch_create', 'feature');
+    commit(r, 'cat.txt', file(30, { 3: 'feature' }), 'Feature cat');
+    const pick = r.headOid()!;
+    commit(r, 'dog.txt', 'feature dog\n', 'Feature dog');
+    const conflicting = r.headOid()!;
+    run(r, 'checkout', 'main');
+    run(r, 'cherry_pick', pick);
+    expect(r.history(1)[0].subject).toBe('Feature cat');
+    commit(r, 'dog.txt', 'main dog\n');
+    const tip = r.headOid();
+    expect(error(() => run(r, 'cherry_pick', conflicting))).toMatch(/could not apply/);
+    expect(r.snapshot().operation).toBe('cherry-pick');
+    run(r, 'operation_abort');
+    expect([r.headOid(), r.snapshot().operation, r.worktree['dog.txt']]).toEqual([
+      tip,
+      null,
+      'main dog\n',
+    ]);
+    expect(() => run(r, 'cherry_pick', conflicting)).toThrow();
+    r.mutate({ action: 'conflict_take', value: 'theirs', paths: ['dog.txt'] });
+    run(r, 'operation_continue');
+    expect(r.history(1)[0].subject).toBe('Feature dog');
+  });
+
+  it('rebases a branch, stopping on conflicts and continuing or aborting', () => {
+    const r = repo();
+    run(r, 'branch_create', 'feature');
+    commit(r, 'cat.txt', file(30, { 3: 'feature' }), 'Feature cat');
+    commit(r, 'dog.txt', 'feature dog\n', 'Feature dog');
+    run(r, 'checkout', 'main');
+    commit(r, 'cat.txt', file(30, { 27: 'main' }), 'Main cat');
+    run(r, 'checkout', 'feature');
+    const orig = r.headOid();
+    run(r, 'rebase', 'refs/heads/main');
+    expect(r.history(3, 'feature').map((c) => c.subject)).toEqual([
+      'Feature dog',
+      'Feature cat',
+      'Main cat',
+    ]);
+    expect(r.snapshot().branch).toBe('feature');
+    expect(run(r, 'rebase', 'main')).toMatch(/up to date/);
+
+    run(r, 'checkout', 'main');
+    commit(r, 'dog.txt', 'main dog\n', 'Main dog');
+    run(r, 'checkout', 'feature');
+    const before = r.headOid();
+    expect(error(() => run(r, 'rebase', 'main'))).toMatch(/could not apply .*Feature dog/);
+    expect(r.snapshot()).toMatchObject({ operation: 'rebase', branch: 'Detached HEAD' });
+    run(r, 'operation_abort');
+    expect([r.headOid(), r.snapshot().branch]).toEqual([before, 'feature']);
+    expect(orig).not.toBe(before);
+
+    expect(() => run(r, 'rebase', 'main')).toThrow();
+    r.mutate({ action: 'conflict_take', value: 'theirs', paths: ['dog.txt'] });
+    run(r, 'operation_continue');
+    expect(r.snapshot().operation).toBeNull();
+    expect(r.history(3, 'feature').map((c) => c.subject)).toEqual([
+      'Feature dog',
+      'Feature cat',
+      'Main dog',
+    ]);
+  });
+
+  it('stashes and restores work, including untracked files', () => {
+    const r = repo();
+    r.worktree['cat.txt'] = 'edited\n';
+    r.worktree['new.txt'] = 'new\n';
+    run(r, 'stash_save', 'wip');
+    expect(r.status()).toEqual([]);
+    expect(r.snapshot().stashes).toEqual([{ name: 'stash@{0}', message: 'On main: wip' }]);
+    run(r, 'stash_pop', 'stash@{0}');
+    expect([r.worktree['cat.txt'], r.worktree['new.txt'], r.stashes.length]).toEqual([
+      'edited\n',
+      'new\n',
+      0,
+    ]);
+  });
+
+  it('pushes, fetches and pulls through a simulated remote', () => {
+    const r = repo();
+    r.remote = { url: 'https://github.com/kitten/cat.git', refs: new Map() };
+    expect(r.snapshot().upstream).toBeNull();
+    run(r, 'push', 'origin');
+    expect(r.snapshot()).toMatchObject({ upstream: 'origin/main', ahead: 0, behind: 0 });
+    commit(r, 'dog.txt', 'local\n');
+    expect(r.snapshot().ahead).toBe(1);
+    const theirs = r.store.create(
+      { ...r.store.get(r.remote.refs.get('main')!).tree, 'x.txt': 'x\n' },
+      'Teammate',
+      [r.remote.refs.get('main')!],
+      me,
+    );
+    r.remote.refs.set('main', theirs);
+    expect(error(() => run(r, 'push'))).toMatch(/rejected/);
+    run(r, 'fetch');
+    expect(r.snapshot()).toMatchObject({ ahead: 1, behind: 1 });
+    expect(error(() => run(r, 'pull'))).toMatch(/Not possible to fast-forward/);
+    run(r, 'pull_merge');
+    run(r, 'push');
+    expect(r.snapshot()).toMatchObject({ ahead: 0, behind: 0 });
+    expect(r.worktree['x.txt']).toBe('x\n');
+  });
+});

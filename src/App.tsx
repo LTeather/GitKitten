@@ -35,7 +35,7 @@ import { ChangesPanel } from './components/ChangesPanel';
 import { DiffViewer } from './components/DiffViewer';
 import { ConflictEditor } from './components/ConflictEditor';
 import { GitHubPanel } from './components/GitHubPanel';
-import { demoCommits, demoSnapshot } from './demo';
+import { inSandbox } from './sandbox/flag';
 import {
   errorMessage,
   isConflicted,
@@ -69,7 +69,6 @@ export default function App() {
   );
   const repo = useRepository(reportError);
   const auth = useGitHubAuth();
-  const [demo, setDemo] = useState(false);
   const [selected, setSelected] = useState<string | null>(null);
   const [details, setDetails] = useState<CommitDetails | null>(null);
   const [file, setFile] = useState<FileSelection | null>(null);
@@ -91,8 +90,8 @@ export default function App() {
   );
   const detailRequest = useRef(0);
   const diffRequest = useRef(0);
-  const snapshot = demo ? demoSnapshot : auth.account ? repo.snapshot : null;
-  const commits = demo ? demoCommits : repo.commits;
+  const snapshot = auth.account ? repo.snapshot : null;
+  const commits = repo.commits;
   const selectedCommit = commits.find((commit) => commit.oid === selected);
   const commitSelection = useCommitSelection(snapshot?.files, snapshot?.root);
   // Hunks of the previewed working file that can be committed one by one.
@@ -155,7 +154,7 @@ export default function App() {
   // A sign-in during this run leaves the welcome screen in place.
   useEffect(() => {
     if (!desktop || restored.current || auth.checking) return;
-    if (!auth.account || demo || repo.path) {
+    if (!auth.account || repo.path) {
       restored.current = true;
       return;
     }
@@ -164,7 +163,7 @@ export default function App() {
     const last = environment.settings.recentRepositories[0];
     if (last) void openRepository(last);
     // openRepository reads current state; this runs once per session.
-  }, [environmentLoaded, auth.checking, auth.account, demo, repo.path]);
+  }, [environmentLoaded, auth.checking, auth.account, repo.path]);
 
   useEffect(() => {
     const oid = pendingCommit.current;
@@ -174,14 +173,14 @@ export default function App() {
   }, [repo.commits]);
 
   useEffect(() => {
-    if (!repo.path || demo || !auth.account) return;
+    if (!repo.path || !auth.account) return;
     saveView(repo.path, {
       reference: repo.reference,
       panel: githubVisible ? 'github' : 'changes',
       commit: selected ?? pendingCommit.current,
       pullRequest,
     });
-  }, [repo.path, repo.reference, githubVisible, selected, pullRequest, demo, auth.account]);
+  }, [repo.path, repo.reference, githubVisible, selected, pullRequest, auth.account]);
 
   // A dialog only shows errors raised while it is open.
   useEffect(() => setError(''), [dialog]);
@@ -200,7 +199,6 @@ export default function App() {
   async function openRepository(path: string) {
     if (!requireAccount()) return;
     try {
-      setDemo(false);
       setSelected(null);
       setFile(null);
       setError('');
@@ -256,10 +254,6 @@ export default function App() {
   }
 
   const mutate = async (request: Mutation) => {
-    if (demo) {
-      toast.info('This is a read-only demo. Open a repository in the desktop app to make changes.');
-      return false;
-    }
     if (!requireAccount()) return false;
     const done = await repo.mutate(request);
     const message = done && mutationSuccess(request);
@@ -289,10 +283,6 @@ export default function App() {
     setDetails(null);
     setFile(null);
     if (!selected) return;
-    if (demo) {
-      setDetails({ message: selectedCommit?.subject || '', files: demoSnapshot.files });
-      return;
-    }
     void api
       .details(repo.path, selected)
       .then((details) => {
@@ -301,20 +291,12 @@ export default function App() {
       .catch((error) => {
         if (request === detailRequest.current) reportError(errorMessage(error));
       });
-  }, [selected, repo.path, demo, reportError]); // selectedCommit is derived from the selected ID.
+  }, [selected, repo.path, reportError]);
 
   useEffect(() => {
     const request = ++diffRequest.current;
     setDiff(null);
     if (!file || file.source === 'conflict') return;
-    if (demo) {
-      setDiff({
-        text: 'diff --git a/README.md b/README.md\n--- a/README.md\n+++ b/README.md\n@@ -1,3 +1,4 @@\n # Idle Airways\n-A little airport simulator.\n+A little airport simulator, with room to grow.\n+Watch your next adventure take off.\n ',
-        binary: false,
-        truncated: false,
-      });
-      return;
-    }
     void api
       .diff(repo.path, file.file.path, file.source, file.oid)
       .then((diff) => {
@@ -326,7 +308,7 @@ export default function App() {
           setDiff({ text: errorMessage(error), binary: true, truncated: false });
         }
       });
-  }, [file, repo.path, repo.snapshot, demo, reportError]);
+  }, [file, repo.path, repo.snapshot, reportError]);
 
   useEffect(() => {
     const keydown = (event: KeyboardEvent) => {
@@ -426,7 +408,14 @@ export default function App() {
           </span>
         </div>
         <div className="header-right">
-          {demo && <span className="demo-badge">READ-ONLY DEMO</span>}
+          {inSandbox() && (
+            <span
+              className="demo-badge"
+              title="Git and GitHub are simulated in this browser tab. Nothing reaches your files or the network. Reload to start over."
+            >
+              BROWSER SANDBOX
+            </span>
+          )}
           {auth.account ? (
             <AccountMenu
               account={auth.account}
@@ -457,7 +446,7 @@ export default function App() {
             key={snapshot.root}
             snapshot={snapshot}
             recentRepositories={environment.settings.recentRepositories}
-            busy={!!repo.busy || demo}
+            busy={!!repo.busy}
             onOpen={chooseRepository}
             onClone={() => clone()}
             onRecent={openRepository}
@@ -469,7 +458,7 @@ export default function App() {
             <Sidebar
               snapshot={snapshot}
               reference={repo.reference}
-              busy={!!repo.busy || demo}
+              busy={!!repo.busy}
               onReference={repo.setReference}
               onMutate={mutate}
               onInput={input}
@@ -505,7 +494,7 @@ export default function App() {
                 </div>
                 <button
                   title="Refresh repository"
-                  disabled={repo.loading || demo}
+                  disabled={repo.loading}
                   onClick={() => void repo.refresh()}
                 >
                   <RefreshCw className={repo.loading ? 'spinning' : ''} size={15} />
@@ -539,7 +528,7 @@ export default function App() {
                   setSelected(oid);
                   setGithubVisible(false);
                 }}
-                hasMore={!demo && repo.hasMore}
+                hasMore={repo.hasMore}
                 onLoadMore={repo.loadMore}
                 loading={repo.loading}
                 query={query}
@@ -548,12 +537,8 @@ export default function App() {
                 <ConflictEditor
                   key={file.file.path}
                   path={file.file.path}
-                  busy={!!repo.busy || demo}
-                  load={() =>
-                    demo
-                      ? Promise.reject(new Error('Conflicts are not part of the read-only demo.'))
-                      : api.conflictFile(repo.path, file.file.path)
-                  }
+                  busy={!!repo.busy}
+                  load={() => api.conflictFile(repo.path, file.file.path)}
                   onMutate={mutate}
                   onConfirm={confirm}
                   onClose={() => setFile(null)}
@@ -576,7 +561,7 @@ export default function App() {
                           !commitSelection.excluded[file.file.path]?.includes(hunk),
                         onToggle: (hunk) =>
                           commitSelection.toggleHunk(file.file.path, hunk, workingHunks),
-                        disabled: !!repo.busy || demo || !!snapshot.operation,
+                        disabled: !!repo.busy || !!snapshot.operation,
                       }
                     }
                     onClose={() => setFile(null)}
@@ -622,8 +607,8 @@ export default function App() {
                   details={details}
                   branch={snapshot.branch}
                   cherryPickBlocked={
-                    repo.busy || demo
-                      ? 'Unavailable while busy or in the read-only demo'
+                    repo.busy
+                      ? 'Unavailable while busy'
                       : snapshot.operation
                         ? `Finish the ${snapshot.operation} in progress first`
                         : selectedCommit.parents.length > 1
@@ -651,7 +636,7 @@ export default function App() {
                   selection={commitSelection}
                   selectedPath={file?.file.path}
                   avatarUrl={auth.account?.avatarUrl}
-                  busy={!!repo.busy || demo}
+                  busy={!!repo.busy}
                   onFile={setFile}
                   onMutate={mutate}
                   onConfirm={confirm}
@@ -667,7 +652,6 @@ export default function App() {
           onOpen={chooseRepository}
           onClone={() => clone()}
           onInitialize={initializeRepository}
-          onDemo={() => setDemo(true)}
           onRecent={openRepository}
           onGitHub={() => setGithubVisible(true)}
         />

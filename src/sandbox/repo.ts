@@ -1,0 +1,864 @@
+// An in-memory Git repository for the browser sandbox. It mirrors the command
+// contracts of src-tauri/src/git.rs closely enough to drive the real UI.
+import type {
+  Commit,
+  CommitDetails,
+  ConflictFile,
+  Diff,
+  FileChange,
+  Mutation,
+  Snapshot,
+} from '../types';
+import { lineCounts, merge3, patch, withoutHunks } from './diff';
+
+export type Tree = Record<string, string>;
+export interface StoredCommit {
+  oid: string;
+  parents: string[];
+  author: string;
+  email: string;
+  date: number;
+  message: string;
+  tree: Tree;
+}
+export interface Person {
+  name: string;
+  email: string;
+}
+
+export const fail = (message: string, code = 'git_failed') => {
+  throw { code, message };
+};
+
+/** Commits shared by every sandbox repository and the simulated GitHub server. */
+export class ObjectStore {
+  commits = new Map<string, StoredCommit>();
+  private counter = 0;
+  /** Commit timestamps move forward even when several are made in one millisecond. */
+  private clock = 0;
+
+  create(tree: Tree, message: string, parents: string[], author: Person, date?: number) {
+    this.counter++;
+    let hash = 0x811c9dc5 ^ this.counter;
+    const seed = `${message}${parents.join()}${this.counter}`;
+    let oid = '';
+    while (oid.length < 40) {
+      for (const char of seed) hash = Math.imul(hash ^ char.charCodeAt(0), 16777619) >>> 0;
+      oid += hash.toString(16).padStart(8, '0');
+    }
+    this.clock = Math.max(this.clock + 1, date ?? Date.now());
+    const commit: StoredCommit = {
+      oid: oid.slice(0, 40),
+      parents,
+      author: author.name,
+      email: author.email,
+      date: date ?? this.clock,
+      message,
+      tree: { ...tree },
+    };
+    this.commits.set(commit.oid, commit);
+    return commit.oid;
+  }
+  get(oid: string) {
+    const commit = this.commits.get(oid);
+    if (!commit) fail(`fatal: bad object ${oid}`);
+    return commit!;
+  }
+  ancestors(oid: string) {
+    const seen = new Set<string>();
+    const queue = [oid];
+    while (queue.length) {
+      const next = queue.pop()!;
+      if (seen.has(next)) continue;
+      seen.add(next);
+      queue.push(...this.get(next).parents);
+    }
+    return seen;
+  }
+  isAncestor(ancestor: string, of: string) {
+    return this.ancestors(of).has(ancestor);
+  }
+  mergeBase(a: string, b: string) {
+    const fromA = this.ancestors(a);
+    const candidates = [...this.ancestors(b)].filter((oid) => fromA.has(oid));
+    return candidates.sort((x, y) => this.get(y).date - this.get(x).date)[0] ?? null;
+  }
+  /** Commits reachable from `tip` but not from `exclude`. */
+  only(tip: string, exclude: string | null) {
+    const skip = exclude ? this.ancestors(exclude) : new Set<string>();
+    return [...this.ancestors(tip)].filter((oid) => !skip.has(oid));
+  }
+}
+
+/** Merge two trees against a base, file by file. */
+export function mergeTrees(
+  base: Tree,
+  ours: Tree,
+  theirs: Tree,
+  labels: { ours: string; theirs: string },
+) {
+  const tree: Tree = {};
+  const conflicts = new Map<string, Stages>();
+  const worktree: Tree = {};
+  for (const path of new Set([
+    ...Object.keys(base),
+    ...Object.keys(ours),
+    ...Object.keys(theirs),
+  ])) {
+    const [b, o, t] = [base[path] ?? null, ours[path] ?? null, theirs[path] ?? null];
+    const merged = merge3(b, o, t, labels);
+    if (merged.conflict) {
+      conflicts.set(path, { base: b, ours: o, theirs: t });
+      if (merged.text !== null) worktree[path] = merged.text;
+    } else if (merged.text !== null) {
+      tree[path] = merged.text;
+      worktree[path] = merged.text;
+    }
+  }
+  return { tree, worktree, conflicts };
+}
+
+interface Stages {
+  base: string | null;
+  ours: string | null;
+  theirs: string | null;
+}
+type Operation =
+  | { kind: 'merge'; other: string; label: string }
+  | { kind: 'cherry-pick'; oid: string }
+  | { kind: 'rebase'; branch: string; orig: string; todo: string[]; stopped: string };
+
+/** The simulated server side of a remote, owned by the GitHub simulation. */
+export interface RemoteServer {
+  url: string;
+  refs: Map<string, string>;
+}
+
+const subject = (message: string) => message.split('\n')[0];
+const short = (oid: string) => oid.slice(0, 7);
+const sameTree = (a: Tree, b: Tree) => {
+  const keys = Object.keys(a);
+  return keys.length === Object.keys(b).length && keys.every((key) => a[key] === b[key]);
+};
+
+export class SandboxRepo {
+  refs = new Map<string, string>();
+  head: { branch: string } | { detached: string } = { branch: 'main' };
+  index: Tree = {};
+  worktree: Tree = {};
+  conflicts = new Map<string, Stages>();
+  operation: Operation | null = null;
+  stashes: { message: string; index: Tree; worktree: Tree }[] = [];
+  upstreams = new Map<string, string>();
+  remote: RemoteServer | null = null;
+
+  constructor(
+    public root: string,
+    public store: ObjectStore,
+    public user: Person,
+  ) {}
+
+  // ----- reading -----------------------------------------------------------
+
+  headOid(): string | null {
+    return 'branch' in this.head
+      ? (this.refs.get(`refs/heads/${this.head.branch}`) ?? null)
+      : this.head.detached;
+  }
+  headTree(): Tree {
+    const oid = this.headOid();
+    return oid ? this.store.get(oid).tree : {};
+  }
+  branch() {
+    return 'branch' in this.head ? this.head.branch : null;
+  }
+  resolve(name: string): string {
+    if (/^[0-9a-f]{40}$/.test(name) && this.store.commits.has(name)) return name;
+    if (name === 'HEAD') {
+      const oid = this.headOid();
+      if (oid) return oid;
+    }
+    for (const candidate of [
+      name,
+      `refs/heads/${name}`,
+      `refs/tags/${name}`,
+      `refs/remotes/${name}`,
+    ]) {
+      const oid = this.refs.get(candidate);
+      if (oid) return oid;
+    }
+    return fail(
+      `fatal: '${name}' is not a commit and a branch cannot be created from it`,
+      'invalid_ref',
+    );
+  }
+
+  status(): FileChange[] {
+    const head = this.headTree();
+    const paths = new Set([
+      ...Object.keys(head),
+      ...Object.keys(this.index),
+      ...Object.keys(this.worktree),
+      ...this.conflicts.keys(),
+    ]);
+    const files: FileChange[] = [];
+    for (const path of [...paths].sort()) {
+      const stages = this.conflicts.get(path);
+      if (stages) {
+        const code = stages.ours === null ? 'DU' : stages.theirs === null ? 'UD' : 'UU';
+        files.push({ path, originalPath: null, index: code[0], worktree: code[1] });
+        continue;
+      }
+      const [h, i, w] = [head[path], this.index[path], this.worktree[path]];
+      let x = ' ';
+      let y = ' ';
+      if (i === undefined && h === undefined) {
+        if (w === undefined) continue;
+        x = y = '?';
+      } else {
+        x = h === undefined ? 'A' : i === undefined ? 'D' : h === i ? ' ' : 'M';
+        y = i === undefined ? ' ' : w === undefined ? 'D' : w === i ? ' ' : 'M';
+      }
+      if (x === ' ' && y === ' ') continue;
+      files.push({
+        path,
+        originalPath: null,
+        index: x,
+        worktree: y,
+        ...lineCounts(h ?? null, w ?? null),
+      });
+    }
+    return files;
+  }
+
+  snapshot(): Snapshot {
+    const branch = this.branch();
+    const upstream = branch ? this.upstreams.get(branch) : undefined;
+    const upstreamOid = upstream ? this.refs.get(`refs/remotes/${upstream}`) : undefined;
+    const headOid = this.headOid();
+    const count = (tip: string | null | undefined, exclude: string | null | undefined) =>
+      tip ? this.store.only(tip, exclude ?? null).length : 0;
+    const order = (name: string) =>
+      name.startsWith('refs/heads/') ? 0 : name.startsWith('refs/remotes/') ? 1 : 2;
+    return {
+      root: this.root,
+      branch: branch ?? 'Detached HEAD',
+      files: this.status(),
+      references: [...this.refs]
+        .sort(([a], [b]) => order(a) - order(b) || a.localeCompare(b))
+        .map(([name, oid]) => ({
+          name,
+          oid,
+          current: branch !== null && name === `refs/heads/${branch}`,
+        })),
+      stashes: this.stashes.map((stash, index) => ({
+        name: `stash@{${index}}`,
+        message: stash.message,
+      })),
+      operation: this.operation?.kind ?? null,
+      upstream: upstreamOid ? upstream! : null,
+      ahead: upstreamOid ? count(headOid, upstreamOid) : 0,
+      behind: upstreamOid ? count(upstreamOid, headOid) : 0,
+      remotes: this.remote ? ['origin'] : [],
+    };
+  }
+
+  history(limit: number, reference?: string | null): Commit[] {
+    const starts = reference
+      ? [this.resolve(reference)]
+      : [...new Set([...this.refs.values(), this.headOid()].filter((oid): oid is string => !!oid))];
+    const all = new Set<string>();
+    for (const start of starts) for (const oid of this.store.ancestors(start)) all.add(oid);
+    return [...all]
+      .map((oid) => this.store.get(oid))
+      .sort((a, b) => b.date - a.date)
+      .slice(0, limit)
+      .map((commit) => ({
+        oid: commit.oid,
+        parents: commit.parents,
+        author: commit.author,
+        email: commit.email,
+        date: new Date(commit.date).toISOString(),
+        subject: subject(commit.message),
+      }));
+  }
+
+  details(oid: string): CommitDetails {
+    const commit = this.store.get(oid);
+    const parent = commit.parents[0] ? this.store.get(commit.parents[0]).tree : {};
+    const files: FileChange[] = [];
+    for (const path of [...new Set([...Object.keys(parent), ...Object.keys(commit.tree)])].sort()) {
+      const [before, after] = [parent[path] ?? null, commit.tree[path] ?? null];
+      if (before === after) continue;
+      files.push({
+        path,
+        originalPath: null,
+        index: before === null ? 'A' : after === null ? 'D' : 'M',
+        worktree: ' ',
+        ...lineCounts(before, after),
+      });
+    }
+    return { message: commit.message, files };
+  }
+
+  diff(file: string, source: string, oid?: string | null): Diff {
+    const head = this.headTree();
+    const text = (() => {
+      switch (source) {
+        case 'untracked':
+          return this.worktree[file] ?? fail(`${file} no longer exists.`);
+        case 'working':
+          return patch(file, head[file] ?? null, this.worktree[file] ?? null);
+        case 'staged':
+          return patch(file, head[file] ?? null, this.index[file] ?? null);
+        case 'unstaged':
+          return patch(file, this.index[file] ?? null, this.worktree[file] ?? null);
+        case 'commit': {
+          const commit = this.store.get(oid ?? '');
+          const parent = commit.parents[0] ? this.store.get(commit.parents[0]).tree : {};
+          return patch(file, parent[file] ?? null, commit.tree[file] ?? null);
+        }
+        default:
+          return fail('Unknown diff source', 'invalid_request');
+      }
+    })();
+    return { text, binary: false, truncated: false };
+  }
+
+  conflictFile(file: string): ConflictFile {
+    const stages = this.conflicts.get(file);
+    if (!stages) return fail(`${file} is no longer conflicted.`, 'not_conflicted');
+    return {
+      text: this.worktree[file] ?? null,
+      binary: false,
+      tooLarge: false,
+      ours: stages.ours !== null,
+      theirs: stages.theirs !== null,
+    };
+  }
+
+  // ----- writing helpers ---------------------------------------------------
+
+  private setHead(oid: string) {
+    if ('branch' in this.head) this.refs.set(`refs/heads/${this.head.branch}`, oid);
+    else this.head = { detached: oid };
+  }
+  /** Make index and worktree match `tree`. Work out `keep` before moving HEAD. */
+  private reset(tree: Tree, keep = this.untracked()) {
+    this.index = { ...tree };
+    this.worktree = { ...tree, ...keep };
+    this.conflicts.clear();
+  }
+  private untracked(): Tree {
+    const head = this.headTree();
+    return Object.fromEntries(
+      Object.entries(this.worktree).filter(
+        ([path]) => head[path] === undefined && this.index[path] === undefined,
+      ),
+    );
+  }
+  private commit(tree: Tree, message: string, parents: string[], author = this.user) {
+    const oid = this.store.create(tree, message, parents, author);
+    this.setHead(oid);
+    return oid;
+  }
+  private requireClean(action: string) {
+    if (this.status().some((file) => file.index !== '?'))
+      fail(
+        `error: Your local changes would be overwritten by ${action}.\nCommit or stash them first.`,
+      );
+  }
+  /** Apply a merge result; returns a Git-style conflict error message, if any. */
+  private applyMerge(result: ReturnType<typeof mergeTrees>, what: string) {
+    const untracked = this.untracked();
+    this.index = { ...result.tree };
+    this.worktree = { ...untracked, ...result.worktree };
+    this.conflicts = result.conflicts;
+    if (!result.conflicts.size) return null;
+    return [
+      ...[...result.conflicts.keys()].map(
+        (path) => `CONFLICT (content): Merge conflict in ${path}`,
+      ),
+      what,
+    ].join('\n');
+  }
+  private pick(oid: string, ontoTree: Tree) {
+    const commit = this.store.get(oid);
+    const base = commit.parents[0] ? this.store.get(commit.parents[0]).tree : {};
+    return mergeTrees(base, ontoTree, commit.tree, {
+      ours: 'HEAD',
+      theirs: `${short(oid)} (${subject(commit.message)})`,
+    });
+  }
+
+  private checkoutTree(target: Tree) {
+    const head = this.headTree();
+    const dirty = this.status().filter((file) => file.index !== '?');
+    const blocked = dirty.filter((file) => head[file.path] !== target[file.path]);
+    if (blocked.length)
+      fail(
+        `error: Your local changes to the following files would be overwritten by checkout:\n${blocked
+          .map((file) => `\t${file.path}`)
+          .join('\n')}\nPlease commit your changes or stash them before you switch branches.`,
+      );
+    const index = { ...target };
+    const worktree = { ...target, ...this.untracked() };
+    for (const file of dirty) {
+      if (this.index[file.path] === undefined) delete index[file.path];
+      else index[file.path] = this.index[file.path];
+      if (this.worktree[file.path] === undefined) delete worktree[file.path];
+      else worktree[file.path] = this.worktree[file.path];
+    }
+    this.index = index;
+    this.worktree = worktree;
+  }
+
+  private switchTo(branch: string) {
+    const oid =
+      this.refs.get(`refs/heads/${branch}`) ??
+      fail(`fatal: invalid reference: ${branch}`, 'invalid_ref');
+    this.checkoutTree(this.store.get(oid).tree);
+    this.head = { branch };
+    return `Switched to branch '${branch}'`;
+  }
+
+  private continueRebase(op: Extract<Operation, { kind: 'rebase' }>): string {
+    while (op.todo.length) {
+      const oid = op.todo.shift()!;
+      op.stopped = oid;
+      const commit = this.store.get(oid);
+      const result = this.pick(oid, this.headTree());
+      const conflict = this.applyMerge(
+        result,
+        `error: could not apply ${short(oid)}... ${subject(commit.message)}`,
+      );
+      if (conflict) fail(conflict);
+      // Commits whose changes are already present are dropped, as Git does.
+      if (!sameTree(result.tree, this.headTree()))
+        this.commit(result.tree, commit.message, [this.headOid()!], {
+          name: commit.author,
+          email: commit.email,
+        });
+    }
+    this.refs.set(`refs/heads/${op.branch}`, this.headOid()!);
+    this.head = { branch: op.branch };
+    this.operation = null;
+    return `Successfully rebased and updated refs/heads/${op.branch}.`;
+  }
+
+  // ----- remote ------------------------------------------------------------
+
+  fetch() {
+    if (!this.remote) fail("fatal: 'origin' does not appear to be a git repository");
+    for (const name of [...this.refs.keys()])
+      if (name.startsWith('refs/remotes/origin/') && !name.includes('/pull/')) {
+        const branch = name.slice('refs/remotes/origin/'.length);
+        if (!this.remote!.refs.has(branch)) this.refs.delete(name);
+      }
+    for (const [branch, oid] of this.remote!.refs)
+      this.refs.set(`refs/remotes/origin/${branch}`, oid);
+    return '';
+  }
+
+  private push(value: string) {
+    const branch = this.branch() ?? fail('fatal: You are not currently on a branch.');
+    const upstream = this.upstreams.get(branch);
+    if (!upstream && value !== 'origin') fail('Select a configured remote.', 'invalid_request');
+    if (!this.remote) fail("fatal: 'origin' does not appear to be a git repository");
+    const target = upstream ? upstream.slice('origin/'.length) : branch;
+    const tip = this.headOid()!;
+    const current = this.remote!.refs.get(target);
+    if (current && !this.store.isAncestor(current, tip))
+      fail(
+        `To ${this.remote!.url}\n ! [rejected]        ${branch} -> ${target} (fetch first)\nerror: failed to push some refs. Pull first to include the remote changes.`,
+      );
+    this.remote!.refs.set(target, tip);
+    this.refs.set(`refs/remotes/origin/${target}`, tip);
+    if (!upstream) this.upstreams.set(branch, `origin/${target}`);
+    return '';
+  }
+
+  private mergeRef(name: string, label: string) {
+    const other = this.resolve(name);
+    const head = this.headOid() ?? fail('fatal: You have no commits yet.');
+    if (this.store.isAncestor(other, head)) return 'Already up to date.';
+    this.requireClean('merge');
+    if (this.store.isAncestor(head, other)) {
+      const keep = this.untracked();
+      this.setHead(other);
+      this.reset(this.store.get(other).tree, keep);
+      return `Fast-forward to ${short(other)}`;
+    }
+    const base = this.store.mergeBase(head, other);
+    const result = mergeTrees(
+      base ? this.store.get(base).tree : {},
+      this.headTree(),
+      this.store.get(other).tree,
+      {
+        ours: 'HEAD',
+        theirs: label,
+      },
+    );
+    const conflict = this.applyMerge(
+      result,
+      'Automatic merge failed; fix conflicts and then commit the result.',
+    );
+    if (conflict) {
+      this.operation = { kind: 'merge', other, label };
+      fail(conflict);
+    }
+    this.commit(result.tree, `Merge branch '${label}'`, [head, other]);
+    return 'Merge made by the sandbox.';
+  }
+
+  checkoutPr(number: number, head: string) {
+    if (this.status().length || this.operation)
+      fail('Commit or stash changes before checking out a PR.', 'dirty_worktree');
+    this.refs.set(`refs/remotes/origin/pull/${number}`, head);
+    const branch = `pr/${number}`;
+    if (!this.refs.has(`refs/heads/${branch}`)) this.refs.set(`refs/heads/${branch}`, head);
+    this.switchTo(branch);
+  }
+
+  // ----- mutations ---------------------------------------------------------
+
+  mutate(request: Mutation): string {
+    const value = request.value ?? '';
+    const paths = request.paths ?? [];
+    const allowed = [
+      'stage',
+      'unstage',
+      'merge_continue',
+      'merge_abort',
+      'mergetool',
+      'operation_continue',
+      'operation_abort',
+      'operation_skip',
+      'conflict_resolve',
+      'conflict_take',
+    ];
+    if (this.operation && !allowed.includes(request.action))
+      fail('Finish or abort the current Git operation first.', 'operation_in_progress');
+    const known = (path: string) =>
+      this.status().some((file) => file.path === path) ||
+      fail('The selected file is no longer in the change list.', 'invalid_request');
+    const head = () => this.headOid() ?? fail('fatal: You have no commits yet.');
+
+    switch (request.action) {
+      case 'stage':
+        if (!paths.length) fail('Select at least one file.', 'invalid_request');
+        for (const path of paths) {
+          known(path);
+          if (this.worktree[path] === undefined) delete this.index[path];
+          else this.index[path] = this.worktree[path];
+          this.conflicts.delete(path);
+        }
+        return '';
+      case 'unstage':
+        for (const path of paths) {
+          known(path);
+          const original = this.headTree()[path];
+          if (original === undefined) delete this.index[path];
+          else this.index[path] = original;
+        }
+        return '';
+      case 'discard':
+        for (const path of paths) {
+          if (this.index[path] === undefined)
+            fail('Only tracked changes can be discarded.', 'invalid_request');
+          this.worktree[path] = this.index[path];
+        }
+        return '';
+      case 'commit': {
+        if (!value.trim()) fail('A commit message is required.', 'invalid_request');
+        if (this.conflicts.size) fail('Resolve all conflicts before committing.', 'conflicts');
+        if (sameTree(this.index, this.headTree())) fail('nothing to commit, working tree clean');
+        const parents = this.headOid() ? [this.headOid()!] : [];
+        this.commit(this.index, value, parents);
+        return '';
+      }
+      case 'commit_selected': {
+        if (!value.trim() || !paths.length)
+          fail('Enter a summary and select at least one file.', 'invalid_request');
+        if (this.conflicts.size) fail('Resolve all conflicts before committing.', 'conflicts');
+        const status = this.status();
+        const tree = { ...this.headTree() };
+        for (const path of paths) {
+          if (!status.some((file) => file.path === path))
+            fail(
+              'A selected file is no longer in the change list. Refresh and retry.',
+              'stale_selection',
+            );
+          const exclude = request.hunks?.find((item) => item.path === path)?.exclude ?? [];
+          const current = this.worktree[path];
+          if (exclude.length) {
+            const original = this.headTree()[path];
+            if (original === undefined || current === undefined)
+              fail(
+                `${path} cannot be committed in parts. Select the whole file.`,
+                'invalid_request',
+              );
+            const partial = withoutHunks(original, current!, exclude);
+            if (partial === null)
+              fail(
+                `${path} changed since you chose its hunks. Review the file and try again.`,
+                'stale_selection',
+              );
+            if (partial === original)
+              fail(
+                `Choose at least one change in ${path}, or leave the file out.`,
+                'invalid_request',
+              );
+            tree[path] = partial!;
+          } else if (current === undefined) delete tree[path];
+          else tree[path] = current;
+        }
+        const parents = this.headOid() ? [this.headOid()!] : [];
+        this.commit(tree, value, parents);
+        for (const path of paths) {
+          if (tree[path] === undefined) delete this.index[path];
+          else this.index[path] = tree[path];
+        }
+        return '';
+      }
+      case 'branch_create': {
+        if (!value || value.startsWith('-') || /[\s~^:?*[\\]|\.\./.test(value))
+          fail(`fatal: '${value}' is not a valid branch name`, 'invalid_ref');
+        if (this.refs.has(`refs/heads/${value}`))
+          fail(`fatal: a branch named '${value}' already exists`);
+        this.refs.set(`refs/heads/${value}`, head());
+        this.head = { branch: value };
+        return '';
+      }
+      case 'checkout':
+        return this.switchTo(value.replace(/^refs\/heads\//, ''));
+      case 'checkout_remote': {
+        if (!value.startsWith('refs/remotes/origin/') || !this.refs.has(value))
+          fail('Choose an existing remote branch.', 'invalid_ref');
+        const branch = value.slice('refs/remotes/origin/'.length);
+        if (!this.refs.has(`refs/heads/${branch}`))
+          this.refs.set(`refs/heads/${branch}`, this.refs.get(value)!);
+        this.upstreams.set(branch, `origin/${branch}`);
+        return this.switchTo(branch);
+      }
+      case 'branch_delete': {
+        const name = `refs/heads/${value}`;
+        const oid = this.refs.get(name) ?? fail(`error: branch '${value}' not found`);
+        if (this.branch() === value)
+          fail(`error: cannot delete branch '${value}' used by the current worktree`);
+        if (!request.force && !this.store.isAncestor(oid, head()))
+          fail(
+            `error: the branch '${value}' is not fully merged.\nIf you are sure you want to delete it, use force delete.`,
+          );
+        this.refs.delete(name);
+        this.upstreams.delete(value);
+        return '';
+      }
+      case 'tag_create':
+        if (this.refs.has(`refs/tags/${value}`)) fail(`fatal: tag '${value}' already exists`);
+        this.refs.set(`refs/tags/${value}`, head());
+        return '';
+      case 'tag_delete':
+        if (!this.refs.delete(`refs/tags/${value}`)) fail(`error: tag '${value}' not found.`);
+        return '';
+      case 'fetch':
+        return this.fetch();
+      case 'pull':
+      case 'pull_merge': {
+        const branch = this.branch() ?? fail('You are not currently on a branch.');
+        const upstream =
+          this.upstreams.get(branch) ??
+          fail('There is no tracking information for the current branch.');
+        this.fetch();
+        if (request.action === 'pull_merge')
+          return this.mergeRef(`refs/remotes/${upstream}`, upstream);
+        const other = this.resolve(`refs/remotes/${upstream}`);
+        if (this.store.isAncestor(other, head())) return 'Already up to date.';
+        if (!this.store.isAncestor(head(), other))
+          fail(
+            'fatal: Not possible to fast-forward, aborting.\nYour branch and its upstream have diverged. Merge them explicitly.',
+          );
+        this.checkoutTree(this.store.get(other).tree);
+        this.setHead(other);
+        return '';
+      }
+      case 'push':
+        return this.push(value);
+      case 'merge':
+        return this.mergeRef(value, value.replace(/^refs\/(heads|remotes|tags)\//, ''));
+      case 'merge_continue':
+      case 'merge_abort':
+        if (this.operation?.kind !== 'merge') fail('No merge is in progress.', 'invalid_request');
+        return this.mutate({
+          action: request.action === 'merge_abort' ? 'operation_abort' : 'operation_continue',
+        });
+      case 'mergetool':
+        return fail(
+          'External merge tools are not available in the browser sandbox. Use the conflict editor.',
+          'invalid_request',
+        );
+      case 'cherry_pick': {
+        if (!/^[0-9a-f]{40}$/.test(value)) fail('Expected a full commit object ID', 'invalid_oid');
+        const commit = this.store.get(value);
+        if (commit.parents.length > 1)
+          fail('Merge commits cannot be cherry-picked in GitKitten.', 'invalid_request');
+        this.requireClean('cherry-pick');
+        const result = this.pick(value, this.headTree());
+        const conflict = this.applyMerge(
+          result,
+          `error: could not apply ${short(value)}... ${subject(commit.message)}`,
+        );
+        if (conflict) {
+          this.operation = { kind: 'cherry-pick', oid: value };
+          fail(conflict);
+        }
+        if (sameTree(result.tree, this.headTree()))
+          fail('The previous cherry-pick is now empty, possibly due to conflict resolution.');
+        this.commit(result.tree, commit.message, [head()], {
+          name: commit.author,
+          email: commit.email,
+        });
+        return '';
+      }
+      case 'rebase': {
+        const branch =
+          this.branch() ?? fail('Check out a branch before rebasing.', 'invalid_request');
+        const onto = this.resolve(value);
+        const tip = head();
+        if (this.store.isAncestor(onto, tip)) return 'Current branch is up to date.';
+        this.requireClean('rebase');
+        const todo = this.store
+          .only(tip, onto)
+          .map((oid) => this.store.get(oid))
+          .filter((commit) => commit.parents.length <= 1)
+          .sort((a, b) => a.date - b.date)
+          .map((commit) => commit.oid);
+        this.operation = { kind: 'rebase', branch, orig: tip, todo, stopped: '' };
+        const keep = this.untracked();
+        this.head = { detached: onto };
+        this.reset(this.store.get(onto).tree, keep);
+        return this.continueRebase(this.operation);
+      }
+      case 'operation_continue':
+      case 'operation_abort':
+      case 'operation_skip': {
+        const op = this.operation ?? fail('No Git operation is in progress.', 'invalid_request');
+        const step = request.action.slice('operation_'.length);
+        if (step === 'abort') {
+          const keep = this.untracked();
+          if (op.kind === 'rebase') {
+            this.refs.set(`refs/heads/${op.branch}`, op.orig);
+            this.head = { branch: op.branch };
+          }
+          this.operation = null;
+          this.reset(this.headTree(), keep);
+          return '';
+        }
+        if (op.kind === 'merge' && step === 'skip')
+          fail(
+            'GitKitten cannot do that for this operation. Finish it in your terminal.',
+            'invalid_request',
+          );
+        if (step === 'skip') {
+          this.reset(this.headTree());
+          if (op.kind === 'rebase') return this.continueRebase(op);
+          this.operation = null;
+          return '';
+        }
+        if (this.conflicts.size)
+          fail('error: Committing is not possible because you have unmerged files.');
+        if (op.kind === 'merge') {
+          this.commit(this.index, `Merge branch '${op.label}'`, [head(), op.other]);
+          this.operation = null;
+          return '';
+        }
+        const original = this.store.get(op.kind === 'rebase' ? op.stopped : op.oid);
+        if (!sameTree(this.index, this.headTree()))
+          this.commit(this.index, original.message, [head()], {
+            name: original.author,
+            email: original.email,
+          });
+        else if (op.kind === 'cherry-pick')
+          fail('The previous cherry-pick is now empty. Skip it to continue.');
+        if (op.kind === 'rebase') return this.continueRebase(op);
+        this.operation = null;
+        return '';
+      }
+      case 'conflict_resolve':
+      case 'conflict_take': {
+        const [file] = paths;
+        if (paths.length !== 1) fail('Choose one conflicted file.', 'invalid_request');
+        const stages =
+          this.conflicts.get(file) ?? fail(`${file} is no longer conflicted.`, 'not_conflicted');
+        if (request.action === 'conflict_resolve') {
+          if (
+            (this.worktree[file] ?? '') !==
+            (request.expected ?? fail('The loaded file contents are required.', 'invalid_request'))
+          )
+            fail(
+              `${file} changed on disk since it was opened. Reopen it and try again.`,
+              'stale_conflict',
+            );
+          this.worktree[file] = value;
+          this.index[file] = value;
+        } else {
+          if (value !== 'ours' && value !== 'theirs')
+            fail('Choose the current or incoming version.', 'invalid_request');
+          const content = stages![value as 'ours' | 'theirs'];
+          if (content === null) {
+            delete this.worktree[file];
+            delete this.index[file];
+          } else {
+            this.worktree[file] = content;
+            this.index[file] = content;
+          }
+        }
+        this.conflicts.delete(file);
+        return '';
+      }
+      case 'stash_save': {
+        const changes = this.status();
+        if (!changes.length) fail('No local changes to save');
+        const branch = this.branch() ?? '(no branch)';
+        this.stashes.unshift({
+          message: `On ${branch}: ${value || 'GitKitten stash'}`,
+          index: { ...this.index },
+          worktree: { ...this.worktree },
+        });
+        this.index = { ...this.headTree() };
+        this.worktree = { ...this.headTree() };
+        return '';
+      }
+      case 'stash_apply':
+      case 'stash_pop':
+      case 'stash_drop': {
+        const position = this.stashes.findIndex((_, index) => `stash@{${index}}` === value);
+        if (position < 0) fail('Stash no longer exists.', 'invalid_request');
+        const stash = this.stashes[position];
+        if (request.action !== 'stash_drop') {
+          const head = this.headTree();
+          const touched = new Set(
+            [...Object.keys(stash.worktree), ...Object.keys(head)].filter(
+              (path) => stash.worktree[path] !== head[path],
+            ),
+          );
+          const dirty = this.status().filter((file) => touched.has(file.path));
+          if (dirty.length)
+            fail(
+              `error: Your local changes to the following files would be overwritten by merge:\n${dirty
+                .map((file) => `\t${file.path}`)
+                .join('\n')}\nPlease commit your changes or stash them before you apply the stash.`,
+            );
+          for (const path of touched) {
+            if (stash.worktree[path] === undefined) delete this.worktree[path];
+            else this.worktree[path] = stash.worktree[path];
+          }
+        }
+        if (request.action !== 'stash_apply') this.stashes.splice(position, 1);
+        return '';
+      }
+      default:
+        return fail('Unsupported Git operation', 'invalid_request');
+    }
+  }
+}

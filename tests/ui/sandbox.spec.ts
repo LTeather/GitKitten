@@ -1,0 +1,99 @@
+import { expect, test, type Page } from '@playwright/test';
+
+// These run the real app in the browser sandbox (no IPC fixtures): every
+// action goes through the simulated Git and GitHub backend.
+
+async function openSample(page: Page) {
+  const errors: string[] = [];
+  page.on('pageerror', (error) => errors.push(error.message));
+  await page.goto('/');
+  await expect(page.getByText('Browser sandbox.')).toBeVisible();
+  await page.getByRole('button', { name: 'Sign in with GitHub', exact: true }).click();
+  await page.getByRole('button', { name: /Open a repository/ }).click();
+  await expect(page.getByRole('heading', { name: 'Commit history' })).toBeVisible();
+  await expect(page.getByText('BROWSER SANDBOX')).toBeVisible();
+  return errors;
+}
+const toast = (page: Page, text: string | RegExp) =>
+  page.getByRole('status').filter({ hasText: text }).first();
+const commitButton = (page: Page) => page.getByRole('button', { name: /^Commit \d+ files? to / });
+
+test('commits one hunk of a file and keeps the other pending', async ({ page }) => {
+  const errors = await openSample(page);
+  await page.getByRole('button', { name: 'src/components/FlightBoard.tsx', exact: true }).click();
+  await page.getByRole('checkbox', { name: 'Include change 2 of 2 in commit' }).uncheck();
+  await page.getByRole('textbox', { name: 'Commit summary' }).fill('Board now boarding');
+  await commitButton(page).click();
+  await expect(page.getByRole('button', { name: /Board now boarding/ })).toBeVisible();
+
+  // The footer change is still waiting, as the only hunk left.
+  await page.getByRole('button', { name: 'src/components/FlightBoard.tsx', exact: true }).click();
+  const diff = page.getByRole('region', { name: 'File diff' });
+  await expect(diff).toContainText('Updated every 30 seconds');
+  await expect(diff).not.toContainText('Departures now boarding');
+  expect(errors).toEqual([]);
+});
+
+test('stashes work, then resolves a merge conflict in the editor', async ({ page }) => {
+  await openSample(page);
+  await page.getByTitle('Stash changes including untracked files').click();
+  await page.getByRole('textbox').last().fill('Before merging');
+  await page.getByRole('button', { name: 'Continue' }).click();
+  await expect(page.getByText('On main: Before merging')).toBeVisible();
+
+  await page.getByLabel('Actions for feature/flight-board').click();
+  await page.getByRole('button', { name: /Merge into current/ }).click();
+  await page.getByRole('button', { name: 'Confirm' }).click();
+  const notice = page.locator('.operation-notice');
+  await expect(notice).toContainText('merge in progress');
+
+  await page.getByRole('button', { name: 'src/components/FlightBoard.tsx', exact: true }).click();
+  const editor = page.getByRole('region', { name: 'Conflict editor' });
+  await expect(editor).toContainText('Current · HEAD');
+  await editor.getByRole('button', { name: 'Use incoming' }).click();
+  await editor.getByRole('button', { name: 'Save and mark resolved' }).click();
+  await notice.getByRole('button', { name: 'Continue merge' }).click();
+  await expect(notice).toBeHidden();
+  await expect(
+    page.getByRole('button', { name: /Merge branch 'feature\/flight-board'/ }),
+  ).toBeVisible();
+});
+
+test('reviews and squash-merges a pull request, then fetches it', async ({ page }) => {
+  await openSample(page);
+  await page.getByRole('button', { name: 'Pull requests', exact: true }).click();
+  await page.getByRole('button', { name: 'Light up the gates' }).click();
+  const detail = page.getByLabel('Pull request #14');
+  await expect(detail).toContainText('feature/gate-lights');
+  await detail.getByRole('button', { name: 'Approve' }).click();
+  await expect(toast(page, 'Approved.')).toBeVisible();
+  await detail.getByRole('combobox', { name: 'Merge method' }).selectOption('squash');
+  await detail.getByRole('button', { name: 'Merge pull request' }).click();
+  await detail.getByRole('button', { name: 'Confirm merge' }).click();
+  await expect(toast(page, /Merged into main/)).toBeVisible();
+
+  // Your own pull request conflicts with main and cannot merge yet.
+  await page.getByRole('button', { name: 'Live departure board' }).click();
+  const own = page.getByLabel('Pull request #15');
+  await expect(own.locator('.pr-blocker')).toContainText('conflicts');
+  await expect(own.getByRole('button', { name: 'Approve' })).toBeDisabled();
+
+  await page.getByLabel('Close GitHub panel').click();
+  await page.getByLabel('Sync options').click();
+  await page
+    .locator('.sync-menu')
+    .getByRole('button', { name: 'Fetch origin', exact: true })
+    .click();
+  await expect(page.getByRole('button', { name: /Light up the gates \(#14\)/ })).toBeVisible();
+});
+
+test('search preserves topology and keyboard selection', async ({ page }) => {
+  await openSample(page);
+  await page.getByRole('textbox', { name: 'Find a commit' }).fill('runway');
+  await expect(page.getByText('1 matches in loaded history.')).toBeVisible();
+  await page.getByRole('button', { name: 'Jump to first' }).click();
+  await expect(page.getByRole('heading', { name: 'Tune runway spacing' })).toBeVisible();
+  await page.getByLabel('Commit history', { exact: true }).focus();
+  await page.keyboard.press('ArrowDown');
+  await expect(page.getByRole('heading', { name: 'Keep gate assignments in sync' })).toBeVisible();
+});

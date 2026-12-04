@@ -1,4 +1,4 @@
-// Explicitly read-only sample data for browser previews; never used for real repos.
+// Static sample snapshot for unit tests and Playwright IPC fixtures; never used for real repos.
 import type { Commit, Snapshot } from './types';
 const id = (value: number) => value.toString(16).padStart(40, '0');
 const subjects = [

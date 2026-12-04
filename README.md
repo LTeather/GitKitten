@@ -20,7 +20,7 @@
 
 ![GitKitten workspace showing a colourful commit graph, branches and working changes](docs/images/workspace.png)
 
-_The read-only demo workspace, using sample repository data._
+_A workspace showing invented sample repository data._
 
 ## Meet GitKitten
 
@@ -63,8 +63,8 @@ workflows.
    and prepare a commit.
 
 GitHub sign-in is currently required to open, clone or create repositories,
-including local repositories. You can explore the interface without signing in
-through the read-only demo.
+including local repositories. To try GitKitten without touching a real repository,
+run the [browser sandbox](#run-from-source).
 
 ### Accounts and credentials
 
@@ -96,8 +96,10 @@ To try the interface in a browser:
 npm run dev
 ```
 
-The browser preview uses sample data and is read-only. Real repository access
-requires the desktop app. Normal builds include GitKitten's public GitHub OAuth
+The browser preview is a sandbox: Git and GitHub are simulated in the page with a
+sample project, so you can try staging, commits, branches, merges, rebases, conflict
+resolution and pull requests safely. Nothing reaches your files or the network, and
+reloading starts over. Real repository access requires the desktop app. Normal builds include GitKitten's public GitHub OAuth
 client ID; you do not need to register an OAuth application to get started.
 
 See the [developer guide](docs/development.md) for validation commands, native

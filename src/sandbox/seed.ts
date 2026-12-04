@@ -1,0 +1,356 @@
+// Sample data for the browser sandbox: a small project with history, branches,
+// a stash, uncommitted work and pull requests, arranged so that every feature
+// has something to act on. Everything here is invented example content.
+import { GitHubServer, type ServerRepo } from './github';
+import { ObjectStore, SandboxRepo, type Person, type Tree } from './repo';
+
+export const viewer = {
+  login: 'demo-kitten',
+  name: 'Demo Kitten',
+  email: 'demo-kitten@example.com',
+};
+const tabby: Person = { name: 'Tabby Reviewer', email: 'tabby@example.com' };
+export const SAMPLE_PATH = '/sandbox/idle-airways';
+
+const day = 24 * 60 * 60 * 1000;
+const ago = (days: number, hours = 0) => Date.now() - days * day - hours * 60 * 60 * 1000;
+
+const board = (title: string, columns: string[], footer = 'Updated every minute') =>
+  `import { useDepartures } from '../hooks/useDepartures';
+
+const title = '${title}';
+
+export function FlightBoard() {
+  const departures = useDepartures();
+  return (
+    <section className="flight-board">
+      <h2>{title}</h2>
+      <table>
+        <thead>
+          <tr>
+${columns.map((column) => `            <th>${column}</th>`).join('\n')}
+          </tr>
+        </thead>
+        <tbody>
+          {departures.map((flight) => (
+            <tr key={flight.id}>
+              <td>{flight.time}</td>
+              <td>{flight.destination}</td>
+              <td>{flight.gate}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+      <p className="board-footer">${footer}</p>
+    </section>
+  );
+}
+`;
+
+const runway = (spacing: number, lighting = 'amber') => `// Runway scheduling for the simulation.
+export const RUNWAY_SPACING_SECONDS = ${spacing};
+export const RUNWAY_LIGHTS = '${lighting}';
+
+export function nextSlot(lastDeparture: number) {
+  return lastDeparture + RUNWAY_SPACING_SECONDS;
+}
+`;
+
+const terminal = (background: string, accent: string) => `.terminal {
+  background: ${background};
+  color: #f3f0ff;
+}
+
+.flight-board h2 {
+  color: ${accent};
+  letter-spacing: 0.04em;
+}
+
+.board-footer {
+  opacity: 0.7;
+}
+`;
+
+const readme = (extra = '') => `# Idle Airways
+
+A little airport simulator. Keep the departures board moving and the runway clear.
+
+## Running it
+
+npm install
+npm run dev
+${extra}`;
+
+const packageJson = (version: string) => `{
+  "name": "idle-airways",
+  "version": "${version}",
+  "private": true,
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build"
+  }
+}
+`;
+
+const departures = `export interface Departure {
+  id: string;
+  time: string;
+  destination: string;
+  gate: string;
+}
+
+export function useDepartures(): Departure[] {
+  return [
+    { id: 'KT101', time: '09:10', destination: 'Lisbon', gate: 'A2' },
+    { id: 'KT204', time: '09:45', destination: 'Oslo', gate: 'B7' },
+  ];
+}
+`;
+
+export interface Sandbox {
+  store: ObjectStore;
+  github: GitHubServer;
+  repos: Map<string, SandboxRepo>;
+}
+
+export function createSandbox(): Sandbox {
+  const store = new ObjectStore();
+  const github = new GitHubServer(store, viewer);
+  const me: Person = viewer;
+  const commit = (
+    parent: string | null,
+    changes: Tree,
+    message: string,
+    when: number,
+    author = me,
+    drop: string[] = [],
+  ) => {
+    const tree = { ...(parent ? store.get(parent).tree : {}), ...changes };
+    for (const path of drop) delete tree[path];
+    return store.create(tree, message, parent ? [parent] : [], author, when);
+  };
+
+  // Shared history on main.
+  const start = commit(
+    null,
+    {
+      'README.md': readme(),
+      'package.json': packageJson('0.7.0'),
+      'src/components/FlightBoard.tsx': board('Departures', ['Time', 'Destination']),
+      'src/simulation/runway.ts': runway(90),
+      'src/styles/terminal.css': terminal('#1d1a2e', '#ffcf6e'),
+    },
+    'Start the airport simulator',
+    ago(14),
+  );
+  const gates = commit(
+    start,
+    { 'src/components/FlightBoard.tsx': board('Departures', ['Time', 'Destination', 'Gate']) },
+    'Add gates to the departure board',
+    ago(12),
+    tabby,
+  );
+  const sync = commit(
+    gates,
+    { 'src/hooks/useDepartures.ts': departures, 'package.json': packageJson('0.8.0') },
+    'Keep gate assignments in sync',
+    ago(10),
+  );
+  const spacing = commit(
+    sync,
+    { 'src/simulation/runway.ts': runway(75) },
+    'Tune runway spacing',
+    ago(7),
+    tabby,
+  );
+
+  // feature/flight-board edits the board title, which main also renames later.
+  const live = commit(
+    spacing,
+    { 'src/components/FlightBoard.tsx': board('Live departures', ['Time', 'Destination', 'Gate']) },
+    'Show live departure status',
+    ago(5),
+  );
+  const badge = commit(
+    live,
+    {
+      'src/components/StatusBadge.tsx':
+        'export const StatusBadge = ({ status }: { status: string }) => (\n  <span className={`badge ${status}`}>{status}</span>\n);\n',
+    },
+    'Add a flight status badge',
+    ago(4, 20),
+  );
+  const rename = commit(
+    spacing,
+    {
+      'src/components/FlightBoard.tsx': board('Departures today', ['Time', 'Destination', 'Gate']),
+    },
+    'Rename the departure board',
+    ago(4),
+  );
+  // fix/passenger-routing touches its own file, so it merges cleanly anywhere.
+  const routing = commit(
+    spacing,
+    {
+      'src/simulation/passengers.ts':
+        'export function routeToGate(gate: string) {\n  return ["security", "lounge", gate];\n}\n',
+    },
+    'Stop passengers queueing at security',
+    ago(3),
+    tabby,
+  );
+  // Local main is one commit ahead of what was last fetched.
+  const arrivals = commit(
+    rename,
+    {
+      'src/components/ArrivalsBoard.tsx':
+        'export function ArrivalsBoard() {\n  return <section className="arrivals-board">Arrivals</section>;\n}\n',
+    },
+    'Add an arrivals board',
+    ago(2),
+  );
+  // Only on the server until you fetch: a teammate's change to main.
+  const lights = commit(
+    rename,
+    { 'src/simulation/runway.ts': runway(75, 'teal') },
+    'Tune runway lighting',
+    ago(1),
+    tabby,
+  );
+  const gateLights = commit(
+    lights,
+    { 'src/styles/terminal.css': terminal('#1d1a2e', '#7ee0c3') },
+    'Light up the gates',
+    ago(0, 20),
+    tabby,
+  );
+  const night = commit(
+    rename,
+    { 'src/styles/terminal.css': terminal('#0d0b17', '#ffcf6e') },
+    'Try a night-time terminal',
+    ago(0, 6),
+    tabby,
+  );
+
+  const server: ServerRepo = {
+    key: 'kitten/idle-airways',
+    url: 'https://github.com/kitten/idle-airways.git',
+    private: true,
+    description: 'A little airport simulator (sandbox sample)',
+    defaultBranch: 'main',
+    refs: new Map([
+      ['main', lights],
+      ['feature/flight-board', badge],
+      ['fix/passenger-routing', routing],
+      ['feature/gate-lights', gateLights],
+      ['experiment/night-mode', night],
+    ]),
+    pulls: [
+      {
+        number: 13,
+        title: 'Try a night-time terminal',
+        body: 'Still exploring colours. Not ready yet.',
+        head: 'experiment/night-mode',
+        base: 'main',
+        draft: true,
+        user: 'tabby-reviewer',
+        state: 'open',
+        merged: false,
+        updated: ago(0, 6),
+        reviews: [],
+      },
+      {
+        number: 14,
+        title: 'Light up the gates',
+        body: 'Gives the departure board a teal accent to match the runway lights.\n\nTry approving and squash-merging this one.',
+        head: 'feature/gate-lights',
+        base: 'main',
+        draft: false,
+        user: 'tabby-reviewer',
+        state: 'open',
+        merged: false,
+        updated: ago(0, 20),
+        reviews: [],
+      },
+      {
+        number: 15,
+        title: 'Live departure board',
+        body: 'Shows live departure status and a status badge.\n\nThis conflicts with "Rename the departure board" on main.',
+        head: 'feature/flight-board',
+        base: 'main',
+        draft: false,
+        user: viewer.login,
+        state: 'open',
+        merged: false,
+        updated: ago(4, 20),
+        reviews: [],
+      },
+    ],
+    nextNumber: 16,
+  };
+  github.repos.set(server.key, server);
+
+  const toolsStart = commit(
+    null,
+    {
+      'README.md': '# Runway tools\n\nSmall helpers for planning runway slots.\n',
+      'slots.ts':
+        'export const slots = (count: number) => Array.from({ length: count }, (_, i) => i * 75);\n',
+    },
+    'Create runway tools',
+    ago(30),
+    tabby,
+  );
+  github.repos.set('kitten/runway-tools', {
+    key: 'kitten/runway-tools',
+    url: 'https://github.com/kitten/runway-tools.git',
+    private: false,
+    description: 'Helpers for planning runway slots (sandbox sample)',
+    defaultBranch: 'main',
+    refs: new Map([['main', toolsStart]]),
+    pulls: [],
+    nextNumber: 1,
+  });
+
+  // The local clone, last fetched before the teammate's lighting commit.
+  const local = new SandboxRepo(SAMPLE_PATH, store, me);
+  local.remote = server;
+  local.refs = new Map([
+    ['refs/heads/main', arrivals],
+    ['refs/heads/feature/flight-board', badge],
+    ['refs/heads/fix/passenger-routing', routing],
+    ['refs/remotes/origin/main', rename],
+    ['refs/remotes/origin/feature/flight-board', badge],
+    ['refs/remotes/origin/fix/passenger-routing', routing],
+    ['refs/tags/v0.8.0', sync],
+  ]);
+  for (const branch of ['main', 'feature/flight-board', 'fix/passenger-routing'])
+    local.upstreams.set(branch, `origin/${branch}`);
+  const tree = store.get(arrivals).tree;
+  local.index = {
+    ...tree,
+    'README.md': readme('\nSee docs/simulation.md for how the runway works.\n'),
+  };
+  local.worktree = {
+    ...local.index,
+    // Two separate edits, so the file can be committed hunk by hunk.
+    'src/components/FlightBoard.tsx': board(
+      'Departures now boarding',
+      ['Time', 'Destination', 'Gate'],
+      'Updated every 30 seconds',
+    ),
+    'src/styles/terminal.css': terminal('#1d1a2e', '#ffcf6e').replace(
+      'opacity: 0.7',
+      'opacity: 0.6',
+    ),
+    'src/hooks/useGates.ts': "export function useGates() {\n  return ['A2', 'B7', 'C1'];\n}\n",
+  };
+  local.stashes = [
+    {
+      message: 'On main: WIP: bump the version',
+      index: { ...tree },
+      worktree: { ...tree, 'package.json': packageJson('0.9.0') },
+    },
+  ];
+  return { store, github, repos: new Map([[SAMPLE_PATH, local]]) };
+}

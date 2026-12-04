@@ -2,6 +2,7 @@ import { Download, FolderOpen, Github, Plus } from 'lucide-react';
 import { desktop } from '../api';
 import type { GitHubAuth } from '../hooks/useGitHubAuth';
 import { repositoryName } from '../paths';
+import { inSandbox } from '../sandbox/flag';
 import { GitHubConnection } from './GitHubConnection';
 
 interface Props {
@@ -10,7 +11,6 @@ interface Props {
   onOpen: () => Promise<void>;
   onClone: () => void;
   onInitialize: () => Promise<void>;
-  onDemo: () => void;
   onRecent: (path: string) => Promise<void>;
   onGitHub: () => void;
 }
@@ -21,7 +21,6 @@ export function Welcome({
   onOpen,
   onClone,
   onInitialize,
-  onDemo,
   onRecent,
   onGitHub,
 }: Props) {
@@ -84,10 +83,13 @@ export function Welcome({
             )}
           </section>
         )}
-        {!desktop && (
+        {inSandbox() && (
           <div className="browser-note">
-            <span>Desktop preview</span>
-            <button onClick={onDemo}>Explore the interface →</button>
+            <span>
+              <strong>Browser sandbox.</strong> Git and GitHub are simulated in this tab with a
+              sample project, so every action is safe to try. Sign in, then open idle-airways.
+              Reload the page to start over.
+            </span>
           </div>
         )}
       </div>

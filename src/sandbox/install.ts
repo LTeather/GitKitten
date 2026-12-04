@@ -1,0 +1,159 @@
+// Browser sandbox: answers the desktop app's commands from an in-memory Git and
+// GitHub simulation. Loaded only when GitKitten runs outside Tauri, so it can
+// never reach a real repository, the filesystem or the network.
+import { mockIPC } from '@tauri-apps/api/mocks';
+import type { PullAction } from '../github';
+import type { Mutation, Settings } from '../types';
+import { createSandbox, SAMPLE_PATH, viewer } from './seed';
+import { fail, SandboxRepo } from './repo';
+
+type Args = Record<string, unknown>;
+
+export function installSandbox() {
+  const { store, github, repos } = createSandbox();
+  let signedIn = false;
+  let pendingLogin = false;
+  let settings: Settings = {
+    gitExecutable: 'git',
+    githubClientId: '',
+    recentRepositories: [SAMPLE_PATH],
+  };
+  const folders = new Map<string, number>();
+  const unique = (base: string): string => {
+    const name = base.replace(/[^\w.-]+/g, '-') || 'repository';
+    const count = (folders.get(name) ?? 0) + 1;
+    folders.set(name, count);
+    const path = `/sandbox/${count === 1 ? name : `${name}-${count}`}`;
+    return repos.has(path) ? unique(`${name}-${count}`) : path;
+  };
+  const repoAt = (path: unknown) => {
+    const key = String(path ?? '');
+    const match = [...repos.keys()].find((root) => key === root || key.startsWith(`${root}/`));
+    return match ? repos.get(match)! : fail(`fatal: not a git repository: ${key}`);
+  };
+  const requireSignIn = () => {
+    if (!signedIn) fail('Connect GitHub in Settings.', 'github_signed_out');
+  };
+
+  function create(destination: string, remote: string | null) {
+    if (repos.has(destination) && remote) fail('Clone destination must be empty.', 'invalid_path');
+    const repo = new SandboxRepo(destination, store, viewer);
+    if (remote) {
+      const server = github.byUrl(remote) ?? fail(`fatal: repository '${remote}' not found`);
+      repo.remote = server;
+      repo.fetch();
+      const oid = server.refs.get(server.defaultBranch)!;
+      repo.refs.set(`refs/heads/${server.defaultBranch}`, oid);
+      repo.upstreams.set(server.defaultBranch, `origin/${server.defaultBranch}`);
+      repo.head = { branch: server.defaultBranch };
+      repo.index = { ...store.get(oid).tree };
+      repo.worktree = { ...repo.index };
+    }
+    repos.set(destination, repo);
+    return destination;
+  }
+
+  Object.assign(window, { isTauri: true, __GITKITTEN_SANDBOX__: true });
+  mockIPC(
+    (command, rawArgs) => {
+      const args = (rawArgs ?? {}) as Args;
+      switch (command) {
+        case 'environment':
+          return { settings, gitVersion: 'git version 2.47.0 (browser sandbox)', gitError: null };
+        case 'save_settings':
+          settings = { ...(args.settings as Settings) };
+          settings.recentRepositories = settings.recentRepositories.slice(0, 20);
+          return;
+        case 'updater_configured':
+          return false;
+        case 'repository':
+          requireSignIn();
+          return repoAt(args.path).snapshot();
+        case 'history':
+          return repoAt(args.path).history(Number(args.limit), args.reference as string | null);
+        case 'commit_details':
+          return repoAt(args.path).details(String(args.oid));
+        case 'file_diff':
+          return repoAt(args.path).diff(
+            String(args.file),
+            String(args.source),
+            args.oid as string | null,
+          );
+        case 'conflict_file':
+          return repoAt(args.path).conflictFile(String(args.file));
+        case 'mutate':
+          return repoAt(args.path).mutate(args.request as Mutation);
+        case 'watch_repository':
+          repoAt(args.path);
+          return;
+        case 'create_repository':
+          requireSignIn();
+          return create(String(args.destination), (args.remote as string | null) ?? null);
+        case 'github_begin':
+          pendingLogin = true;
+          return {
+            user_code: 'KITN-2026',
+            verification_uri: 'https://github.com/login/device',
+            expires_in: 900,
+            interval: 1,
+          };
+        case 'github_poll':
+          if (!pendingLogin) fail('Start GitHub sign-in first.', 'github_login');
+          pendingLogin = false;
+          signedIn = true;
+          return { status: 'connected' };
+        case 'github_cancel':
+          pendingLogin = false;
+          return;
+        case 'github_sign_out':
+          signedIn = false;
+          pendingLogin = false;
+          return;
+        case 'github_get':
+          requireSignIn();
+          return github.get(
+            String(args.resource),
+            Number(args.page ?? 1),
+            args.owner as string | null,
+            args.repo as string | null,
+            args.number as number | null,
+          );
+        case 'github_pull':
+          requireSignIn();
+          return github.write(String(args.owner), String(args.repo), args.request as PullAction);
+        case 'github_remote': {
+          const remote = repoAt(args.path).remote;
+          if (!remote) return null;
+          const [owner, repo] = ('key' in remote ? String(remote.key) : '').split('/');
+          return owner ? { owner, repo, remote: 'origin' } : null;
+        }
+        case 'checkout_pr': {
+          const repo = repoAt(args.path);
+          const server = repo.remote ? github.byUrl(repo.remote.url) : null;
+          const pull = server?.pulls.find((item) => item.number === Number(args.number));
+          const head = pull && server!.refs.get(pull.head);
+          if (!head) fail('Invalid PR or remote.', 'invalid_request');
+          repo.checkoutPr(Number(args.number), head!);
+          return;
+        }
+        case 'open_url':
+          // Sign-in completes by itself here, so its browser page is skipped.
+          if (args.url === 'https://github.com/login/device') return;
+          return fail('Links to GitHub are disabled in the browser sandbox.', 'sandbox');
+        case 'credential_answer':
+          return;
+        case 'plugin:dialog|open': {
+          const title = String((args.options as Args | undefined)?.title ?? '');
+          return title.includes('initialize') ? unique('new-project') : SAMPLE_PATH;
+        }
+        case 'plugin:dialog|save': {
+          const options = (args.options as Args | undefined) ?? {};
+          return unique(String(options.defaultPath ?? 'clone'));
+        }
+        default:
+          return fail(`The browser sandbox does not simulate "${command}".`, 'sandbox');
+      }
+    },
+    { shouldMockEvents: true },
+  );
+}

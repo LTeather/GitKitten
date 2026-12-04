@@ -19,7 +19,14 @@ npm ci
 npm run desktop
 ```
 
-`npm run dev` serves a browser preview with an explicitly read-only sample workspace.
+`npm run dev` serves the browser sandbox: outside Tauri, `src/main.tsx` installs
+`src/sandbox/` before the app loads, answering every desktop command from an
+in-memory Git repository and GitHub server seeded with a sample project
+(`src/sandbox/seed.ts`). Sign-in completes instantly, "Open a repository" opens the
+sample, and every feature works end to end; reload to reset. The sandbox is a
+separate chunk the desktop app never loads. When you change a Tauri command or its
+behaviour, update the simulation and `tests/ui/sandbox.spec.ts` to match.
+
 Real repository access requires the desktop app and GitHub sign-in. The home screen
 keeps Open, Clone and New disabled until the account is connected; recent repositories
 and keyboard shortcuts follow the same gate. Signing out returns to the home screen.

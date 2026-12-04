@@ -13,8 +13,9 @@ and release instructions.
   Tauri prerequisites.
 - Install dependencies: `npm ci`.
 - Desktop development: `npm run desktop`.
-- Browser preview: `npm run dev`, at `http://127.0.0.1:1420`. It uses an explicitly
-  read-only demo; do not enable real Git mutations in browser mode.
+- Browser preview: `npm run dev`, at `http://127.0.0.1:1420`. Outside Tauri the app
+  runs against the in-memory sandbox in `src/sandbox/`, which simulates Git and GitHub
+  with sample data. Never give browser mode real Git, filesystem or network access.
 - Frontend checks: `npm run check` (TypeScript and Vitest).
 - Production frontend build: `npm run build`.
 - Formatting: `npm run format:check`; use `npm run format` for intentional fixes.
@@ -33,7 +34,8 @@ and release instructions.
 | `src/hooks/useGitHubAuth.ts`     | Frontend account lifecycle                           |
 | `src/api.ts`, `src/types.ts`     | Typed desktop bridge and frontend models             |
 | `src/graph.ts`, `src/diff.ts`    | Pure algorithms with adjacent Vitest tests           |
-| `src/demo.ts`                    | Sample data for the read-only browser preview        |
+| `src/sandbox/`                   | Simulated Git/GitHub backend for the browser preview |
+| `src/demo.ts`                    | Static sample snapshot used by test fixtures         |
 | `src-tauri/src/git.rs`           | Git execution, parsing and serialized mutations      |
 | `src-tauri/src/github.rs`        | GitHub device OAuth, API access and OS-vault storage |
 | `src-tauri/src/credentials.rs`   | Authenticated loopback ASKPASS bridge                |
@@ -61,7 +63,9 @@ and release instructions.
 - Keep OAuth API tokens separate from Git transport credentials. Store tokens in
   the OS vault, never in frontend storage, logs, fixtures or committed files.
   Device OAuth uses a public client ID and no embedded client secret.
-- Retain preview limits, binary-file handling and the read-only demo boundary.
+- Retain preview limits, binary-file handling and the sandbox boundary: the
+  sandbox loads only outside Tauri and keeps every change in memory. When a Git or
+  GitHub command changes, update its sandbox simulation to match.
 - Use existing CSS patterns and accessible names for controls. Preserve keyboard
   navigation, resizable panels and clear busy/error states.
 
