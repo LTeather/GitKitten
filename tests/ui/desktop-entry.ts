@@ -19,6 +19,18 @@ const previewPatch = `diff --git a/Settings.tsx b/Settings.tsx
 +const title = 'After';
  export const Panel = () => <section>{title}</section>;
 `;
+const twoHunkPatch = `diff --git a/src/components/FlightBoard.tsx b/src/components/FlightBoard.tsx
+--- a/src/components/FlightBoard.tsx
++++ b/src/components/FlightBoard.tsx
+@@ -1,2 +1,2 @@
+-const title = 'Departures';
++const title = 'Live departures';
+ export const gates = 12;
+@@ -40,2 +40,2 @@
+ const refresh = 30;
+-console.log('debug board');
++console.log('debug board', refresh);
+`;
 const imageData =
   'data:image/svg+xml;base64,' +
   btoa(
@@ -127,6 +139,8 @@ mockIPC(
             truncated: false,
             image: { before: args.source === 'untracked' ? null : imageData, after: imageData },
           };
+        if (state.mode === 'hunks' && args.source === 'working')
+          return { text: twoHunkPatch, binary: false, truncated: false };
         return {
           text: args.source === 'untracked' ? previewSource : previewPatch,
           binary: false,

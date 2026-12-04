@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
+import type { CommitSelection } from '../hooks/useCommitSelection';
 import { Check, FileMinus2, FilePenLine, FilePlus2, Search, Undo2, Wrench } from 'lucide-react';
 import {
   isConflicted,
@@ -11,6 +12,7 @@ import {
 
 interface Props {
   snapshot: Snapshot;
+  selection: CommitSelection;
   busy: boolean;
   selectedPath?: string;
   avatarUrl?: string | null;
@@ -21,6 +23,7 @@ interface Props {
 
 export function ChangesPanel({
   snapshot,
+  selection,
   busy,
   selectedPath,
   avatarUrl,
@@ -32,10 +35,7 @@ export function ChangesPanel({
   const [description, setDescription] = useState('');
   const [failedAvatar, setFailedAvatar] = useState<string | null>(null);
   const [filter, setFilter] = useState('');
-  const [selected, setSelected] = useState(
-    () => new Set(snapshot.files.filter((file) => !isConflicted(file)).map((file) => file.path)),
-  );
-  const knownPaths = useRef(new Set(snapshot.files.map((file) => file.path)));
+  const { selected, toggle, isPartial } = selection;
   const selectAll = useRef<HTMLInputElement>(null);
   const visible = useMemo(
     () => snapshot.files.filter((file) => file.path.toLowerCase().includes(filter.toLowerCase())),
@@ -45,6 +45,7 @@ export function ChangesPanel({
   const selectedCount = snapshot.files.filter(
     (file) => selected.has(file.path) && !isConflicted(file),
   ).length;
+  const partialCount = snapshot.files.filter((file) => isPartial(file.path)).length;
   const allVisible = selectable.length > 0 && selectable.every((file) => selected.has(file.path));
   const someVisible = selectable.some((file) => selected.has(file.path));
   const conflicts = snapshot.files.some(isConflicted);
@@ -52,31 +53,9 @@ export function ChangesPanel({
   const ready = !busy && !snapshot.operation && !conflicts && selectedCount > 0 && !!summary.trim();
 
   useEffect(() => {
-    const previous = knownPaths.current;
-    setSelected(
-      (current) =>
-        new Set(
-          snapshot.files
-            .filter(
-              (file) => !isConflicted(file) && (current.has(file.path) || !previous.has(file.path)),
-            )
-            .map((file) => file.path),
-        ),
-    );
-    knownPaths.current = new Set(snapshot.files.map((file) => file.path));
-  }, [snapshot.files]);
-  useEffect(() => {
     if (selectAll.current) selectAll.current.indeterminate = someVisible && !allVisible;
   }, [someVisible, allVisible]);
 
-  function toggle(path: string) {
-    setSelected((current) => {
-      const next = new Set(current);
-      if (next.has(path)) next.delete(path);
-      else next.add(path);
-      return next;
-    });
-  }
   function preview(file: FileChange) {
     onFile({ file, source: file.index === '?' ? 'untracked' : 'working' });
   }
@@ -104,14 +83,10 @@ export function ChangesPanel({
           checked={allVisible}
           disabled={busy || !selectable.length}
           onChange={() =>
-            setSelected((current) => {
-              const next = new Set(current);
-              selectable.forEach((file) => {
-                if (allVisible) next.delete(file.path);
-                else next.add(file.path);
-              });
-              return next;
-            })
+            selection.setMany(
+              selectable.map((file) => file.path),
+              !allVisible,
+            )
           }
         />
         <strong>
@@ -186,6 +161,10 @@ export function ChangesPanel({
               <input
                 type="checkbox"
                 aria-label={`Include ${file.path} in commit`}
+                ref={(element) => {
+                  if (element) element.indeterminate = isPartial(file.path);
+                }}
+                title={isPartial(file.path) ? 'Some changes selected' : undefined}
                 checked={!conflict && selected.has(file.path)}
                 disabled={busy || conflict}
                 onChange={() => toggle(file.path)}
@@ -258,7 +237,15 @@ export function ChangesPanel({
           const paths = snapshot.files
             .filter((file) => selected.has(file.path))
             .map((file) => file.path);
-          void onMutate({ action: 'commit_selected', value, paths }).then((success) => {
+          const hunks = paths
+            .filter(isPartial)
+            .map((path) => ({ path, exclude: selection.excluded[path] }));
+          void onMutate({
+            action: 'commit_selected',
+            value,
+            paths,
+            ...(hunks.length ? { hunks } : {}),
+          }).then((success) => {
             if (success) {
               setSummary('');
               setDescription('');
@@ -297,7 +284,10 @@ export function ChangesPanel({
           disabled={busy || !!snapshot.operation}
         />
         <div className="composer-hint">
-          <span>{selectedCount} selected · full files</span>
+          <span>
+            {selectedCount} selected
+            {partialCount ? ` · ${partialCount} partial` : ' · full files'}
+          </span>
           <span>⌘ / Ctrl + Enter</span>
         </div>
         <button className="primary wide" disabled={!ready}>

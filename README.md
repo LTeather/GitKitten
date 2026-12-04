@@ -32,7 +32,7 @@ is built with React and TypeScript, backed by Rust and Tauri 2.
 | Explore                                               | Review                                                    | Work together                                        |
 | ----------------------------------------------------- | --------------------------------------------------------- | ---------------------------------------------------- |
 | Colourful commit graph with branch filters and search | Unified and split diffs, commit details and changed files | GitHub repository and pull request browsing          |
-| Local branches, remote references, tags and stashes   | Whole-file staging, unstaging and commits                 | Clone private repositories and check out PR branches |
+| Local branches, remote references, tags and stashes   | Commit whole files or choose individual hunks             | Clone private repositories and check out PR branches |
 | Open, create and clone repositories                   | Merge conflict list and external merge tool support       | Fetch, fast-forward pull, push and explicit merges   |
 | Cherry-pick commits and rebase branches               | Continue, skip or abort stopped rebases and cherry-picks  |                                                      |
 
@@ -110,7 +110,7 @@ commits, and search covers the loaded history. Text diff previews are limited to
 2 MB; binary content is not rendered. Non-UTF-8 filenames on Unix are not supported.
 
 Existing linked worktrees can be opened. Dedicated worktree, submodule and LFS
-management, hunk staging, interactive rebase, embedded conflict editing,
+management, line-by-line staging, interactive rebase, embedded conflict editing,
 GitHub Enterprise and in-app PR creation, reviews and merging are not implemented.
 Operations that cannot be continued in GitKitten need to be finished in a terminal
 or the tool that started them.

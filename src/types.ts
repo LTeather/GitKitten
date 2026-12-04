@@ -75,6 +75,8 @@ export interface Mutation {
   value?: string;
   paths?: string[];
   force?: boolean;
+  /** For commit_selected: hunks (exact text) to leave out of each partly selected file. */
+  hunks?: { path: string; exclude: string[] }[];
 }
 
 export const isConflicted = (file: FileChange) =>

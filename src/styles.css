@@ -1958,3 +1958,34 @@ summary::-webkit-details-marker {
 .change-file {
   padding-right: 22px;
 }
+.diff-heading .hunk-summary {
+  display: inline;
+  margin: 0 4px;
+  font-size: 10px;
+  color: #9aa7bb;
+  white-space: nowrap;
+}
+.hunk-header {
+  align-items: center;
+  gap: 8px;
+  padding-left: 12px;
+  background: #ad98ff12;
+  color: #8f9fd0;
+  cursor: pointer;
+}
+.hunk-header input {
+  margin: 0;
+  accent-color: var(--accent);
+  cursor: pointer;
+}
+.hunk-header input:disabled {
+  cursor: not-allowed;
+}
+.hunk-header.excluded {
+  background: transparent;
+}
+.hunk-header.excluded code,
+.diff-line.excluded,
+.split-row.excluded {
+  opacity: 0.45;
+}

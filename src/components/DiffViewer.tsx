@@ -7,19 +7,69 @@ import { SyntaxTokens } from './SyntaxTokens';
 import { ImageComparison } from './ImageComparison';
 import { SourcePreview } from './SourcePreview';
 
+/** Per-hunk commit choice, offered for working changes that can be split. */
+export interface HunkChoice {
+  hunks: string[];
+  isIncluded: (hunk: string) => boolean;
+  onToggle: (hunk: string) => void;
+  disabled: boolean;
+}
+
 interface Props {
   selection: FileSelection;
   diff: Diff | null;
+  hunkChoice?: HunkChoice | null;
   onClose: () => void;
 }
 
-export function DiffViewer({ selection, diff, onClose }: Props) {
+export function DiffViewer({ selection, diff, hunkChoice, onClose }: Props) {
   const [split, setSplit] = useState(false);
   const lines = useMemo(
     () => (selection.source === 'untracked' ? [] : parseDiff(diff?.text || '')),
     [diff, selection.source],
   );
   const rows = useMemo(() => splitDiff(lines), [lines]);
+  // Which hunk each line belongs to (-1 before the first), in diff order.
+  const hunkOf = useMemo(() => {
+    const map = new Map<DiffLine, number>();
+    let index = -1;
+    for (const line of lines) {
+      if (line.kind === 'header' && line.text.startsWith('@@ ')) index++;
+      map.set(line, index);
+    }
+    return map;
+  }, [lines]);
+  const choice =
+    hunkChoice &&
+    lines.filter((line) => line.kind === 'header' && line.text.startsWith('@@ ')).length ===
+      hunkChoice.hunks.length
+      ? hunkChoice
+      : null;
+  const excludedLine = (line: DiffLine | null) => {
+    if (!choice || !line) return false;
+    const hunk = choice.hunks[hunkOf.get(line) ?? -1];
+    return hunk !== undefined && !choice.isIncluded(hunk);
+  };
+  const hunkHeader = (line: DiffLine, key: number) => {
+    const index = hunkOf.get(line) ?? -1;
+    const hunk = choice?.hunks[index];
+    if (!choice || hunk === undefined || !line.text.startsWith('@@ ')) return null;
+    return (
+      <label
+        className={`diff-line header hunk-header ${choice.isIncluded(hunk) ? '' : 'excluded'}`}
+        key={key}
+      >
+        <input
+          type="checkbox"
+          aria-label={`Include change ${index + 1} of ${choice.hunks.length} in commit`}
+          checked={choice.isIncluded(hunk)}
+          disabled={choice.disabled}
+          onChange={() => choice.onToggle(hunk)}
+        />
+        <code className="syntax-code">{line.text}</code>
+      </label>
+    );
+  };
   const sourceTokens = useMemo(
     () =>
       selection.source === 'untracked' && diff && !diff.binary
@@ -61,6 +111,12 @@ export function DiffViewer({ selection, diff, onClose }: Props) {
             {selection.source === 'commit' ? 'Committed changes' : `${selection.source} changes`}
           </span>
         </div>
+        {choice && (
+          <span className="hunk-summary">
+            {choice.hunks.filter(choice.isIncluded).length} of {choice.hunks.length} changes
+            selected
+          </span>
+        )}
         {!diff?.image && (
           <button title={split ? 'Unified diff' : 'Split diff'} onClick={() => setSplit(!split)}>
             {split ? <Rows3 size={16} /> : <Columns2 size={16} />}
@@ -89,25 +145,39 @@ export function DiffViewer({ selection, diff, onClose }: Props) {
         ) : selection.source === 'untracked' ? (
           <SourcePreview key={selection.file.path} text={diff.text} tokens={sourceTokens} />
         ) : split ? (
-          rows.map((row, i) => (
-            <div className="split-row" key={i}>
-              {cell(row.left, 'old')}
-              {cell(row.right, 'new')}
-            </div>
-          ))
+          rows.map(
+            (row, i) =>
+              (row.left && row.left === row.right && hunkHeader(row.left, i)) || (
+                <div
+                  className={`split-row ${excludedLine(row.left ?? row.right) ? 'excluded' : ''}`}
+                  key={i}
+                >
+                  {cell(row.left, 'old')}
+                  {cell(row.right, 'new')}
+                </div>
+              ),
+          )
         ) : (
-          lines.map((line, i) => (
-            <div className={`diff-line ${line.kind}`} key={i}>
-              <span className="line-number">{line.oldLine}</span>
-              <span className="line-number">{line.newLine}</span>
-              <span className="diff-sign" aria-hidden="true">
-                {sign(line)}
-              </span>
-              <code className="syntax-code">
-                <SyntaxTokens tokens={highlighted[i][line.kind === 'remove' ? 'old' : 'next']} />
-              </code>
-            </div>
-          ))
+          lines.map(
+            (line, i) =>
+              hunkHeader(line, i) || (
+                <div
+                  className={`diff-line ${line.kind} ${excludedLine(line) ? 'excluded' : ''}`}
+                  key={i}
+                >
+                  <span className="line-number">{line.oldLine}</span>
+                  <span className="line-number">{line.newLine}</span>
+                  <span className="diff-sign" aria-hidden="true">
+                    {sign(line)}
+                  </span>
+                  <code className="syntax-code">
+                    <SyntaxTokens
+                      tokens={highlighted[i][line.kind === 'remove' ? 'old' : 'next']}
+                    />
+                  </code>
+                </div>
+              ),
+          )
         )}
       </div>
     </section>

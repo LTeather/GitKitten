@@ -444,7 +444,14 @@ impl GitService {
         }
         let value = request.value.as_deref().unwrap_or("");
         if request.action == "commit_selected" {
-            return crate::selected_commit::commit(self, &root, &snapshot, value, &request.paths);
+            return crate::selected_commit::commit(
+                self,
+                &root,
+                &snapshot,
+                value,
+                &request.paths,
+                &request.hunks,
+            );
         }
         let files: Vec<&str> = request.paths.iter().map(String::as_str).collect();
         // Scope literal matching to user-selected files. A global literal mode is
@@ -810,6 +817,9 @@ pub struct Mutation {
     pub paths: Vec<String>,
     #[serde(default)]
     pub force: bool,
+    /// Hunks to leave out of a `commit_selected`, keyed by file.
+    #[serde(default)]
+    pub hunks: Vec<crate::selected_commit::HunkExclusion>,
 }
 
 fn decode_path(bytes: &[u8]) -> Result<String> {
@@ -878,6 +888,7 @@ mod tests {
             value: value.map(str::to_owned),
             paths: paths.iter().map(|p| p.to_string()).collect(),
             force: false,
+            hunks: vec![],
         }
     }
     #[test]
@@ -1174,6 +1185,135 @@ mod tests {
         assert!(git
             .mutate(path, request("rebase", Some("main"), &[]))
             .is_err());
+    }
+    #[test]
+    fn selected_hunks_commit_only_chosen_changes() {
+        let (dir, git) = repo();
+        let path = dir.path().to_str().unwrap();
+        let lines: Vec<String> = (1..=30).map(|n| format!("line {n}")).collect();
+        std::fs::write(
+            dir.path().join("cat.txt"),
+            lines.join(
+                "
+",
+            ) + "
+",
+        )
+        .unwrap();
+        std::fs::write(
+            dir.path().join("other.txt"),
+            "other
+",
+        )
+        .unwrap();
+        git.mutate(path, request("stage", None, &["cat.txt", "other.txt"]))
+            .unwrap();
+        git.mutate(path, request("commit", Some("base"), &[]))
+            .unwrap();
+        let mut edited = lines.clone();
+        edited[1] = "line 2 top".into();
+        edited[27] = "line 28 bottom".into();
+        let edited = edited.join(
+            "
+",
+        ) + "
+";
+        std::fs::write(dir.path().join("cat.txt"), &edited).unwrap();
+        std::fs::write(
+            dir.path().join("other.txt"),
+            "other edit
+",
+        )
+        .unwrap();
+        std::fs::write(
+            dir.path().join("new.txt"),
+            "a
+b
+",
+        )
+        .unwrap();
+
+        let diff = git.diff(path, "cat.txt", "working", None).unwrap().text;
+        let (_, hunks) = crate::selected_commit::split_hunks(&diff);
+        assert_eq!(hunks.len(), 2);
+        assert!(hunks[1].contains("+line 28 bottom"));
+        let partial = |paths: &[&str], file: &str, exclude: Vec<String>| {
+            let mut request = request("commit_selected", Some("partial"), paths);
+            request.hunks = vec![crate::selected_commit::HunkExclusion {
+                path: file.into(),
+                exclude,
+            }];
+            request
+        };
+
+        // Stale, empty and unsupported selections change nothing.
+        let head = git.text(dir.path(), &["rev-parse", "HEAD"]).unwrap();
+        let stale = hunks[1].replace("bottom", "elsewhere");
+        let error = git
+            .mutate(path, partial(&["cat.txt"], "cat.txt", vec![stale]))
+            .unwrap_err();
+        assert_eq!(error.code, "stale_selection");
+        assert!(git
+            .mutate(path, partial(&["cat.txt"], "cat.txt", hunks.clone()))
+            .is_err());
+        assert!(git
+            .mutate(
+                path,
+                partial(&["new.txt"], "new.txt", vec!["@@ -0,0 +1,2 @@".into()])
+            )
+            .is_err());
+        assert!(git
+            .mutate(
+                path,
+                partial(&["other.txt"], "cat.txt", vec![hunks[1].clone()])
+            )
+            .is_err());
+        assert_eq!(git.text(dir.path(), &["rev-parse", "HEAD"]).unwrap(), head);
+
+        git.mutate(
+            path,
+            partial(&["cat.txt", "other.txt"], "cat.txt", vec![hunks[1].clone()]),
+        )
+        .unwrap();
+        let committed = git.text(dir.path(), &["show", "HEAD:cat.txt"]).unwrap();
+        assert!(committed.contains("line 2 top"));
+        assert!(committed.contains(
+            "line 28
+"
+        ));
+        assert_eq!(
+            git.text(dir.path(), &["show", "HEAD:other.txt"]).unwrap(),
+            "other edit"
+        );
+        // The worktree keeps everything; only the left-out hunk is still pending.
+        assert_eq!(
+            std::fs::read_to_string(dir.path().join("cat.txt")).unwrap(),
+            edited
+        );
+        let remaining = git.diff(path, "cat.txt", "working", None).unwrap().text;
+        let (_, remaining) = crate::selected_commit::split_hunks(&remaining);
+        assert_eq!(remaining.len(), 1);
+        assert!(remaining[0].contains("+line 28 bottom"));
+        assert!(!remaining[0].contains("line 2 top"));
+        let snapshot = git.snapshot(path).unwrap();
+        let cat = snapshot.files.iter().find(|f| f.path == "cat.txt").unwrap();
+        assert_eq!((cat.index.as_str(), cat.worktree.as_str()), (" ", "M"));
+    }
+    #[test]
+    fn split_hunks_separates_header_and_hunks() {
+        let (header, hunks) = crate::selected_commit::split_hunks(concat!(
+            "diff --git a/x b/x\n--- a/x\n+++ b/x\n",
+            "@@ -1 +1 @@\n-a\n+b\n",
+            "@@ -9 +9 @@\n-c\n+d\n\\ No newline at end of file\n",
+        ));
+        assert_eq!(header, "diff --git a/x b/x\n--- a/x\n+++ b/x");
+        assert_eq!(
+            hunks,
+            vec![
+                "@@ -1 +1 @@\n-a\n+b",
+                "@@ -9 +9 @@\n-c\n+d\n\\ No newline at end of file"
+            ]
+        );
     }
     #[test]
     fn remote_roundtrip() {

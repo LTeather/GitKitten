@@ -7,7 +7,7 @@ import { RepositoryToolbar } from './components/RepositoryToolbar';
 import { Welcome } from './components/Welcome';
 import { CommitInspector } from './components/CommitInspector';
 import { CredentialPrompt } from './components/CredentialPrompt';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { open, save } from '@tauri-apps/plugin-dialog';
 import {
   GitBranch,
@@ -23,6 +23,8 @@ import { api, desktop } from './api';
 import { useRepository } from './hooks/useRepository';
 import { useGitHubAuth } from './hooks/useGitHubAuth';
 import { useDismissMenus } from './hooks/useDismissMenus';
+import { useCommitSelection } from './hooks/useCommitSelection';
+import { selectableHunks } from './diff';
 import { CommitGraph } from './components/CommitGraph';
 import { Sidebar } from './components/Sidebar';
 import { ChangesPanel } from './components/ChangesPanel';
@@ -73,6 +75,24 @@ export default function App() {
   const snapshot = demo ? demoSnapshot : auth.account ? repo.snapshot : null;
   const commits = demo ? demoCommits : repo.commits;
   const selectedCommit = commits.find((commit) => commit.oid === selected);
+  const commitSelection = useCommitSelection(snapshot?.files, snapshot?.root);
+  // Hunks of the previewed working file that can be committed one by one.
+  const workingHunks = useMemo(
+    () =>
+      file?.source === 'working' &&
+      !file.file.originalPath &&
+      diff &&
+      !diff.binary &&
+      !diff.truncated &&
+      !diff.image
+        ? selectableHunks(diff.text)
+        : null,
+    [file, diff],
+  );
+  const { prune } = commitSelection;
+  useEffect(() => {
+    if (file?.source === 'working' && diff && !diff.truncated) prune(file.file.path, workingHunks);
+  }, [file, diff, workingHunks, prune]);
 
   useEffect(() => {
     if (!desktop) return;
@@ -454,7 +474,24 @@ export default function App() {
                 loading={repo.loading}
                 query={query}
               />
-              {file && <DiffViewer selection={file} diff={diff} onClose={() => setFile(null)} />}
+              {file && (
+                <DiffViewer
+                  selection={file}
+                  diff={diff}
+                  hunkChoice={
+                    workingHunks && {
+                      hunks: workingHunks,
+                      isIncluded: (hunk) =>
+                        commitSelection.selected.has(file.file.path) &&
+                        !commitSelection.excluded[file.file.path]?.includes(hunk),
+                      onToggle: (hunk) =>
+                        commitSelection.toggleHunk(file.file.path, hunk, workingHunks),
+                      disabled: !!repo.busy || demo || !!snapshot.operation,
+                    }
+                  }
+                  onClose={() => setFile(null)}
+                />
+              )}
             </section>
             <div
               role="separator"
@@ -516,6 +553,7 @@ export default function App() {
                 <ChangesPanel
                   key={snapshot.root}
                   snapshot={snapshot}
+                  selection={commitSelection}
                   selectedPath={file?.file.path}
                   avatarUrl={auth.account?.avatarUrl}
                   busy={!!repo.busy || demo}

@@ -42,3 +42,35 @@ export function splitDiff(lines: DiffLine[]): { left: DiffLine | null; right: Di
   }
   return rows;
 }
+
+/**
+ * Split a unified diff into its file header and hunks. Each hunk runs from its
+ * `@@` line to the next one, joined with `\n`; the Rust side splits identically,
+ * so these strings identify hunks in commit requests.
+ */
+export function splitHunks(text: string): { header: string; hunks: string[] } {
+  const lines = text.split('\n');
+  if (lines.at(-1) === '') lines.pop();
+  const header: string[] = [];
+  const hunks: string[][] = [];
+  for (const line of lines) {
+    if (line.startsWith('@@ ')) hunks.push([line]);
+    else if (hunks.length) hunks[hunks.length - 1].push(line);
+    else header.push(line);
+  }
+  return { header: header.join('\n'), hunks: hunks.map((hunk) => hunk.join('\n')) };
+}
+
+/** Hunks that can be chosen one by one, or null when only the whole file can be committed. */
+export function selectableHunks(text: string): string[] | null {
+  const { header, hunks } = splitHunks(text);
+  const whole = header
+    .split('\n')
+    .some(
+      (line) =>
+        line.startsWith('new file mode') ||
+        line.startsWith('deleted file mode') ||
+        line.startsWith('Binary files '),
+    );
+  return hunks.length > 1 && !whole ? hunks : null;
+}

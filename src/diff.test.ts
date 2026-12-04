@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { parseDiff, splitDiff } from './diff';
+import { parseDiff, selectableHunks, splitDiff, splitHunks } from './diff';
 
 it('numbers lines per hunk and aligns replacements in split mode', () => {
   const lines = parseDiff(
@@ -13,4 +13,23 @@ it('numbers lines per hunk and aligns replacements in split mode', () => {
     true,
   );
   expect(rows.some((row) => row.left === null && row.right?.text === '+extra')).toBe(true);
+});
+
+it('splits hunks exactly like the Rust side, including no-newline markers', () => {
+  const { header, hunks } = splitHunks(
+    'diff --git a/x b/x\n--- a/x\n+++ b/x\n@@ -1 +1 @@\n-a\n+b\n@@ -9 +9 @@\n-c\n+d\n\\ No newline at end of file\n',
+  );
+  expect(header).toBe('diff --git a/x b/x\n--- a/x\n+++ b/x');
+  expect(hunks).toEqual([
+    '@@ -1 +1 @@\n-a\n+b',
+    '@@ -9 +9 @@\n-c\n+d\n\\ No newline at end of file',
+  ]);
+});
+
+it('offers hunk choice only for modified files with several hunks', () => {
+  const two = 'diff --git a/x b/x\n--- a/x\n+++ b/x\n@@ -1 +1 @@\n-a\n+b\n@@ -9 +9 @@\n-c\n+d\n';
+  expect(selectableHunks(two)).toHaveLength(2);
+  expect(selectableHunks('--- a/x\n+++ b/x\n@@ -1 +1 @@\n-a\n+b\n')).toBeNull();
+  expect(selectableHunks(two.replace('--- a/x', 'new file mode 100644\n--- /dev/null'))).toBeNull();
+  expect(selectableHunks(two.replace('--- a/x', 'deleted file mode 100644\n--- a/x'))).toBeNull();
 });

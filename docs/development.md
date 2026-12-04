@@ -29,7 +29,11 @@ Git transport still uses your configured SSH agent or Git credential helper.
 
 - Colourful, virtualized commit graph; branch filters and search within loaded history.
 - Open, initialize and clone repositories; recent repository list.
-- Working-tree review, whole-file staging/unstaging and commits.
+- Working-tree review and commits of whole files or chosen hunks. Tick hunks in a
+  modified file's diff; the backend regenerates the diff, refuses if a left-out
+  hunk changed, and applies the rest to a temporary index, so the real staging
+  area and worktree are untouched. New, deleted, renamed and binary files are
+  committed whole.
 - Unified/split diffs, commit details, binary-file indicators and large-preview limits.
 - Local branch creation/checkout/deletion, tags, fetch, pull, push and stashes.
 - Fast-forward pull by default; explicit merge actions for divergent branches.
@@ -211,7 +215,7 @@ Text diff previews are limited to 2 MB. Binary content is not rendered. Non-UTF-
 filenames on Unix are not supported; use Git directly for those paths.
 
 Existing linked worktrees can be opened. Dedicated worktree/submodule/LFS management,
-hunk staging, interactive rebase, embedded conflict editing, GitHub Enterprise,
+line-by-line staging, interactive rebase, embedded conflict editing, GitHub Enterprise,
 in-app PR reviews/creation/merging and telemetry are deferred.
 Operations started in another tool are detected. Merges, rebases, cherry-picks and
 reverts can be continued or aborted in GitKitten; others, such as `git am`, must be
