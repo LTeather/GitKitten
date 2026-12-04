@@ -473,8 +473,15 @@ summary::-webkit-details-marker {
   z-index: 5;
   touch-action: none;
 }
-.resize-handle:hover {
+.resize-handle:hover,
+.resize-handle:focus-visible {
   background: #ad98ff80;
+  outline: none;
+}
+.resize-handle-row {
+  width: auto;
+  height: 4px;
+  cursor: row-resize;
 }
 .center-panel {
   flex: 1;
@@ -916,8 +923,9 @@ summary::-webkit-details-marker {
   padding: 10px 20px;
 }
 .diff-viewer {
-  height: 45%;
+  height: var(--diff-height, 45%);
   min-height: 170px;
+  max-height: calc(100% - 160px);
   display: flex;
   flex-direction: column;
   border-top: 1px solid #3b4b5d;
@@ -1923,6 +1931,7 @@ input[type='checkbox']:disabled {
   height: 100%;
   min-width: 250px;
   border-left: 1px solid var(--line);
+  border-right: 1px solid var(--line);
 }
 .sync-primary {
   flex: 1;
@@ -2086,7 +2095,7 @@ input[type='checkbox']:disabled {
   opacity: 0.45;
 }
 .conflict-editor {
-  height: 62%;
+  height: var(--diff-height, 62%);
 }
 .conflict-editor .diff-heading button {
   font-size: 11px;

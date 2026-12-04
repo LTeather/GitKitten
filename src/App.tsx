@@ -93,6 +93,11 @@ export default function App() {
   const [inspectorWidth, setInspectorWidth] = useState(
     () => Number(localStorage.getItem('gitkitten.inspector')) || 340,
   );
+  // Height of the diff or conflict editor under the history; 0 keeps the CSS default.
+  const [diffHeight, setDiffHeight] = useState(
+    () => Number(localStorage.getItem('gitkitten.diff')) || 0,
+  );
+  const centerPanel = useRef<HTMLElement>(null);
   const detailRequest = useRef(0);
   const diffRequest = useRef(0);
   const snapshot = auth.account ? repo.snapshot : null;
@@ -395,6 +400,33 @@ export default function App() {
     window.addEventListener('pointerup', end);
   }
 
+  /** Keep the diff between 170px and leaving 160px of history above it. */
+  function sizeDiff(height: number) {
+    const panel = centerPanel.current?.getBoundingClientRect().height ?? 0;
+    const next = Math.round(Math.max(170, Math.min(panel - 160, height)));
+    setDiffHeight(next);
+    try {
+      localStorage.setItem('gitkitten.diff', String(next));
+    } catch {
+      // Remembering the height is only a convenience.
+    }
+  }
+
+  function resizeDiff(event: React.PointerEvent<HTMLElement>) {
+    const start = event.clientY;
+    const height =
+      (event.currentTarget.nextElementSibling as HTMLElement | null)?.getBoundingClientRect()
+        .height ?? 0;
+    event.currentTarget.setPointerCapture(event.pointerId);
+    const move = (e: PointerEvent) => sizeDiff(height - (e.clientY - start));
+    const end = () => {
+      window.removeEventListener('pointermove', move);
+      window.removeEventListener('pointerup', end);
+    };
+    window.addEventListener('pointermove', move);
+    window.addEventListener('pointerup', end);
+  }
+
   async function submitDialog(event: React.FormEvent) {
     event.preventDefault();
     if (!dialog) return;
@@ -512,7 +544,15 @@ export default function App() {
               className="resize-handle"
               onPointerDown={(event) => resize(event, 'sidebar')}
             />
-            <section className="center-panel">
+            <section
+              className="center-panel"
+              ref={centerPanel}
+              style={
+                diffHeight
+                  ? ({ '--diff-height': `${diffHeight}px` } as React.CSSProperties)
+                  : undefined
+              }
+            >
               <div className="history-toolbar">
                 <div className="history-title">
                   <GitCommitHorizontal size={18} />
@@ -584,6 +624,23 @@ export default function App() {
                 }}
                 onRefMenu={openRefMenu}
               />
+              {file && (
+                <div
+                  role="separator"
+                  aria-label="Resize diff"
+                  aria-orientation="horizontal"
+                  tabIndex={0}
+                  className="resize-handle resize-handle-row"
+                  onPointerDown={resizeDiff}
+                  onKeyDown={(event) => {
+                    const step = { ArrowUp: 24, ArrowDown: -24 }[event.key];
+                    if (!step) return;
+                    event.preventDefault();
+                    const next = event.currentTarget.nextElementSibling;
+                    sizeDiff((next?.getBoundingClientRect().height ?? 0) + step);
+                  }}
+                />
+              )}
               {file?.source === 'conflict' ? (
                 <ConflictEditor
                   key={file.file.path}

@@ -10,7 +10,9 @@ export function parseDiff(text: string): DiffLine[] {
   let oldLine = 0;
   let newLine = 0;
   let inHunk = false;
-  return text.split('\n').map((text) => {
+  // A diff ends with a newline; splitting it must not invent an empty last line.
+  const rows = text.endsWith('\n') ? text.slice(0, -1).split('\n') : text.split('\n');
+  return rows.map((text) => {
     const hunk = /^@@ -(\d+)(?:,\d+)? \+(\d+)(?:,\d+)? @@/.exec(text);
     if (hunk) {
       oldLine = Number(hunk[1]);

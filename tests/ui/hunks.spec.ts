@@ -16,6 +16,10 @@ test('leaves one hunk out of a commit and sends its exact text', async ({ page }
     page.getByRole('checkbox', { name: 'Include change 1 of 2 in commit' }),
   ).toBeChecked();
   await expect(second).toBeChecked();
+  // With several hunks the @@ lines stay as separators, but the file header goes.
+  const diff = page.getByRole('region', { name: 'File diff' });
+  await expect(diff.locator('.hunk-header')).toHaveCount(2);
+  await expect(diff).not.toContainText('diff --git');
 
   await second.uncheck();
   await expect(page.locator('.hunk-summary')).toHaveText('1 of 2 changes selected');

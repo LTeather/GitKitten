@@ -84,7 +84,6 @@ export function RepositoryToolbar({
         onMutate={onMutate}
         onNewBranch={() => onInput('branch_create', 'Create branch', 'feature/my-branch')}
       />
-      <div className="toolbar-spacer" />
       <div className="sync-control">
         <button
           className="sync-primary"
@@ -165,6 +164,7 @@ export function RepositoryToolbar({
           </div>
         </details>
       </div>
+      <div className="toolbar-spacer" />
     </div>
   );
 }

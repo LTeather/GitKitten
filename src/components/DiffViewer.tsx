@@ -37,23 +37,32 @@ export function DiffViewer({
     () => (selection.source === 'untracked' ? [] : parseDiff(diff?.text || '')),
     [diff, selection.source],
   );
-  const rows = useMemo(() => splitDiff(lines), [lines]);
+  // Git's file header (diff --git, index, ---/+++) is noise here, and so is the
+  // @@ line of a single hunk: the line numbers already say where it is.
+  const shown = useMemo(() => {
+    const hunkCount = lines.filter(isHunkHeader).length;
+    const keep = lines.filter(
+      (line) =>
+        line.kind !== 'header' ||
+        line.text.startsWith('\\') ||
+        (isHunkHeader(line) && hunkCount > 1),
+    );
+    // A mode-only change has nothing else to show, so keep its header then.
+    return keep.length ? keep : lines;
+  }, [lines]);
+  const rows = useMemo(() => splitDiff(shown), [shown]);
   // Which hunk each line belongs to (-1 before the first), in diff order.
   const hunkOf = useMemo(() => {
     const map = new Map<DiffLine, number>();
     let index = -1;
     for (const line of lines) {
-      if (line.kind === 'header' && line.text.startsWith('@@ ')) index++;
+      if (isHunkHeader(line)) index++;
       map.set(line, index);
     }
     return map;
   }, [lines]);
   const choice =
-    hunkChoice &&
-    lines.filter((line) => line.kind === 'header' && line.text.startsWith('@@ ')).length ===
-      hunkChoice.hunks.length
-      ? hunkChoice
-      : null;
+    hunkChoice && lines.filter(isHunkHeader).length === hunkChoice.hunks.length ? hunkChoice : null;
   const excludedLine = (line: DiffLine | null) => {
     if (!choice || !line) return false;
     const hunk = choice.hunks[hunkOf.get(line) ?? -1];
@@ -168,7 +177,7 @@ export function DiffViewer({
               ),
           )
         ) : (
-          lines.map(
+          shown.map(
             (line, i) =>
               hunkHeader(line, i) || (
                 <div
@@ -182,7 +191,11 @@ export function DiffViewer({
                   </span>
                   <code className="syntax-code">
                     <SyntaxTokens
-                      tokens={highlighted[i][line.kind === 'remove' ? 'old' : 'next']}
+                      tokens={
+                        tokensByLine.get(line)?.[line.kind === 'remove' ? 'old' : 'next'] || [
+                          line.text,
+                        ]
+                      }
                     />
                   </code>
                 </div>
@@ -193,3 +206,5 @@ export function DiffViewer({
     </section>
   );
 }
+
+const isHunkHeader = (line: DiffLine) => line.kind === 'header' && line.text.startsWith('@@ ');

@@ -25,6 +25,10 @@ test('TSX preview has syntax colours on a neutral background and treats markup a
   const addedTint = /^rgba\(46, 160, 67, 0\.1\d*\)$/;
   await expect(preview.locator('.diff-line.add')).toHaveCSS('background-color', addedTint);
   await expect(preview.locator('.diff-line.add .hljs-keyword')).toBeVisible();
+  // Git's file header and a lone @@ line are hidden; the line numbers say enough.
+  await expect(preview).not.toContainText('diff --git');
+  await expect(preview).not.toContainText('+++ b/Settings.tsx');
+  await expect(preview).not.toContainText('@@');
   await page.getByRole('button', { name: 'Split diff' }).click();
   await expect(preview.locator('.diff-cell.add .hljs-keyword')).toBeVisible();
   await expect(preview.locator('.diff-cell.add')).toHaveCSS('background-color', addedTint);

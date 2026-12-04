@@ -33,3 +33,9 @@ it('offers hunk choice only for modified files with several hunks', () => {
   expect(selectableHunks(two.replace('--- a/x', 'new file mode 100644\n--- /dev/null'))).toBeNull();
   expect(selectableHunks(two.replace('--- a/x', 'deleted file mode 100644\n--- a/x'))).toBeNull();
 });
+
+it('does not turn the trailing newline into a numbered empty line', () => {
+  const lines = parseDiff('@@ -0,0 +1,2 @@\n+one\n+two\n');
+  expect(lines.map((line) => line.text)).toEqual(['@@ -0,0 +1,2 @@', '+one', '+two']);
+  expect(lines.at(-1)?.newLine).toBe(2);
+});
