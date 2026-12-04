@@ -1,0 +1,209 @@
+# GitKitten developer guide
+
+[Back to the public overview](../README.md) · [Repository guidance](../AGENTS.md)
+
+Commands and source paths in this guide are relative to the repository root.
+
+A local-first visual Git client for Windows, macOS and Linux. Built with Tauri 2,
+Rust, React and TypeScript, with an original purple kitten identity.
+
+## Run locally
+
+Install Node.js 24+, a current stable Rust toolchain (1.94+), and Git 2.35+.
+Install the [Tauri platform prerequisites](https://v2.tauri.app/start/prerequisites/):
+MSVC build tools and WebView2 on Windows; Xcode command-line tools on macOS;
+WebKitGTK 4.1 and development libraries on Linux.
+
+```sh
+npm ci
+npm run desktop
+```
+
+`npm run dev` serves a browser preview with an explicitly read-only sample workspace.
+Real repository access requires the desktop app and GitHub sign-in. The home screen
+keeps Open, Clone and New disabled until the account is connected; recent repositories
+and keyboard shortcuts follow the same gate. Signing out returns to the home screen.
+Git transport still uses your configured SSH agent or Git credential helper.
+
+## Features
+
+- Colourful, virtualized commit graph; branch filters and search within loaded history.
+- Open, initialize and clone repositories; recent repository list.
+- Working-tree review, whole-file staging/unstaging and commits.
+- Unified/split diffs, commit details, binary-file indicators and large-preview limits.
+- Local branch creation/checkout/deletion, tags, fetch, pull, push and stashes.
+- Fast-forward pull by default; explicit merge actions for divergent branches.
+- Conflict list, external merge tool, stage resolutions, continue/abort merge.
+- GitHub private-repository browsing/cloning, PR browsing and branch checkout.
+- Resizable panels and remembered window size, position and maximized state.
+
+GitKitten uses installed Git, SSH agents and credential helpers. Git's interactive
+credential requests can be answered in the app. Configure your identity and external
+merge tool through your normal Git configuration. No force-push action is exposed.
+An existing `pr/NUMBER` branch is preserved when checking out a PR; fetched updates
+are available under `refs/remotes/REMOTE/pull/NUMBER` for an explicit merge.
+
+## GitHub sign-in: one-time build setup
+
+Users click **Sign in with GitHub** and authorize in their browser. GitKitten's
+registered public client ID is included by default, so normal builds need no
+additional OAuth configuration. Users do not register their own application or
+enter client IDs.
+
+For a fork or a different OAuth registration, the build owner can override it:
+
+1. Open [GitHub OAuth apps](https://github.com/settings/developers) and register
+   GitKitten with a homepage and callback URL. Device flow does not use a callback;
+   a development callback such as `http://127.0.0.1` is sufficient for registration.
+2. Enable **Device Flow** on that application.
+3. Set the public `GITKITTEN_GITHUB_CLIENT_ID` environment variable before building.
+   No client secret is used or embedded.
+
+PowerShell:
+
+```powershell
+$env:GITKITTEN_GITHUB_CLIENT_ID = 'your-public-client-id'
+npm run desktop
+# Or package a build with this client ID embedded:
+npm run tauri -- build --bundles nsis
+```
+
+macOS/Linux:
+
+```sh
+GITKITTEN_GITHUB_CLIENT_ID=your-public-client-id npm run desktop
+```
+
+For CI overrides, set the repository Actions variable `GITKITTEN_GITHUB_CLIENT_ID`.
+An unset or empty variable uses GitKitten's registered default. A nonempty runtime
+environment variable takes precedence over the build-time value and default.
+
+Authorization uses GitHub's device OAuth flow: the browser opens automatically,
+GitKitten displays the one-time code, and polling respects GitHub's interval and
+slow-down responses. Cancelling stops polling. Tokens are stored in the OS vault
+(Windows Credential Manager, macOS Keychain, or Linux Secret Service). A functioning
+Secret Service/keyring is required for GitHub sign-in on Linux. Sign-out removes the
+local token; revoke server-side access in GitHub's authorized-app settings if needed.
+
+GitHub API tokens and Git transport credentials are separate. For cloning/pushing,
+use an existing SSH setup or Git credential helper. OAuth requests `repo read:user`
+to support private repositories; GitKitten's initial GitHub UI only reads repo/PR data.
+
+## Build and validate
+
+```sh
+npm run check
+npm run build
+npx playwright install chromium
+npm run test:ui
+cargo fmt --manifest-path src-tauri/Cargo.toml --check
+cargo test --manifest-path src-tauri/Cargo.toml --locked
+cargo clippy --manifest-path src-tauri/Cargo.toml --locked -- -D warnings
+```
+
+Build on the target operating system:
+
+```sh
+# Windows x64
+npm run tauri -- build --bundles nsis
+# macOS (run on macOS, install the matching Rust target)
+npm run tauri -- build --target aarch64-apple-darwin --bundles dmg
+npm run tauri -- build --target x86_64-apple-darwin --bundles dmg
+# Linux x64
+npm run tauri -- build --bundles appimage,deb
+```
+
+Installers appear under `src-tauri/target[/TARGET]/release/bundle/`.
+The GitHub Actions matrix builds all four desktop targets and uploads artifacts.
+Artifacts are unsigned for internal use. macOS signing/notarization and Windows
+signing can be added using Tauri's standard release environment configuration.
+
+## Automatic updates (no hosted website)
+
+The interface is bundled inside GitKitten. GitHub Releases hosts the signed update
+files and `latest.json`; no website, web server or paid hosting is required.
+The app checks at startup and every six hours, and Settings has a manual check.
+An update banner lets the user install when ready. Windows may close the app to
+run its updater; macOS/Linux show a restart button after installation. Active Git
+operations disable the install/restart buttons. Offline failures never prevent
+normal app use; retry from Settings.
+
+### One-time release setup
+
+1. Generate a signing key outside this repository:
+   `npm run tauri -- signer generate -w /safe/location/gitkitten.key`.
+   Back up the private key securely: future updates must use the same key.
+2. Add the **contents** of `gitkitten.key.pub` as repository Actions variable
+   `GITKITTEN_UPDATER_PUBLIC_KEY`. Add the private-key contents as Actions secret
+   `TAURI_SIGNING_PRIVATE_KEY`, and its password as secret
+   `TAURI_SIGNING_PRIVATE_KEY_PASSWORD` (empty if no password).
+3. Use a public GitHub repository for release downloads. The configured endpoint is
+   `https://github.com/LTeather/GitKitten/releases/latest/download/latest.json`.
+   If the source repository is private, publish assets to a separate public release
+   repository and change both the endpoint and the release action's `owner`/`repo`
+   inputs, using a token with access to that repository. GitHub sign-in inside the
+   app does not authenticate these update downloads. Never embed a GitHub token.
+4. Create and push a stable version tag, for example:
+
+   ```sh
+   git tag v0.2.0
+   git push origin v0.2.0
+   ```
+
+   The tag is the release version. CI sets the npm, Tauri and Cargo versions in
+   its build checkout automatically; no manual version edits are needed.
+
+5. The workflow builds and signs all four platforms into a draft GitHub Release,
+   verifies the complete update manifest, then automatically publishes it as the
+   latest release. Installed apps discover it on their next update check.
+   Failed builds leave a draft and do not publish a partial update. Ordinary
+   commits do not publish updates. Only stable `vMAJOR.MINOR.PATCH` tags are
+   accepted; prerelease tags do not enter the stable update feed. Use increasing
+   versions: installed apps only offer releases newer than their current version.
+
+Install the first updater-enabled release once manually. Subsequent releases can
+be installed inside the app. Ordinary local/CI builds remain unsigned and show
+"Updates are not configured for this build." For a local updater-enabled build,
+set `GITKITTEN_UPDATER_PUBLIC_KEY`, run `node scripts/configure-updater.mjs`, and
+build with `TAURI_SIGNING_PRIVATE_KEY` (and its password) in the environment.
+The configuration script writes the public key into `tauri.conf.json`; retain it
+for subsequent local builds or restore the development configuration afterward.
+Updater signatures are separate from Windows code signing and macOS notarization.
+Linux automatic updates use AppImage; `.deb` users should use package installation.
+
+## Code layout
+
+- `src/components/`: focused UI panels, dialogs and diff/graph renderers.
+- `src/hooks/useRepository.ts`: repository navigation, refreshing and mutation state.
+- `src/api.ts` and `src/types.ts`: typed desktop bridge and shared frontend models.
+- `src/graph.ts` and `src/diff.ts`: pure graph/diff algorithms with unit tests.
+- `src-tauri/src/git.rs`: direct Git execution, structured parsing and serialized mutations.
+- `src-tauri/src/github.rs`: GitHub OAuth, API access and OS-vault storage.
+- `src-tauri/src/credentials.rs`: authenticated loopback ASKPASS bridge.
+- `src-tauri/src/lib.rs`: Tauri commands, settings and filesystem watching.
+- `tests/ui/`: browser tests; desktop IPC is mocked without accessing live accounts.
+
+Use explicit operation names at the bridge; do not pass shell commands from the UI.
+Backend mutations acquire a lock keyed by the common Git directory, including
+linked worktrees. Frontend request generations prevent stale history/details from
+overwriting a newly selected repository or commit. Filesystem notifications are
+debounced; status reads disable optional Git locks to avoid refresh loops.
+
+## Branding
+
+The active source is `public/brand/gitkitten-logo.png`. Run `npm run brand` to
+regenerate transparent light/dark
+wordmark lockups and native icons. Preview sheets are written to the ignored
+`test-results/` directory. The script preserves the original source artwork.
+
+## Initial-release boundaries
+
+History loads in batches of 250, up to 50,000 commits; search covers the loaded prefix.
+Text diff previews are limited to 2 MB. Binary content is not rendered. Non-UTF-8
+filenames on Unix are not supported; use Git directly for those paths.
+
+Existing linked worktrees can be opened. Dedicated worktree/submodule/LFS management,
+hunk staging, rebase/cherry-pick UI, embedded conflict editing, GitHub Enterprise,
+in-app PR reviews/creation/merging and telemetry are deferred.
+Operations started in another tool are detected; unsupported continuation actions
+must be completed in that tool or a terminal.

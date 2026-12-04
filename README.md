@@ -1,0 +1,129 @@
+<p align="center">
+  <img src="public/brand/gitkitten-app-icon.png" alt="GitKitten purple kitten logo" width="112">
+</p>
+
+<h1 align="center">GitKitten</h1>
+
+<p align="center"><strong>Your repositories, clearly connected.</strong></p>
+
+<p align="center">
+  A local-first visual Git client for Windows, macOS and Linux.<br>
+  Explore your history, review changes and keep your branches moving.
+</p>
+
+<p align="center">
+  <a href="https://github.com/LTeather/GitKitten/releases">Downloads</a> ·
+  <a href="#getting-started">Getting started</a> ·
+  <a href="docs/development.md">Developer guide</a> ·
+  <a href="https://github.com/LTeather/GitKitten/issues">Report an issue</a>
+</p>
+
+![GitKitten workspace showing a colourful commit graph, branches and working changes](docs/images/workspace.png)
+
+_The read-only demo workspace, using sample repository data._
+
+## Meet GitKitten
+
+GitKitten brings your commit history, branches and working changes into one desktop
+workspace. It runs your installed Git, works with your existing SSH agent or
+credential helper, and keeps repository operations on your machine. The interface
+is built with React and TypeScript, backed by Rust and Tauri 2.
+
+| Explore                                               | Review                                                    | Work together                                        |
+| ----------------------------------------------------- | --------------------------------------------------------- | ---------------------------------------------------- |
+| Colourful commit graph with branch filters and search | Unified and split diffs, commit details and changed files | GitHub repository and pull request browsing          |
+| Local branches, remote references, tags and stashes   | Whole-file staging, unstaging and commits                 | Clone private repositories and check out PR branches |
+| Open, create and clone repositories                   | Merge conflict list and external merge tool support       | Fetch, fast-forward pull, push and explicit merges   |
+
+Resizable panels, remembered window layout and recent repositories keep your
+workspace close at hand. Updater-enabled builds can check for and install new
+releases from inside the app.
+
+## Getting started
+
+Visit [GitHub Releases](https://github.com/LTeather/GitKitten/releases) for published
+builds. The packaging workflow targets these platforms:
+
+| Platform                      | Package                |
+| ----------------------------- | ---------------------- |
+| Windows x64                   | `.exe` installer       |
+| macOS Apple Silicon and Intel | `.dmg`                 |
+| Linux x64                     | `.AppImage` and `.deb` |
+
+If a release is not available for your platform, [run from source](#run-from-source).
+Windows code signing and macOS notarization are not configured in the checked-in
+workflows.
+
+1. Install [Git](https://git-scm.com/downloads) if it is not already available.
+2. Launch GitKitten and choose **Sign in with GitHub**. Authorize the app in your
+   browser using the displayed one-time code.
+3. Open a local repository, clone a remote repository or create a new one.
+4. Select a commit to inspect its changes, or use **Working changes** to stage files
+   and prepare a commit.
+
+GitHub sign-in is currently required to open, clone or create repositories,
+including local repositories. You can explore the interface without signing in
+through the read-only demo.
+
+### Accounts and credentials
+
+GitHub sign-in uses device authorization, with tokens stored in your operating
+system's credential vault. Linux requires a working Secret Service/keyring.
+Signing out removes the local token; access can also be revoked through GitHub's
+authorized-app settings.
+
+GitHub API access and Git transport use separate credentials. Configure your SSH
+agent or Git credential helper for cloning, fetching and pushing. GitKitten can
+show Git's interactive credential prompts in the app. Your commit identity and
+external merge tool come from your usual Git configuration.
+
+## Run from source
+
+Install Node.js 24+, a current stable Rust toolchain (1.94+), Git 2.35+, and the
+[Tauri platform prerequisites](https://v2.tauri.app/start/prerequisites/).
+
+```sh
+git clone https://github.com/LTeather/GitKitten.git
+cd GitKitten
+npm ci
+npm run desktop
+```
+
+To try the interface in a browser:
+
+```sh
+npm run dev
+```
+
+The browser preview uses sample data and is read-only. Real repository access
+requires the desktop app. Normal builds include GitKitten's public GitHub OAuth
+client ID; you do not need to register an OAuth application to get started.
+
+See the [developer guide](docs/development.md) for validation commands, native
+packaging, OAuth overrides, updater signing and release setup.
+
+## Current scope
+
+GitKitten is in early development. History loads in batches of 250, up to 50,000
+commits, and search covers the loaded history. Text diff previews are limited to
+2 MB; binary content is not rendered. Non-UTF-8 filenames on Unix are not supported.
+
+Existing linked worktrees can be opened. Dedicated worktree, submodule and LFS
+management, hunk staging, rebase/cherry-pick controls, embedded conflict editing,
+GitHub Enterprise and in-app PR creation, reviews and merging are not implemented.
+Operations that cannot be continued in GitKitten need to be finished in a terminal
+or the tool that started them.
+
+## Contributing
+
+Bug reports and focused improvements are welcome. When
+[reporting an issue](https://github.com/LTeather/GitKitten/issues), include your
+operating system, app and Git versions, steps to reproduce, and relevant error
+messages. Remove credentials and private repository details from screenshots and
+logs before sharing them.
+
+For code changes, start with the [developer guide](docs/development.md) and
+[repository guidance](AGENTS.md). UI changes should include a screenshot; changes
+to Git operations should explain the expected repository state and how they were
+validated. Brand assets and icon generation are covered in the
+[branding guide](docs/branding.md).
