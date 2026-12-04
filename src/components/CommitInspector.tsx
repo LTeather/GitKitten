@@ -44,11 +44,20 @@ export function CommitInspector({ path, commit, details, onFile, onClose }: Prop
       current = false;
     };
   }, [path, commit.oid]);
+  const description = details?.message.split('\n').slice(1).join('\n').trim();
   return (
     <div className="commit-inspector">
       <div className="inspector-title">
         <GitCommitHorizontal size={17} />
         <h3>Commit details</h3>
+        <code
+          className="commit-sha"
+          tabIndex={0}
+          data-tooltip={commit.oid}
+          aria-label={`Commit ID: ${commit.oid}`}
+        >
+          {commit.oid.slice(0, 8)}
+        </code>
         <button
           data-tooltip="Show working changes"
           aria-label="Show working changes"
@@ -58,7 +67,6 @@ export function CommitInspector({ path, commit, details, onFile, onClose }: Prop
         </button>
       </div>
       <div className="commit-info">
-        <span className="eyebrow">{commit.oid.slice(0, 8)}</span>
         <h2>{commit.subject}</h2>
         <div className="author-card">
           {avatar && !failed ? (
@@ -77,7 +85,12 @@ export function CommitInspector({ path, commit, details, onFile, onClose }: Prop
             <small>{new Date(commit.date).toLocaleString()}</small>
           </div>
         </div>
-        <p className="commit-body">{details?.message.split('\n').slice(1).join('\n').trim()}</p>
+        {description && (
+          <section className="commit-description" aria-label="Commit description">
+            <h3>Description</h3>
+            <p className="commit-body">{description}</p>
+          </section>
+        )}
       </div>
       <div className="section-heading">
         <span>
@@ -85,22 +98,24 @@ export function CommitInspector({ path, commit, details, onFile, onClose }: Prop
         </span>
         {details && <LineCounts {...totalLines(details.files)} />}
       </div>
-      {details ? (
-        details.files.map((file) => (
-          <button
-            className="historical-file"
-            key={file.path}
-            onClick={() => onFile({ file, source: 'commit', oid: commit.oid })}
-          >
-            <FileIcon path={file.path} />
-            <span className="historical-file-name">{file.path}</span>
-            <LineCounts additions={file.additions} deletions={file.deletions} />
-            <FileStatusIcon file={file} />
-          </button>
-        ))
-      ) : (
-        <p className="subtle-empty">Loading changes…</p>
-      )}
+      <div className="historical-files" role="region" aria-label="Committed files">
+        {details ? (
+          details.files.map((file) => (
+            <button
+              className="historical-file"
+              key={file.path}
+              onClick={() => onFile({ file, source: 'commit', oid: commit.oid })}
+            >
+              <FileIcon path={file.path} />
+              <span className="historical-file-name">{file.path}</span>
+              <LineCounts additions={file.additions} deletions={file.deletions} />
+              <FileStatusIcon file={file} />
+            </button>
+          ))
+        ) : (
+          <p className="subtle-empty">Loading changes…</p>
+        )}
+      </div>
     </div>
   );
 }

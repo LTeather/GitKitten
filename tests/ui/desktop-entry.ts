@@ -45,6 +45,7 @@ const state = {
   activeRefreshReads: 0,
   maxRefreshReads: 0,
   emitRepositoryChange: () => emit('repository-changed', '/projects/cat'),
+  commitMessage: 'Fixture commit',
   fetchDelay: 0,
   stashRemoved: false,
   stashDiffDelay: 0,
@@ -241,7 +242,7 @@ mockIPC(
         };
       case 'commit_details':
         return {
-          message: 'Fixture commit',
+          message: state.commitMessage,
           files: [
             {
               path: 'src/Settings.tsx',

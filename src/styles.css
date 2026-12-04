@@ -281,6 +281,28 @@ summary::-webkit-details-marker {
   color: var(--accent);
   background: color-mix(in srgb, var(--accent) 33.3%, transparent);
 }
+/* Centre compact labels independently of surrounding headings and button text. */
+.badge,
+.section-heading b,
+.count-pill,
+.pr-state,
+.toast-count {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  text-align: center;
+  vertical-align: middle;
+  white-space: nowrap;
+  line-height: 1.2;
+}
+.badge,
+.section-heading b,
+.count-pill,
+.toast-count {
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0;
+}
 .nav-item .badge {
   margin-left: auto;
 }
@@ -606,6 +628,8 @@ summary::-webkit-details-marker {
   gap: 4px;
 }
 .ref-label {
+  text-align: center;
+  line-height: 1.2;
   border: 1px solid var(--tone-51617c);
   background: var(--tone-2c3649);
   padding: 3px 6px;
@@ -688,6 +712,17 @@ summary::-webkit-details-marker {
 .inspector-title .badge,
 .inspector-title button {
   margin-left: auto;
+}
+.commit-sha {
+  margin-left: auto;
+  flex-shrink: 0;
+  white-space: nowrap;
+  color: var(--accent);
+  font-size: 9px;
+  letter-spacing: 0.05em;
+}
+.commit-inspector > .inspector-title button {
+  margin-left: 0;
 }
 .changes-panel {
   height: 100%;
@@ -818,6 +853,20 @@ summary::-webkit-details-marker {
   border: 1px solid var(--tone-3d4658);
   font-size: 10px;
 }
+.commit-inspector {
+  min-height: 100%;
+  display: flex;
+  flex-direction: column;
+}
+.historical-files {
+  flex: 1;
+  min-height: 100px;
+  border-top: 1px solid var(--line);
+}
+.changes-files,
+.historical-files {
+  background: var(--tone-11161f);
+}
 .commit-info {
   padding: 14px 18px;
 }
@@ -851,11 +900,26 @@ summary::-webkit-details-marker {
   display: block;
   font-size: 9px;
 }
-.commit-body {
-  white-space: pre-wrap;
-  color: var(--tone-9ba8bd);
+.commit-description {
+  margin-top: 16px;
+  padding: 12px;
+  border: 1px solid var(--line);
+  border-left: 2px solid var(--accent);
+  border-radius: 6px;
+  background: var(--raised);
+}
+.commit-description h3 {
+  margin: 0 0 8px;
+  color: var(--tone-d6dce8);
   font-size: 11px;
-  margin-bottom: 18px;
+  font-weight: 600;
+}
+.commit-body {
+  margin: 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  color: var(--tone-d6dce8);
+  font-size: 11px;
 }
 .commit-inspector > .section-heading {
   border-top: 1px solid var(--line);
@@ -866,6 +930,8 @@ summary::-webkit-details-marker {
   min-width: 0;
 }
 .historical-file {
+  border-radius: 0;
+  border-bottom: 1px solid var(--hover-04);
   width: 100%;
   justify-content: flex-start;
   font-size: 10px;
@@ -2583,12 +2649,6 @@ input[type='checkbox']:disabled {
 .repository-sidebar .sidebar {
   width: 100%;
   min-height: 100%;
-}
-.commit-body {
-  margin: 12px 0 0;
-}
-.commit-body:empty {
-  display: none;
 }
 .settings-body section > button,
 .settings-body .input-row > button,
