@@ -8,6 +8,7 @@ import type {
   Mutation,
   Settings,
   Snapshot,
+  StashDetails,
 } from './types';
 import type { GitHubRemote, PullAction } from './github';
 
@@ -20,6 +21,8 @@ export const api = {
   repository: (path: string) => invoke<Snapshot>('repository', { path }),
   history: (path: string, limit: number, reference?: string) =>
     invoke<Commit[]>('history', { path, limit, reference: reference || null }),
+  stashDetails: (path: string, name: string) =>
+    invoke<StashDetails>('stash_details', { path, name }),
   details: (path: string, oid: string) => invoke<CommitDetails>('commit_details', { path, oid }),
   diff: (path: string, file: string, source: string, oid?: string) =>
     invoke<Diff>('file_diff', { path, file, source, oid: oid || null }),
@@ -46,6 +49,10 @@ export const api = {
   signOut: () => invoke<void>('github_sign_out'),
   checkoutPr: (path: string, remote: string, number: number) =>
     invoke<void>('checkout_pr', { path, remote, number }),
+  commitAvatar: (owner: string, repo: string, oid: string) =>
+    invoke<string | null>('commit_avatar', { owner, repo, oid }),
+  fileAction: (path: string, file: string, action: 'reveal' | 'editor' | 'open') =>
+    invoke<void>('file_action', { path, file, action }),
   openUrl: (url: string) => invoke<void>('open_url', { url }),
   credentialAnswer: (id: string, value: string | null) =>
     invoke<void>('credential_answer', { id, value }),

@@ -157,7 +157,7 @@ export function CommitGraph({
                   <span className="commit-subject">{commit.subject}</span>
                 </span>
                 <span className="commit-author">{commit.author}</span>
-                <time title={commit.date}>
+                <time data-tooltip={commit.date}>
                   {new Date(commit.date).toLocaleDateString(undefined, {
                     month: 'short',
                     day: 'numeric',

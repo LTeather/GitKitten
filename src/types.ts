@@ -61,19 +61,31 @@ export interface CommitDetails {
   message: string;
   files: FileChange[];
 }
+export interface StashDetails extends CommitDetails {
+  oid: string;
+}
 export interface Diff {
   text: string;
   binary: boolean;
   truncated: boolean;
   image?: { before: string | null; after: string | null };
 }
-export type DiffSource = 'staged' | 'unstaged' | 'untracked' | 'working' | 'commit' | 'conflict';
+export type DiffSource =
+  | 'staged'
+  | 'unstaged'
+  | 'untracked'
+  | 'working'
+  | 'commit'
+  | 'conflict'
+  | 'stash';
 export interface FileSelection {
   file: FileChange;
   source: DiffSource;
   oid?: string;
 }
 export interface Mutation {
+  /** Preserve local changes while switching branches. */
+  changes?: 'stash' | 'move';
   action: string;
   value?: string;
   paths?: string[];

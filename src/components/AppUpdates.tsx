@@ -141,7 +141,7 @@ export function UpdateFooter({ busy }: { busy: boolean }) {
         className="update-link"
         aria-label={label}
         disabled={busy || installing}
-        title={
+        data-tooltip={
           updates.phase === 'available'
             ? `Download and install GitKitten ${updates.version}. Save your work first; installation may close the app.`
             : label

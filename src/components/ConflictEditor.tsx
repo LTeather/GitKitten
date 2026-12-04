@@ -120,7 +120,7 @@ export function ConflictEditor({ path, busy, load, onMutate, onConfirm, onClose 
         {editable && segments && (
           <button
             aria-pressed={manual !== null}
-            title={
+            data-tooltip={
               manual === null
                 ? 'Edit the file by hand, starting from your choices'
                 : 'Discard hand edits and return to conflict choices'
@@ -132,7 +132,12 @@ export function ConflictEditor({ path, busy, load, onMutate, onConfirm, onClose 
             {manual === null ? 'Edit by hand' : 'Back to choices'}
           </button>
         )}
-        <button title="Reload from disk" disabled={disabled} onClick={reload}>
+        <button
+          data-tooltip="Reload from disk"
+          aria-label="Reload from disk"
+          disabled={disabled}
+          onClick={reload}
+        >
           <RefreshCw size={15} />
         </button>
         <button aria-label="Close conflict editor" onClick={onClose}>
@@ -251,7 +256,7 @@ export function ConflictEditor({ path, busy, load, onMutate, onConfirm, onClose 
             <button
               className="primary"
               disabled={disabled || markersLeft}
-              title={markersLeft ? 'Resolve every conflict first' : undefined}
+              data-tooltip={markersLeft ? 'Resolve every conflict first' : undefined}
               onClick={() => void save()}
             >
               <GitMerge size={14} />

@@ -24,6 +24,7 @@ test('commits one hunk of a file and keeps the other pending', async ({ page }) 
   await page.getByRole('checkbox', { name: 'Include change 2 of 2 in commit' }).uncheck();
   await page.getByRole('textbox', { name: 'Commit summary' }).fill('Board now boarding');
   await commitButton(page).click();
+  await page.getByRole('button', { name: 'Close diff', exact: true }).click();
   await expect(page.getByRole('button', { name: /Board now boarding/ })).toBeVisible();
 
   // The footer change is still waiting, as the only hunk left.
@@ -36,7 +37,10 @@ test('commits one hunk of a file and keeps the other pending', async ({ page }) 
 
 test('stashes work, then resolves a merge conflict in the editor', async ({ page }) => {
   await openSample(page);
-  await page.getByTitle('Stash changes including untracked files').click();
+  await page.getByRole('tab', { name: 'Branches', exact: true }).click();
+  await page
+    .getByRole('button', { name: 'Stash changes including untracked files', exact: true })
+    .click();
   await page.getByRole('textbox').last().fill('Before merging');
   await page.getByRole('button', { name: 'Continue' }).click();
   await expect(page.getByText('On main: Before merging')).toBeVisible();
@@ -64,6 +68,7 @@ test('stashes work, then resolves a merge conflict in the editor', async ({ page
 
 test('reviews and squash-merges a pull request, then fetches it', async ({ page }) => {
   await openSample(page);
+  await page.getByRole('tab', { name: 'Branches', exact: true }).click();
   await page.getByRole('button', { name: 'Pull requests', exact: true }).click();
   await page.getByRole('button', { name: 'Light up the gates' }).click();
   const detail = page.getByLabel('Pull request #14');
@@ -103,8 +108,12 @@ test('search preserves topology and keyboard selection', async ({ page }) => {
 
 test('commit menu actions change the simulated repository', async ({ page }) => {
   await openSample(page);
-  await page.getByTitle('Stash changes including untracked files').click();
+  await page.getByRole('tab', { name: 'Branches', exact: true }).click();
+  await page
+    .getByRole('button', { name: 'Stash changes including untracked files', exact: true })
+    .click();
   await page.getByRole('button', { name: 'Continue' }).click();
+  await page.getByRole('tab', { name: /^Changes/ }).click();
   await expect(page.getByText('No local changes.')).toBeVisible();
 
   await page.getByRole('button', { name: /Add an arrivals board/ }).click({ button: 'right' });

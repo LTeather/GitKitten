@@ -37,6 +37,8 @@ test('creates a branch or tag at a commit and checks out or reverts it', async (
   await expect(page.getByRole('dialog')).toContainText(`Create branch from ${oid(99).slice(0, 7)}`);
   await page.getByRole('dialog').getByRole('textbox').fill('hotfix/gates');
   await page.getByRole('button', { name: 'Continue' }).click();
+  await page.getByRole('radio', { name: /Bring my changes/ }).check();
+  await page.getByRole('button', { name: 'Switch branch', exact: true }).click();
   await open('Create tag…');
   await page.getByRole('dialog').getByRole('textbox').fill('v0.9.0');
   await page.getByRole('button', { name: 'Continue' }).click();
@@ -46,12 +48,14 @@ test('creates a branch or tag at a commit and checks out or reverts it', async (
   await open('Check out commit…');
   await expect(page.getByRole('dialog')).toContainText('detached HEAD');
   await page.getByRole('button', { name: 'Confirm' }).click();
+  await page.getByRole('radio', { name: /Bring my changes/ }).check();
+  await page.getByRole('button', { name: 'Switch branch', exact: true }).click();
   await expect(page.getByRole('dialog')).toBeHidden();
   expect(await mutations(page)).toEqual([
-    { action: 'branch_create', value: 'hotfix/gates', base: oid(99) },
+    { action: 'branch_create', value: 'hotfix/gates', base: oid(99), changes: 'move' },
     { action: 'tag_create', value: 'v0.9.0', base: oid(99) },
     { action: 'revert', value: oid(99) },
-    { action: 'checkout_detached', value: oid(99) },
+    { action: 'checkout_detached', value: oid(99), changes: 'move' },
   ]);
 });
 
@@ -62,10 +66,14 @@ test('branch labels in the graph open the branch menu', async ({ page }) => {
     .click({ button: 'right' });
   const menu = page.getByRole('menu', { name: 'Actions for feature/flight-board' });
   await menu.getByRole('menuitem', { name: 'Check out feature/flight-board' }).click();
+  await page.getByRole('radio', { name: /Bring my changes/ }).check();
+  await page.getByRole('button', { name: 'Switch branch', exact: true }).click();
   await expect(page.getByLabel('Current branch', { exact: true })).toContainText(
     'feature/flight-board',
   );
-  expect(await mutations(page)).toEqual([{ action: 'checkout', value: 'feature/flight-board' }]);
+  expect(await mutations(page)).toEqual([
+    { action: 'checkout', value: 'feature/flight-board', changes: 'move' },
+  ]);
 });
 
 test('copies a commit SHA to the clipboard', async ({ page, context }) => {

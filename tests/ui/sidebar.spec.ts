@@ -3,6 +3,7 @@ import { openWorkspace } from './workspace';
 
 test('sidebar sections collapse and expand, and stay collapsed after reload', async ({ page }) => {
   await openWorkspace(page);
+  await page.getByRole('tab', { name: 'Branches', exact: true }).click();
   const tags = page.getByRole('button', { name: /^TAGS/ });
   const tag = page.getByRole('button', { name: 'v0.8.0', exact: true });
   await expect(tags).toHaveAttribute('aria-expanded', 'true');
@@ -25,6 +26,7 @@ test('sidebar sections collapse and expand, and stay collapsed after reload', as
   // A new window shares storage, so the collapsed sections are remembered.
   const next = await page.context().newPage();
   await openWorkspace(next);
+  await next.getByRole('tab', { name: 'Branches', exact: true }).click();
   const nextTags = next.getByRole('button', { name: /^TAGS/ });
   await expect(nextTags).toHaveAttribute('aria-expanded', 'false');
   await nextTags.click();

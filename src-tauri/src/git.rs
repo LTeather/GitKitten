@@ -349,9 +349,96 @@ impl GitService {
         }
         Ok(CommitDetails { message, files })
     }
+    pub fn stash_details(&self, path: &str, name: &str) -> Result<StashDetails> {
+        let root = self.root(path)?;
+        let lock = self.lock_for(&root)?;
+        let _guard = lock.lock().map_err(io_error)?;
+        if !self
+            .snapshot(path)?
+            .stashes
+            .iter()
+            .any(|stash| stash.name == name)
+        {
+            return Err(AppError::new("invalid_request", "Stash no longer exists."));
+        }
+        let oid = self.text(&root, &["rev-parse", "--verify", name])?;
+        let message = self.text(&root, &["show", "-s", "--format=%B", &oid, "--"])?;
+        let base = format!("{oid}^1");
+        let names = self.run(
+            &root,
+            &[
+                "diff",
+                "--name-status",
+                "--no-renames",
+                "-z",
+                &base,
+                &oid,
+                "--",
+            ],
+        )?;
+        let fields: Vec<_> = names.split(|byte| *byte == 0).collect();
+        let mut files = Vec::new();
+        for pair in fields
+            .chunks(2)
+            .filter(|pair| pair.len() == 2 && !pair[1].is_empty())
+        {
+            files.push(FileChange {
+                path: decode_path(pair[1])?,
+                original_path: None,
+                index: String::from_utf8_lossy(pair[0]).into(),
+                worktree: " ".into(),
+                additions: None,
+                deletions: None,
+            });
+        }
+        let stats = self.run(
+            &root,
+            &["diff", "--numstat", "--no-renames", "-z", &base, &oid, "--"],
+        )?;
+        apply_line_stats(&mut files, &parse_numstat(&stats));
+        // Git stores included untracked files in the stash's third parent.
+        if let Ok(untracked) = self.text(&root, &["rev-parse", "--verify", &format!("{oid}^3")]) {
+            files.extend(self.details(path, &untracked)?.files);
+        }
+        files.sort_by(|a, b| a.path.cmp(&b.path));
+        Ok(StashDetails {
+            oid,
+            message,
+            files,
+        })
+    }
+
     pub fn diff(&self, path: &str, file: &str, source: &str, oid: Option<&str>) -> Result<Diff> {
         let root = self.root(path)?;
         validate_file_path(file)?;
+        if source == "stash" {
+            let oid = oid.ok_or_else(|| AppError::new("invalid_request", "Choose a stash."))?;
+            validate_oid(oid)?;
+            let object = format!("{oid}^3:{file}");
+            let preview_oid = if self.run(&root, &["cat-file", "-e", &object]).is_ok() {
+                self.text(&root, &["rev-parse", "--verify", &format!("{oid}^3")])?
+            } else {
+                oid.to_owned()
+            };
+            if preview_oid != oid || crate::image_preview::mime_type(file).is_some() {
+                return self.diff(path, file, "commit", Some(&preview_oid));
+            }
+            let literal = format!(":(literal){file}");
+            let bytes = self.run(
+                &root,
+                &[
+                    "diff",
+                    "--no-ext-diff",
+                    "--no-textconv",
+                    "--no-renames",
+                    &format!("{oid}^1"),
+                    oid,
+                    "--",
+                    &literal,
+                ],
+            )?;
+            return Ok(diff_preview(&bytes));
+        }
         if let Some(mime) = crate::image_preview::mime_type(file) {
             return crate::image_preview::load(self, &root, file, source, oid, mime);
         }
@@ -452,22 +539,7 @@ impl GitService {
             )?,
             _ => return Err(AppError::new("invalid_request", "Unknown diff source")),
         };
-        let binary = bytes.contains(&0)
-            || bytes
-                .windows(b"Binary files ".len())
-                .any(|window| window == b"Binary files ");
-        let truncated = bytes.len() > 2_000_000;
-        let text = if binary {
-            "Binary file — no text preview available.".into()
-        } else {
-            String::from_utf8_lossy(&bytes[..bytes.len().min(2_000_000)]).into()
-        };
-        Ok(Diff {
-            text,
-            binary,
-            truncated,
-            image: None,
-        })
+        Ok(diff_preview(&bytes))
     }
     pub fn mutate(&self, path: &str, request: Mutation) -> Result<String> {
         let root = self.root(path)?;
@@ -514,6 +586,18 @@ impl GitService {
                 value,
                 &request.paths,
                 &request.hunks,
+            );
+        }
+        if matches!(
+            request.action.as_str(),
+            "ignore_file" | "ignore_folder" | "ignore_extension" | "discard_file"
+        ) {
+            return crate::file_actions::mutate_many(
+                self,
+                &root,
+                &snapshot,
+                &request.action,
+                &request.paths,
             );
         }
         let files: Vec<&str> = request.paths.iter().map(String::as_str).collect();
@@ -753,6 +837,15 @@ impl GitService {
                 if !snapshot.stashes.iter().any(|s| s.name == value) {
                     return Err(AppError::new("invalid_request", "Stash no longer exists."));
                 }
+                if let Some(expected) = request.expected.as_deref() {
+                    validate_oid(expected)?;
+                    if self.text(&root, &["rev-parse", "--verify", value])? != expected {
+                        return Err(AppError::new(
+                            "stale_stash",
+                            "The stash list changed. Reopen the stash preview before continuing.",
+                        ));
+                    }
+                }
                 vec![
                     "stash",
                     match request.action.as_str() {
@@ -794,12 +887,65 @@ impl GitService {
             }
             args.extend(literal_files.iter().map(String::as_str));
         }
+        if let Some(mode) = request.changes.as_deref() {
+            if !matches!(mode, "stash" | "move")
+                || !matches!(
+                    request.action.as_str(),
+                    "checkout" | "checkout_remote" | "checkout_detached" | "branch_create"
+                )
+            {
+                return Err(AppError::new(
+                    "invalid_request",
+                    "Choose whether to stash or move changes when switching branches.",
+                ));
+            }
+            if !snapshot.files.is_empty() {
+                let note = format!("GitKitten: changes on {}", snapshot.branch);
+                self.run(
+                    &root,
+                    &["stash", "push", "--include-untracked", "-m", &note],
+                )?;
+                let saved = self.text(&root, &["rev-parse", "--verify", "refs/stash"])?;
+                let saved = saved.trim();
+                let switched = self.text(&root, &args).map_err(|error| AppError::new(
+                    "switch_failed", format!("{} Your changes are safe in the stash: {}. Apply it from Branches to restore your work.", error.message, note),
+                ))?;
+                if mode == "move" {
+                    self.run(&root, &["stash", "apply", "--index", saved]).map_err(|error| AppError::new(
+                        "changes_conflict", format!("Switched branches, but your changes need attention: {} A recovery copy remains in the stash: {}. Resolve conflicts in Changes before continuing.", error.message, note),
+                    ))?;
+                    if self.text(&root, &["rev-parse", "refs/stash"])?.trim() == saved {
+                        self.run(&root, &["stash", "drop", "stash@{0}"])?;
+                    }
+                }
+                return Ok(switched);
+            }
+        }
         self.text(&root, &args)
     }
     fn check_branch(&self, root: &Path, value: &str) -> Result<()> {
         validate_ref(value)?;
         self.run(root, &["check-ref-format", "--branch", value])
             .map(|_| ())
+    }
+}
+
+fn diff_preview(bytes: &[u8]) -> Diff {
+    let binary = bytes.contains(&0)
+        || bytes
+            .windows(b"Binary files ".len())
+            .any(|window| window == b"Binary files ");
+    let truncated = bytes.len() > 2_000_000;
+    let text = if binary {
+        "Binary file — no text preview available.".into()
+    } else {
+        String::from_utf8_lossy(&bytes[..bytes.len().min(2_000_000)]).into()
+    };
+    Diff {
+        text,
+        binary,
+        truncated,
+        image: None,
     }
 }
 
@@ -914,6 +1060,12 @@ pub struct Commit {
     pub subject: String,
 }
 #[derive(Serialize)]
+pub struct StashDetails {
+    pub oid: String,
+    pub message: String,
+    pub files: Vec<FileChange>,
+}
+#[derive(Serialize)]
 pub struct CommitDetails {
     pub message: String,
     pub files: Vec<FileChange>,
@@ -944,6 +1096,9 @@ pub struct Mutation {
     /// For `branch_create` and `tag_create`: the commit to start from instead of HEAD.
     #[serde(default)]
     pub base: Option<String>,
+    /// How to preserve local changes during checkout.
+    #[serde(default)]
+    pub changes: Option<String>,
 }
 
 fn decode_path(bytes: &[u8]) -> Result<String> {
@@ -1058,6 +1213,8 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let git = GitService::new("git".into());
         git.run(dir.path(), &["init", "-b", "main"]).unwrap();
+        git.run(dir.path(), &["config", "core.autocrlf", "false"])
+            .unwrap();
         git.run(dir.path(), &["config", "user.name", "Test User"])
             .unwrap();
         git.run(dir.path(), &["config", "user.email", "test@example.com"])
@@ -1073,8 +1230,247 @@ mod tests {
             hunks: vec![],
             expected: None,
             base: None,
+            changes: None,
         }
     }
+    #[test]
+    fn switching_with_changes_preserves_tracked_staged_and_untracked_work() {
+        for mode in ["stash", "move"] {
+            let (dir, git) = repo();
+            let root = dir.path();
+            let path = root.to_str().unwrap();
+            std::fs::write(root.join("cat"), "base\n").unwrap();
+            git.run(root, &["add", "."]).unwrap();
+            git.run(root, &["commit", "-m", "base"]).unwrap();
+            git.run(root, &["branch", "feature"]).unwrap();
+            std::fs::write(root.join("cat"), "staged\n").unwrap();
+            git.run(root, &["add", "cat"]).unwrap();
+            std::fs::write(root.join("cat"), "working\n").unwrap();
+            std::fs::write(root.join("new"), "untracked\n").unwrap();
+            let mut switch = request("checkout", Some("feature"), &[]);
+            switch.changes = Some(mode.into());
+            git.mutate(path, switch).unwrap();
+            assert_eq!(git.snapshot(path).unwrap().branch, "feature");
+            if mode == "stash" {
+                assert!(git.snapshot(path).unwrap().files.is_empty());
+                assert!(git.snapshot(path).unwrap().stashes[0]
+                    .message
+                    .contains("main"));
+                git.run(root, &["switch", "main"]).unwrap();
+                git.run(root, &["stash", "pop", "--index"]).unwrap();
+            } else {
+                assert!(git.snapshot(path).unwrap().stashes.is_empty());
+            }
+            assert_eq!(
+                std::fs::read_to_string(root.join("cat")).unwrap(),
+                "working\n"
+            );
+            assert_eq!(git.text(root, &["show", ":cat"]).unwrap(), "staged");
+            assert_eq!(
+                std::fs::read_to_string(root.join("new")).unwrap(),
+                "untracked\n"
+            );
+        }
+    }
+
+    #[test]
+    fn failed_switch_keeps_a_recovery_stash() {
+        let (dir, git) = repo();
+        let root = dir.path();
+        let path = root.to_str().unwrap();
+        std::fs::write(root.join("cat"), "base\n").unwrap();
+        git.run(root, &["add", "."]).unwrap();
+        git.run(root, &["commit", "-m", "base"]).unwrap();
+        std::fs::write(root.join("cat"), "working\n").unwrap();
+        let mut switch = request("checkout", Some("missing-branch"), &[]);
+        switch.changes = Some("move".into());
+        assert_eq!(git.mutate(path, switch).unwrap_err().code, "switch_failed");
+        assert_eq!(git.snapshot(path).unwrap().branch, "main");
+        git.run(root, &["stash", "pop"]).unwrap();
+        assert_eq!(
+            std::fs::read_to_string(root.join("cat")).unwrap(),
+            "working\n"
+        );
+    }
+
+    #[test]
+    fn moving_conflicting_changes_retains_the_stash() {
+        let (dir, git) = repo();
+        let root = dir.path();
+        let path = root.to_str().unwrap();
+        std::fs::write(root.join("cat"), "base\n").unwrap();
+        git.run(root, &["add", "."]).unwrap();
+        git.run(root, &["commit", "-m", "base"]).unwrap();
+        git.run(root, &["switch", "-c", "feature"]).unwrap();
+        std::fs::write(root.join("cat"), "feature\n").unwrap();
+        git.run(root, &["commit", "-am", "feature"]).unwrap();
+        git.run(root, &["switch", "main"]).unwrap();
+        std::fs::write(root.join("cat"), "local\n").unwrap();
+        let mut switch = request("checkout", Some("feature"), &[]);
+        switch.changes = Some("move".into());
+        assert_eq!(
+            git.mutate(path, switch).unwrap_err().code,
+            "changes_conflict"
+        );
+        let snapshot = git.snapshot(path).unwrap();
+        assert_eq!(snapshot.branch, "feature");
+        assert_eq!(snapshot.stashes.len(), 1);
+        assert!(snapshot.files.iter().any(|file| file.conflicted()));
+    }
+
+    #[test]
+    fn file_menus_discard_and_ignore_literal_files() {
+        let (dir, git) = repo();
+        let root = dir.path();
+        let path = root.to_str().unwrap();
+        std::fs::write(root.join("cat.txt"), "base\n").unwrap();
+        git.run(root, &["add", "."]).unwrap();
+        git.run(root, &["commit", "-m", "base"]).unwrap();
+        std::fs::write(root.join("cat.txt"), "staged\n").unwrap();
+        git.run(root, &["add", "."]).unwrap();
+        std::fs::write(root.join("cat.txt"), "working\n").unwrap();
+        git.mutate(path, request("discard_file", None, &["cat.txt"]))
+            .unwrap();
+        assert!(git.snapshot(path).unwrap().files.is_empty());
+        assert_eq!(
+            std::fs::read_to_string(root.join("cat.txt")).unwrap(),
+            "base\n"
+        );
+        std::fs::write(root.join("new [cat].txt"), "new\n").unwrap();
+        git.mutate(path, request("ignore_file", None, &["new [cat].txt"]))
+            .unwrap();
+        git.run(root, &["check-ignore", "--", "new [cat].txt"])
+            .unwrap();
+        assert!(root.join("new [cat].txt").exists());
+        std::fs::write(root.join("delete.txt"), "new\n").unwrap();
+        git.mutate(path, request("discard_file", None, &["delete.txt"]))
+            .unwrap();
+        assert!(!root.join("delete.txt").exists());
+        assert!(crate::file_actions::open_file(&git, path, "../outside", "open").is_err());
+        assert!(crate::file_actions::open_file(&git, path, ".git/config", "open").is_err());
+    }
+
+    #[test]
+    fn stash_preview_includes_tracked_untracked_binary_and_image_changes() {
+        let (dir, git) = repo();
+        let root = dir.path();
+        let path = root.to_str().unwrap();
+        std::fs::write(root.join("cat.txt"), "base\n").unwrap();
+        std::fs::write(root.join("gone.txt"), "gone\n").unwrap();
+        git.run(root, &["add", "."]).unwrap();
+        git.run(root, &["commit", "-m", "base"]).unwrap();
+        std::fs::write(root.join("cat.txt"), "saved\n").unwrap();
+        std::fs::remove_file(root.join("gone.txt")).unwrap();
+        std::fs::write(root.join("new [cat].txt"), "untracked\n").unwrap();
+        std::fs::write(root.join("binary.dat"), [0, 1, 2, 0]).unwrap();
+        std::fs::write(
+            root.join("dot.svg"),
+            "<svg xmlns=\"http://www.w3.org/2000/svg\"/>",
+        )
+        .unwrap();
+        git.mutate(path, request("stash_save", Some("Preview"), &[]))
+            .unwrap();
+        let preview = git.stash_details(path, "stash@{0}").unwrap();
+        assert_eq!(preview.files.len(), 5);
+        assert!(preview
+            .files
+            .iter()
+            .any(|file| file.path == "gone.txt" && file.index == "D"));
+        assert!(git
+            .diff(path, "cat.txt", "stash", Some(&preview.oid))
+            .unwrap()
+            .text
+            .contains("+saved"));
+        assert!(git
+            .diff(path, "new [cat].txt", "stash", Some(&preview.oid))
+            .unwrap()
+            .text
+            .contains("+untracked"));
+        assert!(git
+            .diff(path, "gone.txt", "stash", Some(&preview.oid))
+            .unwrap()
+            .text
+            .contains("-gone"));
+        assert!(
+            git.diff(path, "binary.dat", "stash", Some(&preview.oid))
+                .unwrap()
+                .binary
+        );
+        let image = git
+            .diff(path, "dot.svg", "stash", Some(&preview.oid))
+            .unwrap()
+            .image
+            .unwrap();
+        assert!(image.before.is_none());
+        assert!(image
+            .after
+            .unwrap()
+            .starts_with("data:image/svg+xml;base64,"));
+        assert!(git.snapshot(path).unwrap().files.is_empty());
+        assert_eq!(
+            std::fs::read_to_string(root.join("cat.txt")).unwrap(),
+            "base\n"
+        );
+        assert!(!root.join("new [cat].txt").exists());
+        assert!(git.stash_details(path, "--all").is_err());
+    }
+
+    #[test]
+    fn stash_actions_reject_a_different_stash_after_the_list_moves() {
+        let (dir, git) = repo();
+        let root = dir.path();
+        let path = root.to_str().unwrap();
+        std::fs::write(root.join("cat"), "base\n").unwrap();
+        git.run(root, &["add", "."]).unwrap();
+        git.run(root, &["commit", "-m", "base"]).unwrap();
+        std::fs::write(root.join("cat"), "first\n").unwrap();
+        git.mutate(path, request("stash_save", Some("First"), &[]))
+            .unwrap();
+        let preview = git.stash_details(path, "stash@{0}").unwrap();
+        std::fs::write(root.join("cat"), "second\n").unwrap();
+        git.mutate(path, request("stash_save", Some("Second"), &[]))
+            .unwrap();
+        for action in ["stash_pop", "stash_drop", "stash_apply"] {
+            let mut mutation = request(action, Some("stash@{0}"), &[]);
+            mutation.expected = Some(preview.oid.clone());
+            assert_eq!(git.mutate(path, mutation).unwrap_err().code, "stale_stash");
+        }
+        assert_eq!(git.snapshot(path).unwrap().stashes.len(), 2);
+        let mut restore = request("stash_pop", Some("stash@{1}"), &[]);
+        restore.expected = Some(preview.oid);
+        git.mutate(path, restore).unwrap();
+        assert_eq!(git.snapshot(path).unwrap().stashes.len(), 1);
+        assert_eq!(
+            std::fs::read_to_string(root.join("cat")).unwrap(),
+            "first\n"
+        );
+    }
+
+    #[test]
+    fn batch_file_actions_validate_all_paths_before_mutation() {
+        let (dir, git) = repo();
+        let root = dir.path();
+        let path = root.to_str().unwrap();
+        for file in ["cat", "dog"] {
+            std::fs::write(root.join(file), "base\n").unwrap();
+        }
+        git.run(root, &["add", "."]).unwrap();
+        git.run(root, &["commit", "-m", "base"]).unwrap();
+        for file in ["cat", "dog"] {
+            std::fs::write(root.join(file), "edited\n").unwrap();
+        }
+        assert!(git
+            .mutate(path, request("discard_file", None, &["cat", "../outside"]))
+            .is_err());
+        assert_eq!(
+            std::fs::read_to_string(root.join("cat")).unwrap(),
+            "edited\n"
+        );
+        git.mutate(path, request("discard_file", None, &["cat", "dog"]))
+            .unwrap();
+        assert!(git.snapshot(path).unwrap().files.is_empty());
+    }
+
     #[test]
     fn nul_status_preserves_names_and_renames() {
         let files =

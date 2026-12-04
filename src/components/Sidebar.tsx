@@ -19,7 +19,7 @@ interface Props {
   onReference: (reference: string) => void;
   /** Opens the branch or tag menu, from a right-click or the row's menu button. */
   onRefMenu: (ref: Reference, event: MouseEvent<HTMLElement>) => void;
-  onMutate: (request: Mutation) => Promise<boolean>;
+  onStash: (name: string) => void;
   onInput: (action: string, title: string, placeholder: string) => void;
   onConfirm: (title: string, message: string, request: Mutation) => void;
   onGitHub: () => void;
@@ -83,7 +83,7 @@ export function Sidebar({
   busy,
   onReference,
   onRefMenu,
-  onMutate,
+  onStash,
   onInput,
   onConfirm,
   onGitHub,
@@ -116,7 +116,7 @@ export function Sidebar({
     >
       <button
         className="branch-name"
-        title={`Filter history: ${shortRef(ref.name)}`}
+        data-tooltip={`Filter history: ${shortRef(ref.name)}`}
         onClick={() => onReference(ref.name)}
       >
         <GitBranch size={14} />
@@ -152,7 +152,8 @@ export function Sidebar({
         count={local.length}
         action={
           <button
-            title="New branch"
+            data-tooltip="New branch"
+            aria-label="New branch"
             disabled={busy || !!snapshot.operation}
             onClick={() => onInput('branch_create', 'Create branch', 'feature/my-branch')}
           >
@@ -175,7 +176,8 @@ export function Sidebar({
         count={tags.length}
         action={
           <button
-            title="Create tag at HEAD"
+            data-tooltip="Create tag at HEAD"
+            aria-label="Create tag at HEAD"
             disabled={busy || !!snapshot.operation}
             onClick={() => onInput('tag_create', 'Create tag at HEAD', 'v1.0.0')}
           >
@@ -194,7 +196,8 @@ export function Sidebar({
               <span>{shortRef(ref.name)}</span>
             </button>
             <button
-              title="Delete tag"
+              data-tooltip="Delete tag"
+              aria-label="Delete tag"
               disabled={busy}
               onClick={() =>
                 onConfirm('Delete local tag?', `Delete ${shortRef(ref.name)} locally?`, {
@@ -215,7 +218,8 @@ export function Sidebar({
         count={snapshot.stashes.length}
         action={
           <button
-            title="Stash changes including untracked files"
+            data-tooltip="Stash changes including untracked files"
+            aria-label="Stash changes including untracked files"
             disabled={busy || !!snapshot.operation}
             onClick={() => onInput('stash_save', 'Stash changes', 'A note for later')}
           >
@@ -224,37 +228,10 @@ export function Sidebar({
         }
       >
         {snapshot.stashes.map((stash) => (
-          <details className="stash-row" key={stash.name}>
-            <summary>
-              <Archive size={13} />
-              <span title={stash.message}>{stash.message}</span>
-            </summary>
-            <div className="button-row">
-              <button
-                disabled={busy}
-                onClick={() => void onMutate({ action: 'stash_apply', value: stash.name })}
-              >
-                Apply
-              </button>
-              <button
-                disabled={busy}
-                onClick={() => void onMutate({ action: 'stash_pop', value: stash.name })}
-              >
-                Pop
-              </button>
-              <button
-                disabled={busy}
-                onClick={() =>
-                  onConfirm('Drop stash?', `Permanently drop ${stash.name}: ${stash.message}?`, {
-                    action: 'stash_drop',
-                    value: stash.name,
-                  })
-                }
-              >
-                Drop
-              </button>
-            </div>
-          </details>
+          <button className="stash-row" key={stash.name} onClick={() => onStash(stash.name)}>
+            <Archive size={13} />
+            <span data-tooltip={stash.message}>{stash.message}</span>
+          </button>
         ))}
         {!snapshot.stashes.length && <p className="subtle-empty">Nothing tucked away</p>}
       </Section>

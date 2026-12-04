@@ -1,4 +1,5 @@
 import { UpdateBanner, UpdateFooter } from './components/AppUpdates';
+import { StashDialog } from './components/StashDialog';
 import { Modal } from './components/Modal';
 import { AccountMenu } from './components/AccountMenu';
 import { repositoryName } from './paths';
@@ -79,6 +80,7 @@ export default function App() {
   const [file, setFile] = useState<FileSelection | null>(null);
   const [diff, setDiff] = useState<Diff | null>(null);
   const [query, setQuery] = useState('');
+  const [selectedStash, setSelectedStash] = useState<string | null>(null);
   const [dialog, setDialog] = useState<Dialog>(null);
   const [dialogValue, setDialogValue] = useState('');
   const [dialogBusy, setDialogBusy] = useState(false);
@@ -87,17 +89,12 @@ export default function App() {
   // A remembered commit to select once its history has loaded.
   const pendingCommit = useRef<string | null>(null);
   const restored = useRef(false);
-  const [sidebarWidth, setSidebarWidth] = useState(
-    () => Number(localStorage.getItem('gitkitten.sidebar')) || 236,
+  const [sidebarTab, setSidebarTab] = useState<'changes' | 'branches'>('changes');
+  const [switchRequest, setSwitchRequest] = useState<Mutation | null>(null);
+  const [switchMode, setSwitchMode] = useState<'stash' | 'move'>('stash');
+  const [sidebarWidth, setSidebarWidth] = useState(() =>
+    Math.max(300, Number(localStorage.getItem('gitkitten.sidebar')) || 340),
   );
-  const [inspectorWidth, setInspectorWidth] = useState(
-    () => Number(localStorage.getItem('gitkitten.inspector')) || 340,
-  );
-  // Height of the diff or conflict editor under the history; 0 keeps the CSS default.
-  const [diffHeight, setDiffHeight] = useState(
-    () => Number(localStorage.getItem('gitkitten.diff')) || 0,
-  );
-  const centerPanel = useRef<HTMLElement>(null);
   const detailRequest = useRef(0);
   const diffRequest = useRef(0);
   const snapshot = auth.account ? repo.snapshot : null;
@@ -146,6 +143,7 @@ export default function App() {
   useEffect(() => {
     if (!operation) return;
     setSelected(null);
+    setSidebarTab('changes');
     setGithubVisible(false);
     setDialog((current) => (current?.kind === 'confirm' ? null : current));
   }, [operation]);
@@ -180,6 +178,7 @@ export default function App() {
     if (!oid || !repo.commits.length) return;
     pendingCommit.current = null;
     if (repo.commits.some((commit) => commit.oid === oid)) setSelected(oid);
+    setSidebarTab('changes');
   }, [repo.commits]);
 
   useEffect(() => {
@@ -213,6 +212,7 @@ export default function App() {
       setFile(null);
       setError('');
       setGithubVisible(false);
+      setSelectedStash(null);
       setPullRequest(null);
       pendingCommit.current = null;
       const view = loadView(path);
@@ -265,6 +265,18 @@ export default function App() {
 
   const mutate = async (request: Mutation) => {
     if (!requireAccount()) return false;
+    if (
+      snapshot?.files.length &&
+      ['checkout', 'checkout_remote', 'checkout_detached', 'branch_create'].includes(
+        request.action,
+      ) &&
+      !request.changes
+    ) {
+      if (request.action === 'checkout' && request.value === snapshot.branch) return true;
+      setSwitchMode('stash');
+      setSwitchRequest(request);
+      return false;
+    }
     const done = await repo.mutate(request);
     const message = done && mutationSuccess(request);
     if (message) toast.success(message);
@@ -283,7 +295,10 @@ export default function App() {
     mutate: (request) => void mutate(request),
     confirm,
     input,
-    showHistory: repo.setReference,
+    showHistory: (reference) => {
+      repo.setReference(reference);
+      setFile(null);
+    },
     copy: (text, what) =>
       void navigator.clipboard
         .writeText(text)
@@ -369,56 +384,23 @@ export default function App() {
       }
       if (event.key.toLowerCase() === 'f') {
         event.preventDefault();
-        document.getElementById('history-search')?.focus();
+        setFile(null);
+        requestAnimationFrame(() => document.getElementById('history-search')?.focus());
       }
     };
     window.addEventListener('keydown', keydown);
     return () => window.removeEventListener('keydown', keydown);
   });
 
-  function resize(event: React.PointerEvent, panel: 'sidebar' | 'inspector') {
+  function resize(event: React.PointerEvent) {
     const start = event.clientX;
-    const width = panel === 'sidebar' ? sidebarWidth : inspectorWidth;
+    const width = sidebarWidth;
     event.currentTarget.setPointerCapture(event.pointerId);
     const move = (e: PointerEvent) => {
-      const next = Math.max(
-        panel === 'sidebar' ? 190 : 290,
-        Math.min(
-          panel === 'sidebar' ? 360 : 560,
-          width + (e.clientX - start) * (panel === 'sidebar' ? 1 : -1),
-        ),
-      );
-      if (panel === 'sidebar') setSidebarWidth(next);
-      else setInspectorWidth(next);
-      localStorage.setItem(`gitkitten.${panel}`, String(next));
+      const next = Math.max(300, Math.min(560, width + e.clientX - start));
+      setSidebarWidth(next);
+      localStorage.setItem('gitkitten.sidebar', String(next));
     };
-    const end = () => {
-      window.removeEventListener('pointermove', move);
-      window.removeEventListener('pointerup', end);
-    };
-    window.addEventListener('pointermove', move);
-    window.addEventListener('pointerup', end);
-  }
-
-  /** Keep the diff between 170px and leaving 160px of history above it. */
-  function sizeDiff(height: number) {
-    const panel = centerPanel.current?.getBoundingClientRect().height ?? 0;
-    const next = Math.round(Math.max(170, Math.min(panel - 160, height)));
-    setDiffHeight(next);
-    try {
-      localStorage.setItem('gitkitten.diff', String(next));
-    } catch {
-      // Remembering the height is only a convenience.
-    }
-  }
-
-  function resizeDiff(event: React.PointerEvent<HTMLElement>) {
-    const start = event.clientY;
-    const height =
-      (event.currentTarget.nextElementSibling as HTMLElement | null)?.getBoundingClientRect()
-        .height ?? 0;
-    event.currentTarget.setPointerCapture(event.pointerId);
-    const move = (e: PointerEvent) => sizeDiff(height - (e.clientY - start));
     const end = () => {
       window.removeEventListener('pointermove', move);
       window.removeEventListener('pointerup', end);
@@ -468,7 +450,6 @@ export default function App() {
       style={
         {
           '--sidebar-width': `${sidebarWidth}px`,
-          '--inspector-width': `${inspectorWidth}px`,
         } as React.CSSProperties
       }
     >
@@ -483,7 +464,7 @@ export default function App() {
           {inSandbox() && (
             <span
               className="demo-badge"
-              title="Git and GitHub are simulated in this browser tab. Nothing reaches your files or the network. Reload to start over."
+              data-tooltip="Git and GitHub are simulated in this browser tab. Nothing reaches your files or the network. Reload to start over."
             >
               BROWSER SANDBOX
             </span>
@@ -496,7 +477,8 @@ export default function App() {
             />
           ) : (
             <button
-              title="Settings"
+              data-tooltip="Settings"
+              aria-label="Settings"
               disabled={!desktop}
               onClick={() => setDialog({ kind: 'settings' })}
             >
@@ -519,6 +501,7 @@ export default function App() {
             snapshot={snapshot}
             recentRepositories={environment.settings.recentRepositories}
             busy={!!repo.busy}
+            fetching={['fetch', 'pull', 'pull merge'].includes(repo.busy)}
             onOpen={chooseRepository}
             onClone={() => clone()}
             onRecent={openRepository}
@@ -528,120 +511,198 @@ export default function App() {
             onRefMenu={openRefMenu}
           />
           <main className="workspace">
-            <Sidebar
-              snapshot={snapshot}
-              reference={repo.reference}
-              busy={!!repo.busy}
-              onReference={repo.setReference}
-              onRefMenu={openRefMenu}
-              onMutate={mutate}
-              onInput={input}
-              onConfirm={confirm}
-              onGitHub={() => setGithubVisible(true)}
-            />
+            <aside className="repository-sidebar">
+              <div
+                className="sidebar-tabs"
+                role="tablist"
+                aria-label="Repository panels"
+                onKeyDown={(event) => {
+                  if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) return;
+                  event.preventDefault();
+                  const tab =
+                    event.key === 'Home'
+                      ? 'changes'
+                      : event.key === 'End'
+                        ? 'branches'
+                        : sidebarTab === 'changes'
+                          ? 'branches'
+                          : 'changes';
+                  setSidebarTab(tab);
+                  document.getElementById(`${tab}-tab`)?.focus();
+                }}
+              >
+                <button
+                  id="changes-tab"
+                  role="tab"
+                  tabIndex={sidebarTab === 'changes' ? 0 : -1}
+                  aria-selected={sidebarTab === 'changes'}
+                  aria-controls="changes-panel"
+                  onClick={() => {
+                    setSidebarTab('changes');
+                    setSelected(null);
+                    setGithubVisible(false);
+                  }}
+                >
+                  Changes <span className="badge">{snapshot.files.length}</span>
+                </button>
+                <button
+                  id="branches-tab"
+                  role="tab"
+                  tabIndex={sidebarTab === 'branches' ? 0 : -1}
+                  aria-selected={sidebarTab === 'branches'}
+                  aria-controls="branches-panel"
+                  onClick={() => setSidebarTab('branches')}
+                >
+                  Branches
+                </button>
+              </div>
+              <div
+                id="branches-panel"
+                role="tabpanel"
+                aria-labelledby="branches-tab"
+                hidden={sidebarTab !== 'branches'}
+              >
+                <Sidebar
+                  snapshot={snapshot}
+                  reference={repo.reference}
+                  busy={!!repo.busy}
+                  onReference={(reference) => {
+                    repo.setReference(reference);
+                    setFile(null);
+                  }}
+                  onRefMenu={openRefMenu}
+                  onStash={setSelectedStash}
+                  onInput={input}
+                  onConfirm={confirm}
+                  onGitHub={() => {
+                    setGithubVisible(true);
+                    setSidebarTab('changes');
+                  }}
+                />
+              </div>
+              <div
+                id="changes-panel"
+                role="tabpanel"
+                aria-labelledby="changes-tab"
+                hidden={sidebarTab !== 'changes'}
+              >
+                {githubVisible ? (
+                  <>
+                    <div className="inspector-title">
+                      <Github size={16} />
+                      <h3>GitHub</h3>
+                      <button
+                        aria-label="Close GitHub panel"
+                        onClick={() => setGithubVisible(false)}
+                      >
+                        <X size={16} />
+                      </button>
+                    </div>
+                    {desktop ? (
+                      <GitHubPanel
+                        path={repo.path}
+                        snapshot={repo.snapshot}
+                        viewer={auth.account?.login ?? null}
+                        pullRequest={pullRequest}
+                        onPullRequest={setPullRequest}
+                        onClone={clone}
+                        onRefresh={repo.refresh}
+                        onError={reportError}
+                        onSettings={() => setDialog({ kind: 'settings' })}
+                      />
+                    ) : (
+                      <p className="subtle-empty">GitHub is available in the desktop app.</p>
+                    )}
+                  </>
+                ) : selectedCommit ? (
+                  <CommitInspector
+                    key={selectedCommit.oid}
+                    path={repo.path}
+                    commit={selectedCommit}
+                    details={details}
+                    onFile={setFile}
+                    onClose={() => setSelected(null)}
+                  />
+                ) : (
+                  <ChangesPanel
+                    onStashes={() => setSelectedStash(snapshot.stashes[0]?.name ?? null)}
+                    onError={reportError}
+                    key={snapshot.root}
+                    snapshot={snapshot}
+                    selection={commitSelection}
+                    selectedPath={file?.file.path}
+                    avatarUrl={auth.account?.avatarUrl}
+                    busy={!!repo.busy}
+                    onFile={setFile}
+                    onMutate={mutate}
+                    onConfirm={confirm}
+                  />
+                )}
+              </div>
+            </aside>
             <div
               role="separator"
               aria-label="Resize sidebar"
               className="resize-handle"
-              onPointerDown={(event) => resize(event, 'sidebar')}
+              onPointerDown={resize}
             />
-            <section
-              className="center-panel"
-              ref={centerPanel}
-              style={
-                diffHeight
-                  ? ({ '--diff-height': `${diffHeight}px` } as React.CSSProperties)
-                  : undefined
-              }
-            >
-              <div className="history-toolbar">
-                <div className="history-title">
-                  <GitCommitHorizontal size={18} />
-                  <h2>
-                    {repo.reference
-                      ? repo.reference.replace(/^refs\/(heads|remotes|tags)\//, '')
-                      : 'Commit history'}
-                  </h2>
+            <section className="center-panel">
+              <div className="history-view" hidden={!!file}>
+                <div className="history-toolbar">
+                  <div className="history-title">
+                    <GitCommitHorizontal size={18} />
+                    <h2>
+                      {repo.reference
+                        ? repo.reference.replace(/^refs\/(heads|remotes|tags)\//, '')
+                        : 'Commit history'}
+                    </h2>
+                  </div>
+                  <div className="search-input">
+                    <Search size={14} />
+                    <input
+                      id="history-search"
+                      value={query}
+                      onChange={(event) => setQuery(event.target.value)}
+                      placeholder="Find a commit…"
+                      aria-label="Find a commit"
+                    />
+                    <kbd>⌘ F</kbd>
+                  </div>
+                  <button
+                    data-tooltip="Refresh repository"
+                    aria-label="Refresh repository"
+                    disabled={repo.loading}
+                    onClick={() => void repo.refresh()}
+                  >
+                    <RefreshCw className={repo.loading ? 'spinning' : ''} size={15} />
+                  </button>
                 </div>
-                <div className="search-input">
-                  <Search size={14} />
-                  <input
-                    id="history-search"
-                    value={query}
-                    onChange={(event) => setQuery(event.target.value)}
-                    placeholder="Find a commit…"
-                    aria-label="Find a commit"
-                  />
-                  <kbd>⌘ F</kbd>
-                </div>
-                <button
-                  title="Refresh repository"
-                  disabled={repo.loading}
-                  onClick={() => void repo.refresh()}
-                >
-                  <RefreshCw className={repo.loading ? 'spinning' : ''} size={15} />
-                </button>
-              </div>
-              <div className="working-tree-row">
-                <button
-                  onClick={() => {
-                    setSelected(null);
-                    setFile(null);
+                <CommitGraph
+                  commits={commits}
+                  references={snapshot.references}
+                  selected={selected}
+                  onSelect={(oid) => {
+                    setSelected(oid);
+                    setSidebarTab('changes');
                     setGithubVisible(false);
                   }}
-                >
-                  <span className="working-node" />
-                  <div>
-                    <strong>Working tree</strong>
-                    <span>
-                      {snapshot.files.length
-                        ? `${snapshot.files.length} changed files · ready for your next commit`
-                        : 'All changes committed. A good place to be.'}
-                    </span>
-                  </div>
-                  <span className="badge">{snapshot.files.length}</span>
-                </button>
-              </div>
-              <CommitGraph
-                commits={commits}
-                references={snapshot.references}
-                selected={selected}
-                onSelect={(oid) => {
-                  setSelected(oid);
-                  setGithubVisible(false);
-                }}
-                hasMore={repo.hasMore}
-                onLoadMore={repo.loadMore}
-                loading={repo.loading}
-                query={query}
-                onCommitMenu={(commit, event) => {
-                  setSelected(commit.oid);
-                  setGithubVisible(false);
-                  menus.open(
-                    event,
-                    `Actions for commit ${commit.oid.slice(0, 7)}`,
-                    commitMenu(commit, snapshot, !!repo.busy, menuActions),
-                  );
-                }}
-                onRefMenu={openRefMenu}
-              />
-              {file && (
-                <div
-                  role="separator"
-                  aria-label="Resize diff"
-                  aria-orientation="horizontal"
-                  tabIndex={0}
-                  className="resize-handle resize-handle-row"
-                  onPointerDown={resizeDiff}
-                  onKeyDown={(event) => {
-                    const step = { ArrowUp: 24, ArrowDown: -24 }[event.key];
-                    if (!step) return;
-                    event.preventDefault();
-                    const next = event.currentTarget.nextElementSibling;
-                    sizeDiff((next?.getBoundingClientRect().height ?? 0) + step);
+                  hasMore={repo.hasMore}
+                  onLoadMore={repo.loadMore}
+                  loading={repo.loading}
+                  query={query}
+                  onCommitMenu={(commit, event) => {
+                    setSelected(commit.oid);
+                    setSidebarTab('changes');
+                    setGithubVisible(false);
+                    menus.open(
+                      event,
+                      `Actions for commit ${commit.oid.slice(0, 7)}`,
+                      commitMenu(commit, snapshot, !!repo.busy, menuActions),
+                    );
                   }}
+                  onRefMenu={openRefMenu}
                 />
-              )}
+              </div>
               {file?.source === 'conflict' ? (
                 <ConflictEditor
                   key={file.file.path}
@@ -678,59 +739,6 @@ export default function App() {
                 )
               )}
             </section>
-            <div
-              role="separator"
-              aria-label="Resize inspector"
-              className="resize-handle"
-              onPointerDown={(event) => resize(event, 'inspector')}
-            />
-            <aside className="inspector">
-              {githubVisible ? (
-                <>
-                  <div className="inspector-title">
-                    <Github size={16} />
-                    <h3>GitHub</h3>
-                    <button aria-label="Close GitHub panel" onClick={() => setGithubVisible(false)}>
-                      <X size={16} />
-                    </button>
-                  </div>
-                  {desktop ? (
-                    <GitHubPanel
-                      path={repo.path}
-                      snapshot={repo.snapshot}
-                      viewer={auth.account?.login ?? null}
-                      pullRequest={pullRequest}
-                      onPullRequest={setPullRequest}
-                      onClone={clone}
-                      onRefresh={repo.refresh}
-                      onError={reportError}
-                      onSettings={() => setDialog({ kind: 'settings' })}
-                    />
-                  ) : (
-                    <p className="subtle-empty">GitHub is available in the desktop app.</p>
-                  )}
-                </>
-              ) : selectedCommit ? (
-                <CommitInspector
-                  commit={selectedCommit}
-                  details={details}
-                  onFile={setFile}
-                  onClose={() => setSelected(null)}
-                />
-              ) : (
-                <ChangesPanel
-                  key={snapshot.root}
-                  snapshot={snapshot}
-                  selection={commitSelection}
-                  selectedPath={file?.file.path}
-                  avatarUrl={auth.account?.avatarUrl}
-                  busy={!!repo.busy}
-                  onFile={setFile}
-                  onMutate={mutate}
-                  onConfirm={confirm}
-                />
-              )}
-            </aside>
           </main>
         </>
       ) : (
@@ -741,7 +749,10 @@ export default function App() {
           onClone={() => clone()}
           onInitialize={initializeRepository}
           onRecent={openRepository}
-          onGitHub={() => setGithubVisible(true)}
+          onGitHub={() => {
+            setGithubVisible(true);
+            setSidebarTab('changes');
+          }}
         />
       )}
       {!snapshot && githubVisible && desktop && (
@@ -773,16 +784,123 @@ export default function App() {
         <span>
           {snapshot && (
             <>
-              <GitBranch size={12} />
-              {snapshot.branch}
-              <span className="status-separator">|</span>↑{snapshot.ahead} ↓{snapshot.behind}
+              <span
+                tabIndex={0}
+                data-tooltip={`Current branch: ${snapshot.branch}${snapshot.upstream ? ` · Tracking ${snapshot.upstream}` : ' · No upstream branch'}`}
+              >
+                <GitBranch size={12} />
+                {snapshot.branch}
+              </span>
+              <span className="status-separator">|</span>
+              <span
+                tabIndex={0}
+                data-tooltip={`${snapshot.ahead} commits ahead and ${snapshot.behind} commits behind the upstream branch`}
+              >
+                ↑{snapshot.ahead} ↓{snapshot.behind}
+              </span>
             </>
           )}
           <UpdateFooter busy={!!repo.busy || dialogBusy} />
-          <span className="status-separator">|</span>GitKitten 0.1.0
+          <span className="status-separator">|</span>
+          <span tabIndex={0} data-tooltip="GitKitten version 0.1.0">
+            GitKitten 0.1.0
+          </span>
         </span>
       </footer>
-      {dialog && (
+      {selectedStash && snapshot && (
+        <StashDialog
+          key={snapshot.root}
+          path={snapshot.root}
+          initialName={selectedStash}
+          stashes={snapshot.stashes}
+          branch={snapshot.branch}
+          busy={!!repo.busy}
+          operation={snapshot.operation}
+          mutationError={error}
+          onMutate={mutate}
+          onClose={() => setSelectedStash(null)}
+        />
+      )}
+      {switchRequest && snapshot && (
+        <Modal
+          title="Switch branch"
+          onClose={() => {
+            if (!dialogBusy) setSwitchRequest(null);
+          }}
+        >
+          <form
+            onSubmit={(event) => {
+              event.preventDefault();
+              setDialogBusy(true);
+              void mutate({ ...switchRequest, changes: switchMode })
+                .then((done) => {
+                  if (done) {
+                    setSwitchRequest(null);
+                    setDialog(null);
+                    setSelected(null);
+                    setFile(null);
+                  } else setSwitchRequest(null);
+                  setSelected(null);
+                  setFile(null);
+                  setGithubVisible(false);
+                  setSidebarTab('changes');
+                })
+                .finally(() => setDialogBusy(false));
+            }}
+          >
+            <p className="dialog-description">
+              You have changes on {snapshot.branch}. What would you like to do with them?
+            </p>
+            <div className="switch-options">
+              <label>
+                <input
+                  type="radio"
+                  name="changes"
+                  value="stash"
+                  checked={switchMode === 'stash'}
+                  disabled={dialogBusy}
+                  onChange={() => setSwitchMode('stash')}
+                />
+                <span>
+                  <strong>Leave my changes on {snapshot.branch}</strong>
+                  <small>
+                    Your work will be saved in a named stash. Apply it from Branches when you
+                    return.
+                  </small>
+                </span>
+              </label>
+              <label>
+                <input
+                  type="radio"
+                  name="changes"
+                  value="move"
+                  checked={switchMode === 'move'}
+                  disabled={dialogBusy}
+                  onChange={() => setSwitchMode('move')}
+                />
+                <span>
+                  <strong>
+                    Bring my changes to {shortRef(switchRequest.value ?? 'the new branch')}
+                  </strong>
+                  <small>
+                    Your work will follow you to the destination. Conflicts can be resolved in
+                    Changes.
+                  </small>
+                </span>
+              </label>
+            </div>
+            <div className="modal-actions">
+              <button type="button" disabled={dialogBusy} onClick={() => setSwitchRequest(null)}>
+                Cancel
+              </button>
+              <button className="primary" disabled={dialogBusy || !!repo.busy}>
+                {dialogBusy ? 'Switching…' : 'Switch branch'}
+              </button>
+            </div>
+          </form>
+        </Modal>
+      )}
+      {dialog && !switchRequest && (
         <CommandDialog
           dialog={dialog}
           settings={environment.settings}

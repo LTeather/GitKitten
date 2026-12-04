@@ -137,7 +137,11 @@ export function DiffViewer({
           </span>
         )}
         {!diff?.image && (
-          <button title={split ? 'Unified diff' : 'Split diff'} onClick={() => setSplit(!split)}>
+          <button
+            data-tooltip={split ? 'Unified diff' : 'Split diff'}
+            aria-label={split ? 'Unified diff' : 'Split diff'}
+            onClick={() => setSplit(!split)}
+          >
             {split ? <Rows3 size={16} /> : <Columns2 size={16} />}
           </button>
         )}
@@ -163,44 +167,46 @@ export function DiffViewer({
           <div className="empty-state">No text changes to display.</div>
         ) : selection.source === 'untracked' ? (
           <SourcePreview key={selection.file.path} text={diff.text} tokens={sourceTokens} />
-        ) : split ? (
-          rows.map(
-            (row, i) =>
-              (row.left && row.left === row.right && hunkHeader(row.left, i)) || (
-                <div
-                  className={`split-row ${excludedLine(row.left ?? row.right) ? 'excluded' : ''}`}
-                  key={i}
-                >
-                  {cell(row.left, 'old')}
-                  {cell(row.right, 'new')}
-                </div>
-              ),
-          )
         ) : (
-          shown.map(
-            (line, i) =>
-              hunkHeader(line, i) || (
-                <div
-                  className={`diff-line ${line.kind} ${excludedLine(line) ? 'excluded' : ''}`}
-                  key={i}
-                >
-                  <span className="line-number">{line.oldLine}</span>
-                  <span className="line-number">{line.newLine}</span>
-                  <span className="diff-sign" aria-hidden="true">
-                    {sign(line)}
-                  </span>
-                  <code className="syntax-code">
-                    <SyntaxTokens
-                      tokens={
-                        tokensByLine.get(line)?.[line.kind === 'remove' ? 'old' : 'next'] || [
-                          line.text,
-                        ]
-                      }
-                    />
-                  </code>
-                </div>
-              ),
-          )
+          <div className="diff-code">
+            {split
+              ? rows.map(
+                  (row, i) =>
+                    (row.left && row.left === row.right && hunkHeader(row.left, i)) || (
+                      <div
+                        className={`split-row ${excludedLine(row.left ?? row.right) ? 'excluded' : ''}`}
+                        key={i}
+                      >
+                        {cell(row.left, 'old')}
+                        {cell(row.right, 'new')}
+                      </div>
+                    ),
+                )
+              : shown.map(
+                  (line, i) =>
+                    hunkHeader(line, i) || (
+                      <div
+                        className={`diff-line ${line.kind} ${excludedLine(line) ? 'excluded' : ''}`}
+                        key={i}
+                      >
+                        <span className="line-number">{line.oldLine}</span>
+                        <span className="line-number">{line.newLine}</span>
+                        <span className="diff-sign" aria-hidden="true">
+                          {sign(line)}
+                        </span>
+                        <code className="syntax-code">
+                          <SyntaxTokens
+                            tokens={
+                              tokensByLine.get(line)?.[line.kind === 'remove' ? 'old' : 'next'] || [
+                                line.text,
+                              ]
+                            }
+                          />
+                        </code>
+                      </div>
+                    ),
+                )}
+          </div>
         )}
       </div>
     </section>

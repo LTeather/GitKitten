@@ -113,7 +113,11 @@ export function FileIcon({ path }: { path: string }) {
   }, [map]);
   const id = map && fileIconId(map, path);
   return (
-    <span className="file-icon" aria-hidden="true" title={id ? fileTypeLabel(id) : undefined}>
+    <span
+      className="file-icon"
+      aria-hidden="true"
+      data-tooltip={id ? fileTypeLabel(id) : undefined}
+    >
       {id && <img src={`/file-icons/${id}.svg`} alt="" width={16} height={16} />}
     </span>
   );

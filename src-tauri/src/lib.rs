@@ -1,5 +1,6 @@
 mod conflicts;
 mod credentials;
+mod file_actions;
 mod git;
 mod github;
 mod image_preview;
@@ -101,6 +102,15 @@ async fn commit_details(
 ) -> Result<git::CommitDetails> {
     let git = state.git.clone();
     blocking(move || git.details(&path, &oid)).await
+}
+#[tauri::command]
+async fn stash_details(
+    state: State<'_, AppState>,
+    path: String,
+    name: String,
+) -> Result<git::StashDetails> {
+    let git = state.git.clone();
+    blocking(move || git.stash_details(&path, &name)).await
 }
 #[tauri::command]
 async fn file_diff(
@@ -262,6 +272,26 @@ async fn github_get(
         .github
         .get(&resource, page, owner.as_deref(), repo.as_deref(), number)
         .await
+}
+#[tauri::command]
+async fn commit_avatar(
+    state: State<'_, AppState>,
+    owner: String,
+    repo: String,
+    oid: String,
+) -> Result<Option<String>> {
+    state.github.commit_avatar(&owner, &repo, &oid).await
+}
+#[tauri::command]
+async fn file_action(
+    state: State<'_, AppState>,
+    path: String,
+    file: String,
+    action: String,
+) -> Result<()> {
+    github::require_sign_in()?;
+    let git = state.git.clone();
+    blocking(move || file_actions::open_file(&git, &path, &file, &action)).await
 }
 #[tauri::command]
 async fn github_pull(
@@ -429,6 +459,7 @@ pub fn run() {
             repository,
             history,
             commit_details,
+            stash_details,
             file_diff,
             conflict_file,
             mutate,
@@ -440,6 +471,8 @@ pub fn run() {
             github_sign_out,
             github_get,
             github_pull,
+            commit_avatar,
+            file_action,
             github_remote,
             checkout_pr,
             open_url,

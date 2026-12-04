@@ -17,7 +17,7 @@ export function fileStatus(file: FileChange) {
 export function FileStatusIcon({ file }: { file: FileChange }) {
   const { kind, label } = fileStatus(file);
   return (
-    <span className="change-status" title={label}>
+    <span className="change-status" data-tooltip={label}>
       {kind === 'conflict' ? (
         <span className="file-status conflict">!</span>
       ) : kind === 'added' ? (

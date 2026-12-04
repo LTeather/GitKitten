@@ -140,7 +140,7 @@ export function ContextMenu({ menu, onClose }: { menu: MenuState | null; onClose
             role="menuitem"
             className={item.danger ? 'danger-text' : undefined}
             disabled={!!item.disabled}
-            title={item.disabled || undefined}
+            data-tooltip={item.disabled || undefined}
             onClick={() => {
               finish(true);
               item.onSelect();

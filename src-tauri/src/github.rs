@@ -179,6 +179,26 @@ impl GitHub {
         send(client().get(format!("{API}{path}"))).await
     }
 
+    pub async fn commit_avatar(
+        &self,
+        owner: &str,
+        repo: &str,
+        oid: &str,
+    ) -> Result<Option<String>> {
+        crate::git::validate_oid(oid)?;
+        let path = repo_path(Some(owner), Some(repo))?;
+        let value = send(client().get(format!("{API}{path}/commits/{oid}"))).await?;
+        Ok(value["author"]["avatar_url"]
+            .as_str()
+            .filter(|url| {
+                url::Url::parse(url).is_ok_and(|url| {
+                    url.scheme() == "https"
+                        && url.host_str() == Some("avatars.githubusercontent.com")
+                })
+            })
+            .map(str::to_owned))
+    }
+
     /// Create, review or merge a pull request. Only these three writes exist.
     pub async fn write(&self, owner: &str, repo: &str, action: PullAction) -> Result<Value> {
         let (method, path, body) = write_plan(owner, repo, &action)?;

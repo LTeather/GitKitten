@@ -131,7 +131,12 @@ export function PullRequestDetail({
           {pr.merged ? 'Merged' : pr.state === 'closed' ? 'Closed' : pr.draft ? 'Draft' : 'Open'}
         </span>
         <code>{pr.head.ref}</code> → <code>{pr.base?.ref}</code>
-        <button title="Refresh pull request" disabled={!!busy} onClick={load}>
+        <button
+          data-tooltip="Refresh pull request"
+          aria-label="Refresh pull request"
+          disabled={!!busy}
+          onClick={load}
+        >
           <RefreshCw size={13} />
         </button>
       </div>
@@ -201,7 +206,7 @@ export function PullRequestDetail({
                     (event !== 'APPROVE' && !review.trim()) ||
                     (own && event !== 'COMMENT')
                   }
-                  title={
+                  data-tooltip={
                     own && event !== 'COMMENT'
                       ? 'GitHub does not allow reviewing your own pull request'
                       : undefined

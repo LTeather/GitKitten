@@ -9,6 +9,7 @@ interface Props {
   snapshot: Snapshot;
   recentRepositories: string[];
   busy: boolean;
+  fetching: boolean;
   onOpen: () => Promise<void>;
   onClone: () => void;
   onRecent: (path: string) => Promise<void>;
@@ -22,6 +23,7 @@ export function RepositoryToolbar({
   snapshot,
   recentRepositories,
   busy,
+  fetching,
   onOpen,
   onClone,
   onRecent,
@@ -73,8 +75,9 @@ export function RepositoryToolbar({
         <div className="menu-popover">
           <button onClick={() => void onOpen()}>Open repository…</button>
           <button onClick={onClone}>Clone repository…</button>
+          {!!recentRepositories.length && <hr className="menu-divider" />}
           {recentRepositories.map((path) => (
-            <button key={path} title={path} onClick={() => void onRecent(path)}>
+            <button key={path} data-tooltip={path} onClick={() => void onRecent(path)}>
               {repositoryName(path)}
             </button>
           ))}
@@ -98,10 +101,10 @@ export function RepositoryToolbar({
             })
           }
         >
-          <SyncIcon size={18} />
+          <SyncIcon size={18} className={fetching ? 'spinning' : undefined} />
           <div>
-            <strong>{state.title}</strong>
-            <small>{detail}</small>
+            <strong>{fetching ? 'Fetching…' : state.title}</strong>
+            <small>{fetching ? 'Checking for remote changes' : detail}</small>
           </div>
         </button>
         <details className="sync-menu">

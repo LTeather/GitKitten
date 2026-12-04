@@ -7,7 +7,7 @@ async function desktop(page: Page) {
       body: '<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64"><rect width="64" height="64" fill="#624b99"/><circle cx="32" cy="24" r="11" fill="#d8c9ff"/><path d="M10 64c0-29 44-29 44 0" fill="#d8c9ff"/></svg>',
     }),
   );
-  await page.route('http://127.0.0.1:1420/', async (route) => {
+  await page.route(/^http:\/\/127\.0\.0\.1:\d+\/$/, async (route) => {
     const response = await route.fetch();
     await route.fulfill({
       response,

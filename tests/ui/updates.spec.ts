@@ -1,7 +1,7 @@
 import { expect, test, type Page } from '@playwright/test';
 
 async function desktop(page: Page, mode: string) {
-  await page.route('http://127.0.0.1:1420/?updates=*', async (route) => {
+  await page.route(/^http:\/\/127\.0\.0\.1:\d+\/\?updates=/, async (route) => {
     const response = await route.fetch();
     await route.fulfill({
       response,

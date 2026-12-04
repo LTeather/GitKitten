@@ -3,10 +3,12 @@ import { X } from 'lucide-react';
 
 export function Modal({
   title,
+  className,
   children,
   onClose,
 }: {
   title: string;
+  className?: string;
   children: ReactNode;
   onClose: () => void;
 }) {
@@ -19,7 +21,7 @@ export function Modal({
   return (
     <dialog
       ref={dialog}
-      className="modal"
+      className={`modal${className ? ` ${className}` : ''}`}
       aria-label={title}
       onCancel={(event) => {
         event.preventDefault();

@@ -71,6 +71,8 @@ export function installSandbox() {
           return repoAt(args.path).snapshot();
         case 'history':
           return repoAt(args.path).history(Number(args.limit), args.reference as string | null);
+        case 'stash_details':
+          return repoAt(args.path).stashDetails(String(args.name));
         case 'commit_details':
           return repoAt(args.path).details(String(args.oid));
         case 'file_diff':
@@ -136,6 +138,13 @@ export function installSandbox() {
           repo.checkoutPr(Number(args.number), head!);
           return;
         }
+        case 'commit_avatar':
+          return null;
+        case 'file_action':
+          return fail(
+            'Opening files is available in the desktop app. The sandbox does not access your files.',
+            'sandbox',
+          );
         case 'open_url':
           // Sign-in completes by itself here, so its browser page is skipped.
           if (args.url === 'https://github.com/login/device') return;

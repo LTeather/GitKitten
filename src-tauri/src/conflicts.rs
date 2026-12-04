@@ -176,6 +176,7 @@ mod tests {
             hunks: vec![],
             expected: expected.map(str::to_owned),
             base: None,
+            changes: None,
         }
     }
 

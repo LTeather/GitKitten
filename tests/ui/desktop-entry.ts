@@ -38,6 +38,9 @@ const imageData =
   );
 
 const state = {
+  fetchDelay: 0,
+  stashRemoved: false,
+  stashDiffDelay: 0,
   connected: sessionStorage.getItem('fixtureSignedIn') === 'true',
   pending: false,
   cancelled: 0,
@@ -119,6 +122,7 @@ mockIPC(
       case 'repository':
         return {
           ...demoSnapshot,
+          stashes: state.stashRemoved ? [] : demoSnapshot.stashes,
           root: args.path,
           branch: state.branch,
           ahead: state.ahead,
@@ -150,6 +154,15 @@ mockIPC(
             .filter((file) => !state.committedPaths.includes(file.path)),
         };
       case 'file_diff':
+        if (args.source === 'stash' && args.file === 'src/Settings.tsx' && state.stashDiffDelay)
+          await new Promise((resolve) => setTimeout(resolve, state.stashDiffDelay));
+        if (args.source === 'stash' && args.file === 'saved-new.txt')
+          return {
+            text: 'diff --git a/saved-new.txt b/saved-new.txt\nnew file mode 100644\n--- /dev/null\n+++ b/saved-new.txt\n@@ -0,0 +1 @@\n+Saved new file\n',
+            binary: false,
+            truncated: false,
+          };
+
         if (args.file === 'unknown.dat')
           return {
             text: 'Binary file — no text preview available.',
@@ -172,6 +185,31 @@ mockIPC(
         };
       case 'conflict_file':
         return state.conflictFile;
+      case 'stash_details':
+        if (state.stashRemoved)
+          throw { code: 'invalid_request', message: 'Stash no longer exists.' };
+        return {
+          oid: 'a'.repeat(40),
+          message: 'WIP: a quieter terminal',
+          files: [
+            {
+              path: 'src/Settings.tsx',
+              index: 'M',
+              worktree: ' ',
+              originalPath: null,
+              additions: 1,
+              deletions: 1,
+            },
+            {
+              path: 'saved-new.txt',
+              index: 'A',
+              worktree: ' ',
+              originalPath: null,
+              additions: 1,
+              deletions: 0,
+            },
+          ],
+        };
       case 'commit_details':
         return {
           message: 'Fixture commit',
@@ -188,8 +226,22 @@ mockIPC(
         };
       case 'history':
         return state.mode === 'unborn-head' ? [] : demoCommits;
+      case 'commit_avatar':
+        return 'https://avatars.githubusercontent.com/u/123?v=4';
+      case 'file_action':
+        return;
       case 'mutate':
         state.mutations.push(args.request as Mutation);
+        if (['stash_pop', 'stash_drop'].includes((args.request as Mutation).action)) {
+          if (state.mode === 'stash-conflict')
+            throw {
+              code: 'git_failed',
+              message: 'CONFLICT: Resolve the saved changes. The stash is kept for recovery.',
+            };
+          state.stashRemoved = true;
+        }
+        if ((args.request as Mutation).action === 'fetch' && state.fetchDelay)
+          await new Promise((resolve) => setTimeout(resolve, state.fetchDelay));
         if ((args.request as Mutation).action === 'commit_selected') {
           state.committedPaths.push(...((args.request as Mutation).paths || []));
           state.ahead++;

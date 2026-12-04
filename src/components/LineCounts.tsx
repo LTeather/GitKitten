@@ -19,7 +19,7 @@ export function LineCounts({ additions, deletions }: Counts) {
   const added = additions ?? 0;
   const removed = deletions ?? 0;
   return (
-    <span className="line-counts" title={`${lines(added)} added, ${lines(removed)} removed`}>
+    <span className="line-counts" data-tooltip={`${lines(added)} added, ${lines(removed)} removed`}>
       <span className="file-added">+{added.toLocaleString()}</span>
       <span className="file-removed">−{removed.toLocaleString()}</span>
     </span>

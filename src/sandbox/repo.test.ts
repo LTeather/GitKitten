@@ -276,3 +276,68 @@ describe('sandbox commit actions', () => {
     expect(r.refs.has('refs/heads/topic')).toBe(true);
   });
 });
+
+for (const changes of ['stash', 'move'] as const) {
+  it(`switches branches while preserving ${changes} changes`, () => {
+    const r = repo();
+    run(r, 'branch_create', 'feature');
+    run(r, 'checkout', 'main');
+    r.worktree['cat.txt'] = 'staged\n';
+    run(r, 'stage', undefined, ['cat.txt']);
+    r.worktree['cat.txt'] = 'working\n';
+    r.worktree['new.txt'] = 'untracked\n';
+    r.mutate({ action: 'checkout', value: 'feature', changes });
+    expect(r.snapshot().branch).toBe('feature');
+    if (changes === 'stash') {
+      expect(r.status()).toEqual([]);
+      expect(r.stashes[0].message).toContain('main');
+      expect(r.stashes[0].worktree['new.txt']).toBe('untracked\n');
+    } else {
+      expect(r.worktree['cat.txt']).toBe('working\n');
+      expect(r.index['cat.txt']).toBe('staged\n');
+      expect(r.worktree['new.txt']).toBe('untracked\n');
+      expect(r.stashes).toHaveLength(0);
+    }
+  });
+}
+
+it('file actions ignore literal untracked files and discard both staged and unstaged edits', () => {
+  const r = repo();
+  r.worktree['new [cat].txt'] = 'new\n';
+  r.mutate({ action: 'ignore_file', paths: ['new [cat].txt'] });
+  expect(r.worktree['.gitignore']).toBe('/new\\ \\[cat\\].txt\n');
+  expect(r.status().some((file) => file.path === 'new [cat].txt')).toBe(false);
+  r.worktree['cat.txt'] = 'staged\n';
+  run(r, 'stage', undefined, ['cat.txt']);
+  r.worktree['cat.txt'] = 'unstaged\n';
+  r.mutate({ action: 'discard_file', paths: ['cat.txt'] });
+  expect(r.status().some((file) => file.path === 'cat.txt')).toBe(false);
+  r.worktree['delete.txt'] = 'new\n';
+  r.mutate({ action: 'discard_file', paths: ['delete.txt'] });
+  expect(r.worktree['delete.txt']).toBeUndefined();
+});
+
+it('previews saved files against their stash base and guards actions after the list moves', () => {
+  const r = repo();
+  r.worktree['cat.txt'] = 'saved\n';
+  r.worktree['new.txt'] = 'new\n';
+  delete r.worktree['dog.txt'];
+  run(r, 'stash_save', 'First');
+  const preview = r.stashDetails('stash@{0}');
+  expect(preview.files.map((file) => [file.path, file.index])).toEqual([
+    ['cat.txt', 'M'],
+    ['dog.txt', 'D'],
+    ['new.txt', 'A'],
+  ]);
+  expect(r.diff('new.txt', 'stash', preview.oid).text).toContain('+new');
+  expect(r.status()).toEqual([]);
+  r.worktree['cat.txt'] = 'second\n';
+  run(r, 'stash_save', 'Second');
+  expect(
+    error(() => r.mutate({ action: 'stash_pop', value: 'stash@{0}', expected: preview.oid })),
+  ).toContain('stash list changed');
+  expect(r.stashes).toHaveLength(2);
+  r.mutate({ action: 'stash_pop', value: 'stash@{1}', expected: preview.oid });
+  expect(r.stashes).toHaveLength(1);
+  expect(r.worktree['cat.txt']).toBe('saved\n');
+});

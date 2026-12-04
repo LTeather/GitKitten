@@ -39,12 +39,18 @@ test('sync action reflects pending commits and branch selection uses checkout', 
   await expect(page.getByRole('button', { name: /Fetch origin/ })).toBeVisible();
   await page.getByLabel('Current branch', { exact: true }).click();
   await page.getByRole('option', { name: 'feature/flight-board', exact: true }).click();
+  await page.getByRole('radio', { name: /Bring my changes/ }).check();
+  await page.getByRole('button', { name: 'Switch branch', exact: true }).click();
   await expect(page.getByLabel('Current branch', { exact: true })).toContainText(
     'feature/flight-board',
   );
   await expect(page.locator('.branch-picker')).not.toHaveAttribute('open');
   const mutations = await page.evaluate(() => (window as any).__gitkittenTest.mutations);
-  expect(mutations).toContainEqual({ action: 'checkout', value: 'feature/flight-board' });
+  expect(mutations).toContainEqual({
+    action: 'checkout',
+    value: 'feature/flight-board',
+    changes: 'move',
+  });
 });
 
 test('menus close after choosing a repository or sync action, on outside clicks and Escape', async ({

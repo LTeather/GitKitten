@@ -15,6 +15,7 @@ test('changed files, commit details and the diff header show lines changed', asy
     clip: { x: 1100, y: 270, width: 340, height: 150 },
   });
 
+  await page.getByRole('button', { name: 'Close diff', exact: true }).click();
   await page.getByRole('button', { name: /Add live departure status/ }).click();
   const inspector = page.locator('.commit-inspector');
   await expect(inspector.locator('.historical-file .line-counts')).toHaveText('+12−3');

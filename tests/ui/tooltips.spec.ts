@@ -1,30 +1,31 @@
 import { expect, test } from '@playwright/test';
 import { openWorkspace } from './workspace';
 
-test('titled controls show a styled tooltip instead of the native one', async ({ page }) => {
+test('controls show a styled tooltip instead of the native one', async ({ page }) => {
   await openWorkspace(page);
-  const discard = page.locator('.change-item').first().locator('.discard-file');
-  await discard.hover();
+  const refresh = page.getByRole('button', { name: 'Refresh repository', exact: true });
+  await refresh.hover();
   const tooltip = page.getByRole('tooltip');
-  await expect(tooltip).toHaveText('Discard unstaged changes');
+  await expect(tooltip).toHaveText('Refresh repository');
   await expect(tooltip).toHaveClass(/visible/);
-  await expect(discard).not.toHaveAttribute('title');
-  await expect(discard).toHaveAccessibleName('Discard unstaged changes');
-  await expect(discard).toHaveAccessibleDescription('Discard unstaged changes');
+  await expect(refresh).not.toHaveAttribute('title');
+  await expect(refresh).toHaveAccessibleName('Refresh repository');
+  await expect(refresh).toHaveAccessibleDescription('Refresh repository');
   await page.screenshot({ path: 'test-results/tooltip.png', clip: await tooltipArea(page) });
 
   await page.mouse.move(0, 0);
   await expect(tooltip).toBeHidden();
-  await expect(discard).toHaveAttribute('title', 'Discard unstaged changes');
+  await expect(refresh).not.toHaveAttribute('title');
+  await expect(refresh).toHaveAttribute('data-tooltip', 'Refresh repository');
 });
 
 test('keyboard focus shows the tooltip and Escape hides it', async ({ page }) => {
   await openWorkspace(page);
-  const discard = page.locator('.change-item').first().locator('.discard-file');
-  await discard.focus();
+  const refresh = page.getByRole('button', { name: 'Refresh repository', exact: true });
+  await refresh.focus();
   await page.keyboard.press('Shift+Tab');
   await page.keyboard.press('Tab');
-  await expect(page.getByRole('tooltip')).toHaveText('Discard unstaged changes');
+  await expect(page.getByRole('tooltip')).toHaveText('Refresh repository');
   await page.keyboard.press('Escape');
   await expect(page.getByRole('tooltip')).toBeHidden();
 });
@@ -49,4 +50,46 @@ test('file type and status icons explain themselves on hover', async ({ page }) 
     path: 'test-results/status-tooltip.png',
     clip: { x: 1100, y: 470, width: 340, height: 80 },
   });
+});
+
+test('nested icon tooltips never inherit a native filename tooltip, including after re-render', async ({
+  page,
+}) => {
+  await openWorkspace(page);
+  const row = page.locator('.change-item', { hasText: 'src/components/FlightBoard.tsx' });
+  const icon = row.locator('.file-icon');
+  await icon.hover();
+  await expect(page.getByRole('tooltip')).toHaveText('React TypeScript file');
+  await expect(page.locator('[title], svg title')).toHaveCount(0);
+  // Moving across an icon's descendants must keep the icon's tooltip selected.
+  await icon.locator('img').dispatchEvent('pointerover', { pointerType: 'mouse' });
+  await expect(page.getByRole('tooltip')).toHaveText('React TypeScript file');
+  await page.getByRole('textbox', { name: 'Find a commit' }).fill('flight');
+  await expect(page.locator('[title], svg title')).toHaveCount(0);
+  await icon.hover();
+  await expect(page.getByRole('tooltip')).toHaveText('React TypeScript file');
+  await expect(page.getByRole('tooltip')).toHaveCount(1);
+  await page.screenshot({ path: 'test-results/nested-custom-tooltip.png' });
+  await page.mouse.move(0, 0);
+  await expect(page.getByRole('tooltip')).toBeHidden();
+  await expect(page.locator('[title], svg title')).toHaveCount(0);
+});
+
+test('diff controls and disabled menu explanations use only custom tooltips', async ({ page }) => {
+  await openWorkspace(page);
+  await page.locator('.change-item .change-file').first().click();
+  const toggle = page.getByRole('button', { name: 'Split diff', exact: true });
+  await toggle.hover();
+  await expect(page.getByRole('tooltip')).toHaveText('Split diff');
+  await toggle.click();
+  await page.mouse.move(0, 0);
+  await page.getByRole('button', { name: 'Unified diff', exact: true }).hover();
+  await expect(page.getByRole('tooltip')).toHaveText('Unified diff');
+  await expect(page.locator('[title], svg title')).toHaveCount(0);
+  await page.locator('.change-item', { hasText: 'README.md' }).click({ button: 'right' });
+  await page
+    .getByRole('menuitem', { name: 'Ignore folder (add to .gitignore)', exact: true })
+    .hover();
+  await expect(page.getByRole('tooltip')).toHaveText('This file is in the repository root.');
+  await expect(page.locator('[title], svg title')).toHaveCount(0);
 });

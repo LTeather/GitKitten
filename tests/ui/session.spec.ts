@@ -10,6 +10,7 @@ test('relaunching reopens the last repository with its branch filter and selecte
   page,
 }) => {
   await openWorkspace(page);
+  await page.getByRole('tab', { name: 'Branches', exact: true }).click();
   await page.getByRole('button', { name: 'feature/flight-board', exact: true }).click();
   await page.getByRole('button', { name: /Add live departure status/ }).click();
   await expect(page.getByRole('heading', { name: 'Commit details' })).toBeVisible();
@@ -23,6 +24,7 @@ test('relaunching reopens the last repository with its branch filter and selecte
 
 test('relaunching restores the open pull request', async ({ page }) => {
   await openWorkspace(page);
+  await page.getByRole('tab', { name: 'Branches', exact: true }).click();
   await page.getByRole('button', { name: 'Pull requests', exact: true }).click();
   await page.getByRole('button', { name: 'A better flight board' }).click();
   await expect(page.locator('.github-card.expanded')).toContainText('A better flight board');

@@ -2,7 +2,7 @@ import { expect, type Page } from '@playwright/test';
 
 export async function openWorkspace(page: Page, options: Record<string, unknown> = {}) {
   await page.route('https://avatars.githubusercontent.com/**', (route) => route.abort());
-  await page.route('http://127.0.0.1:1420/', async (route) => {
+  await page.route(/^http:\/\/127\.0\.0\.1:\d+\/$/, async (route) => {
     const response = await route.fetch();
     await route.fulfill({
       response,

@@ -53,7 +53,7 @@ export function AccountMenu({ account, onSettings, onSignOut }: Props) {
         ref={trigger}
         className="account-trigger"
         aria-label="Account menu"
-        title={`GitHub account: ${account.login}`}
+        data-tooltip={`GitHub account: ${account.login}`}
         aria-haspopup="menu"
         aria-expanded={open}
         aria-controls="account-menu"

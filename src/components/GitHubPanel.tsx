@@ -141,7 +141,7 @@ export function GitHubPanel({
         >
           Pull requests
         </button>
-        <button title="Refresh GitHub" onClick={reloadList}>
+        <button data-tooltip="Refresh GitHub" aria-label="Refresh GitHub" onClick={reloadList}>
           <RefreshCw size={14} />
         </button>
       </div>

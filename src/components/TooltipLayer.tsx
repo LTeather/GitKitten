@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 
 const SHOW_DELAY = 450;
 const GAP = 7;
@@ -11,77 +12,91 @@ interface Tip {
   below: boolean;
 }
 
-/**
- * Replaces native `title` tooltips with styled ones. While an element is hovered or
- * keyboard-focused its `title` is moved aside so the browser tooltip stays hidden,
- * then restored on leave so markup, tests and accessible names are unchanged.
- */
+/** Render app tooltips from data attributes so native tooltips never have a source,
+ * including titled ancestors of nested icons and controls that React re-renders. */
 export function TooltipLayer() {
   const [tip, setTip] = useState<Tip | null>(null);
-  const [anchor, setAnchor] = useState<{ rect: DOMRect; text: string } | null>(null);
+  const [anchor, setAnchor] = useState<{ rect: DOMRect; text: string; host: HTMLElement } | null>(
+    null,
+  );
   const tipRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     let active: HTMLElement | null = null;
-    let addedLabel = false;
+    let activeText = '';
+    let previousDescription: string | null = null;
     let timer = 0;
 
     const release = () => {
       window.clearTimeout(timer);
       if (active) {
-        const text = active.dataset.tooltip;
-        if (text !== undefined && !active.hasAttribute('title')) active.setAttribute('title', text);
-        delete active.dataset.tooltip;
-        if (addedLabel) active.removeAttribute('aria-label');
-        active.removeAttribute('aria-describedby');
+        if (previousDescription === null) active.removeAttribute('aria-describedby');
+        else active.setAttribute('aria-describedby', previousDescription);
       }
       active = null;
-      addedLabel = false;
+      activeText = '';
+      previousDescription = null;
       setAnchor(null);
     };
 
     const capture = (element: HTMLElement, delay: number) => {
-      if (element === active) return;
+      const text = element.dataset.tooltip?.trim();
+      if (element === active && text === activeText) return;
       release();
-      const text = element.getAttribute('title')?.trim();
       if (!text) return;
       active = element;
-      element.dataset.tooltip = text;
-      element.removeAttribute('title');
-      // Icon-only controls rely on title for their accessible name.
-      if (!element.hasAttribute('aria-label') && !element.textContent?.trim()) {
-        element.setAttribute('aria-label', text);
-        addedLabel = true;
-      }
+      activeText = text;
+      previousDescription = element.getAttribute('aria-describedby');
       timer = window.setTimeout(() => {
         if (active !== element || !element.isConnected) return;
-        element.setAttribute('aria-describedby', 'app-tooltip');
-        setAnchor({ rect: element.getBoundingClientRect(), text });
+        element.setAttribute(
+          'aria-describedby',
+          [previousDescription, 'app-tooltip'].filter(Boolean).join(' '),
+        );
+        setAnchor({
+          rect: element.getBoundingClientRect(),
+          text,
+          host: element.closest('dialog') ?? document.body,
+        });
       }, delay);
     };
 
-    const titled = (target: EventTarget | null) =>
-      target instanceof Element ? target.closest<HTMLElement>('[title]') : null;
+    const tooltipTarget = (target: EventTarget | null) =>
+      target instanceof Element ? target.closest<HTMLElement>('[data-tooltip]') : null;
 
     const onPointerOver = (event: PointerEvent) => {
       if (event.pointerType === 'touch') return;
-      const element = titled(event.target);
+      const element = tooltipTarget(event.target);
       if (element) capture(element, SHOW_DELAY);
       else if (active && !(event.target instanceof Node && active.contains(event.target)))
         release();
     };
     const onFocusIn = (event: FocusEvent) => {
-      const element = titled(event.target);
+      const element = tooltipTarget(event.target);
       if (element && element.matches(':focus-visible')) capture(element, 0);
     };
     const onFocusOut = (event: FocusEvent) => {
       if (active && event.target === active) release();
     };
     const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape' && active) setAnchor(null);
+      if (event.key === 'Escape') release();
     };
 
+    const onPointerOut = (event: PointerEvent) => {
+      if (active && !(event.relatedTarget instanceof Node && active.contains(event.relatedTarget)))
+        release();
+    };
+    const observer = new MutationObserver(() => {
+      if (active) capture(active, 0);
+    });
+    observer.observe(document.body, {
+      subtree: true,
+      attributes: true,
+      attributeFilter: ['data-tooltip'],
+    });
+
     document.addEventListener('pointerover', onPointerOver);
+    document.addEventListener('pointerout', onPointerOut);
     document.addEventListener('pointerdown', release, true);
     document.addEventListener('focusin', onFocusIn);
     document.addEventListener('focusout', onFocusOut);
@@ -90,7 +105,9 @@ export function TooltipLayer() {
     window.addEventListener('blur', release);
     return () => {
       release();
+      observer.disconnect();
       document.removeEventListener('pointerover', onPointerOver);
+      document.removeEventListener('pointerout', onPointerOut);
       document.removeEventListener('pointerdown', release, true);
       document.removeEventListener('focusin', onFocusIn);
       document.removeEventListener('focusout', onFocusOut);
@@ -122,9 +139,9 @@ export function TooltipLayer() {
     setTip({ text: anchor.text, left, top, below });
   }, [anchor, tip]);
 
-  if (!tip) return null;
+  if (!tip || !anchor) return null;
   const placed = tip.left !== -9999;
-  return (
+  return createPortal(
     <div
       ref={tipRef}
       id="app-tooltip"
@@ -133,6 +150,7 @@ export function TooltipLayer() {
       style={{ left: tip.left, top: tip.top }}
     >
       {tip.text}
-    </div>
+    </div>,
+    anchor.host,
   );
 }

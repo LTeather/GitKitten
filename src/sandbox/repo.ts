@@ -8,6 +8,7 @@ import type {
   FileChange,
   Mutation,
   Snapshot,
+  StashDetails,
 } from '../types';
 import { lineCounts, merge3, patch, withoutHunks } from './diff';
 
@@ -152,7 +153,7 @@ export class SandboxRepo {
   worktree: Tree = {};
   conflicts = new Map<string, Stages>();
   operation: Operation | null = null;
-  stashes: { message: string; index: Tree; worktree: Tree }[] = [];
+  stashes: { message: string; index: Tree; worktree: Tree; base?: Tree; oid?: string }[] = [];
   upstreams = new Map<string, string>();
   remote: RemoteServer | null = null;
 
@@ -218,6 +219,14 @@ export class SandboxRepo {
       let y = ' ';
       if (i === undefined && h === undefined) {
         if (w === undefined) continue;
+        const ignored = (this.worktree['.gitignore'] ?? '').split('\n').some((line) => {
+          if (!line || line.startsWith('#')) return false;
+          const pattern = line.replace(/\\(.)/g, '$1');
+          if (pattern.startsWith('*.')) return path.split('/').pop()!.endsWith(pattern.slice(1));
+          const literal = pattern.replace(/^\//, '');
+          return literal.endsWith('/') ? path.startsWith(literal) : path === literal;
+        });
+        if (ignored && path !== '.gitignore') continue;
         x = y = '?';
       } else {
         x = h === undefined ? 'A' : i === undefined ? 'D' : h === i ? ' ' : 'M';
@@ -305,6 +314,16 @@ export class SandboxRepo {
     return { message: commit.message, files };
   }
 
+  stashDetails(name: string): StashDetails {
+    const stash = this.stashes[Number(name.match(/^stash@\{(\d+)\}$/)?.[1] ?? -1)];
+    if (!stash) return fail('Stash no longer exists.', 'invalid_request');
+    if (!stash.oid) {
+      const base = this.store.create(stash.base ?? stash.index, 'Stash base', [], this.user);
+      stash.oid = this.store.create(stash.worktree, stash.message, [base], this.user);
+    }
+    return { oid: stash.oid, ...this.details(stash.oid) };
+  }
+
   diff(file: string, source: string, oid?: string | null): Diff {
     const head = this.headTree();
     const text = (() => {
@@ -317,6 +336,7 @@ export class SandboxRepo {
           return patch(file, head[file] ?? null, this.index[file] ?? null);
         case 'unstaged':
           return patch(file, this.index[file] ?? null, this.worktree[file] ?? null);
+        case 'stash':
         case 'commit': {
           const commit = this.store.get(oid ?? '');
           const parent = commit.parents[0] ? this.store.get(commit.parents[0]).tree : {};
@@ -555,7 +575,91 @@ export class SandboxRepo {
       return request.base;
     };
 
+    if (request.changes) {
+      if (
+        !['checkout', 'checkout_remote', 'checkout_detached', 'branch_create'].includes(
+          request.action,
+        ) ||
+        !['stash', 'move'].includes(request.changes)
+      )
+        fail('Choose whether to stash or move changes when switching branches.', 'invalid_request');
+      if (this.status().length) {
+        const base = { ...this.headTree() };
+        const index = { ...this.index };
+        const worktree = { ...this.worktree };
+        this.mutate({ action: 'stash_save', value: `GitKitten: changes on ${this.branch()}` });
+        const result = this.mutate({ ...request, changes: undefined });
+        if (request.changes === 'move') {
+          const target = { ...this.headTree() };
+          const paths = new Set([
+            ...Object.keys(base),
+            ...Object.keys(worktree),
+            ...Object.keys(index),
+          ]);
+          for (const path of paths) {
+            if (base[path] === index[path] && base[path] === worktree[path]) continue;
+            if (target[path] !== base[path] && target[path] !== worktree[path]) {
+              this.conflicts.set(path, {
+                base: base[path] ?? null,
+                ours: target[path] ?? null,
+                theirs: worktree[path] ?? null,
+              });
+              this.worktree[path] =
+                `<<<<<<< HEAD\n${target[path] ?? ''}=======\n${worktree[path] ?? ''}>>>>>>> Local changes\n`;
+            } else {
+              if (index[path] === undefined) delete this.index[path];
+              else this.index[path] = index[path];
+              if (worktree[path] === undefined) delete this.worktree[path];
+              else this.worktree[path] = worktree[path];
+            }
+          }
+          if (this.conflicts.size)
+            fail(
+              'Switched branches, but your changes need attention. A recovery copy remains in the stash. Resolve conflicts in Changes.',
+              'changes_conflict',
+            );
+          this.stashes.shift();
+        }
+        return result;
+      }
+    }
+
     switch (request.action) {
+      case 'discard_file': {
+        paths.forEach(known);
+        if (paths.some((path) => this.conflicts.has(path)))
+          fail('Resolve conflicts explicitly.', 'invalid_request');
+        for (const path of paths) {
+          const original = this.headTree()[path];
+          if (original === undefined) {
+            delete this.index[path];
+            delete this.worktree[path];
+          } else {
+            this.index[path] = original;
+            this.worktree[path] = original;
+          }
+        }
+        return '';
+      }
+      case 'ignore_file':
+      case 'ignore_folder':
+      case 'ignore_extension': {
+        paths.forEach(known);
+        for (const path of paths) {
+          const escape = (text: string) => text.replace(/[\\*?\[\]!# ]/g, '\\$&');
+          const pattern =
+            request.action === 'ignore_file'
+              ? `/${escape(path)}`
+              : request.action === 'ignore_folder'
+                ? `/${escape(path.slice(0, path.lastIndexOf('/')))}/`
+                : `*.${escape(path.split('.').pop()!)}`;
+          const content = this.worktree['.gitignore'] ?? '';
+          if (!content.split('\n').includes(pattern))
+            this.worktree['.gitignore'] =
+              content + (content && !content.endsWith('\n') ? '\n' : '') + pattern + '\n';
+        }
+        return '';
+      }
       case 'stage':
         if (!paths.length) fail('Select at least one file.', 'invalid_request');
         for (const path of paths) {
@@ -885,6 +989,7 @@ export class SandboxRepo {
         const branch = this.branch() ?? '(no branch)';
         this.stashes.unshift({
           message: `On ${branch}: ${value || 'GitKitten stash'}`,
+          base: { ...this.headTree() },
           index: { ...this.index },
           worktree: { ...this.worktree },
         });
@@ -898,6 +1003,11 @@ export class SandboxRepo {
         const position = this.stashes.findIndex((_, index) => `stash@{${index}}` === value);
         if (position < 0) fail('Stash no longer exists.', 'invalid_request');
         const stash = this.stashes[position];
+        if (request.expected && request.expected !== this.stashDetails(value).oid)
+          fail(
+            'The stash list changed. Reopen the stash preview before continuing.',
+            'stale_stash',
+          );
         if (request.action !== 'stash_drop') {
           const head = this.headTree();
           const touched = new Set(

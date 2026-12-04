@@ -1,0 +1,30 @@
+import { expect, test } from '@playwright/test';
+import { openWorkspace } from './workspace';
+
+test('working changes fill the main section and closing restores history', async ({ page }) => {
+  await openWorkspace(page, { mode: 'syntax-preview' });
+  await page.evaluate(() => localStorage.setItem('gitkitten.diff', '170'));
+  await page.getByRole('button', { name: 'src/Settings.tsx', exact: true }).click();
+  const diff = page.getByRole('region', { name: 'File diff' });
+  await expect(diff).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Commit history' })).toBeHidden();
+  await expect(page.getByRole('separator', { name: 'Resize diff' })).toHaveCount(0);
+  const content = (await page.locator('.center-panel').boundingBox())!;
+  const box = (await diff.boundingBox())!;
+  expect(Math.abs(content.y - box.y)).toBeLessThan(2);
+  expect(Math.abs(content.height - box.height)).toBeLessThan(2);
+  await expect(diff.locator('.diff-content')).toHaveCSS('background-color', 'rgb(15, 20, 28)');
+  await expect(diff.locator('.diff-code')).toHaveCSS('background-color', 'rgb(19, 25, 35)');
+  const code = (await diff.locator('.diff-code').boundingBox())!;
+  expect(code.height).toBeLessThan(box.height - 100);
+  await page.screenshot({ path: 'test-results/full-main-changes.png' });
+  await diff.getByRole('button', { name: 'Split diff', exact: true }).click();
+  await expect(diff.locator('.split-row')).not.toHaveCount(0);
+  await page.screenshot({ path: 'test-results/full-main-split-changes.png' });
+  await page.getByRole('button', { name: 'Close diff' }).click();
+  await expect(page.getByRole('heading', { name: 'Commit history' })).toBeVisible();
+  await page.getByRole('button', { name: 'src/Settings.tsx', exact: true }).click();
+  await page.keyboard.press('Control+f');
+  await expect(page.getByRole('textbox', { name: 'Find a commit' })).toBeFocused();
+  await expect(diff).toBeHidden();
+});
