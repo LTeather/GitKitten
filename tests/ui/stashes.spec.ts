@@ -11,11 +11,12 @@ test('a branch stash opens a file preview and restores through one clear action'
   await expect(dialog).toContainText('2 changed files');
   await expect(dialog.getByRole('button', { name: 'Apply', exact: true })).toHaveCount(0);
   await expect(dialog.getByRole('button', { name: 'Delete stash', exact: true })).toBeVisible();
-  await expect(dialog.getByRole('region', { name: 'File diff' })).toContainText('After');
+  // Files are in path order, so saved-new.txt comes before src/Settings.tsx.
+  await expect(dialog.getByRole('region', { name: 'File diff' })).toContainText('Saved new file');
   await dialog.getByRole('button', { name: 'Split diff', exact: true }).hover();
   await expect(dialog.getByRole('tooltip')).toHaveText('Split diff');
-  await dialog.getByRole('button', { name: /saved-new.txt/ }).click();
-  await expect(dialog.getByRole('region', { name: 'File diff' })).toContainText('Saved new file');
+  await dialog.getByRole('button', { name: /src\/Settings.tsx/ }).click();
+  await expect(dialog.getByRole('region', { name: 'File diff' })).toContainText('After');
   const picker = (await dialog.locator('.stash-picker').boundingBox())!;
   const arrow = (await dialog.locator('.stash-picker > svg').boundingBox())!;
   expect(picker.x + picker.width - arrow.x - arrow.width).toBeGreaterThanOrEqual(14);

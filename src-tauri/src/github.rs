@@ -190,13 +190,20 @@ impl GitHub {
         let value = send(client().get(format!("{API}{path}/commits/{oid}"))).await?;
         Ok(value["author"]["avatar_url"]
             .as_str()
-            .filter(|url| {
-                url::Url::parse(url).is_ok_and(|url| {
-                    url.scheme() == "https"
-                        && url.host_str() == Some("avatars.githubusercontent.com")
-                })
-            })
+            .filter(|url| is_avatar_url(url))
             .map(str::to_owned))
+    }
+
+    /// Avatars for recent commit authors, keyed by lower-case commit email, from
+    /// one page of the repository's commits. Only GitHub avatar URLs are kept.
+    pub async fn author_avatars(
+        &self,
+        owner: &str,
+        repo: &str,
+    ) -> Result<std::collections::HashMap<String, String>> {
+        let path = repo_path(Some(owner), Some(repo))?;
+        let value = send(client().get(format!("{API}{path}/commits?per_page=100"))).await?;
+        Ok(author_avatar_map(&value))
     }
 
     /// Create, review or merge a pull request. Only these three writes exist.
@@ -259,6 +266,28 @@ fn read_path(
             ))
         }
     })
+}
+
+fn is_avatar_url(url: &str) -> bool {
+    url::Url::parse(url).is_ok_and(|url| {
+        url.scheme() == "https" && url.host_str() == Some("avatars.githubusercontent.com")
+    })
+}
+
+fn author_avatar_map(commits: &Value) -> std::collections::HashMap<String, String> {
+    let mut avatars = std::collections::HashMap::new();
+    for item in commits.as_array().into_iter().flatten() {
+        let email = item["commit"]["author"]["email"].as_str();
+        let url = item["author"]["avatar_url"]
+            .as_str()
+            .filter(|url| is_avatar_url(url));
+        if let (Some(email), Some(url)) = (email, url) {
+            avatars
+                .entry(email.to_lowercase())
+                .or_insert_with(|| url.to_owned());
+        }
+    }
+    avatars
 }
 
 #[derive(Debug, Deserialize)]
@@ -400,6 +429,25 @@ mod tests {
         );
         assert!(parse_remote("https://github.com.evil.test/cat/kitten").is_none());
         assert!(parse_remote("https://github.com/cat/../kitten").is_none());
+    }
+
+    #[test]
+    fn author_avatars_keep_only_github_avatar_urls() {
+        let commits = serde_json::json!([
+            {"commit": {"author": {"email": "Cat@Example.com"}},
+             "author": {"avatar_url": "https://avatars.githubusercontent.com/u/1?v=4"}},
+            {"commit": {"author": {"email": "cat@example.com"}},
+             "author": {"avatar_url": "https://avatars.githubusercontent.com/u/2?v=4"}},
+            {"commit": {"author": {"email": "evil@example.com"}},
+             "author": {"avatar_url": "https://evil.example/avatar.png"}},
+            {"commit": {"author": {"email": "ghost@example.com"}}, "author": null}
+        ]);
+        let avatars = author_avatar_map(&commits);
+        assert_eq!(avatars.len(), 1);
+        assert_eq!(
+            avatars["cat@example.com"],
+            "https://avatars.githubusercontent.com/u/1?v=4"
+        );
     }
 
     #[test]

@@ -31,6 +31,7 @@ import { useGitHubAuth } from './hooks/useGitHubAuth';
 import { useDismissMenus } from './hooks/useDismissMenus';
 import { useCommitSelection } from './hooks/useCommitSelection';
 import { selectableHunks } from './diff';
+import { useAuthorAvatars } from './hooks/useAuthorAvatars';
 import { CommitGraph } from './components/CommitGraph';
 import { Sidebar } from './components/Sidebar';
 import { ChangesPanel } from './components/ChangesPanel';
@@ -105,6 +106,7 @@ export default function App() {
   const pendingCommit = useRef<string | null>(null);
   const restored = useRef(false);
   const [sidebarTab, setSidebarTab] = useState<'changes' | 'branches'>('changes');
+  const avatarFor = useAuthorAvatars(repo.path, !!auth.account);
   // An undone commit's message, waiting to be put back in the commit box.
   const [restoredMessage, setRestoredMessage] = useState<string | null>(null);
   const [switchRequest, setSwitchRequest] = useState<Mutation | null>(null);
@@ -728,6 +730,7 @@ export default function App() {
                   </button>
                 </div>
                 <CommitGraph
+                  avatarFor={avatarFor}
                   commits={commits}
                   references={snapshot.references}
                   selected={selected}

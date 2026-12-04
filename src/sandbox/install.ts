@@ -142,6 +142,8 @@ export function installSandbox() {
         }
         case 'commit_avatar':
           return null;
+        case 'author_avatars':
+          return {};
         case 'file_action':
           return fail(
             'Opening files is available in the desktop app. The sandbox does not access your files.',

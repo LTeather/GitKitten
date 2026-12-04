@@ -101,9 +101,8 @@ test('right-clicking a branch in the dropdown opens its menu, including remote d
   await expect(page.getByRole('listbox', { name: 'Branches' })).toBeHidden();
   await page.keyboard.press('Escape');
 
-  await page
-    .locator('.commit-row .ref-label', { hasText: 'origin/main' })
-    .click({ button: 'right' });
+  // A local branch and its remote share one label; the cloud icon is the remote.
+  await page.getByRole('img', { name: 'Remote branch origin/main' }).click({ button: 'right' });
   await page.getByRole('menuitem', { name: 'Delete branch on origin…' }).click();
   await expect(page.getByRole('dialog')).toContainText('Delete main from origin?');
   await page.getByRole('button', { name: 'Confirm' }).click();

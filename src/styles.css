@@ -570,12 +570,14 @@ summary::-webkit-details-marker {
   height: 31px;
   flex-shrink: 0;
   display: grid;
-  grid-template-columns: 1fr 120px 62px;
+  grid-template-columns:
+    var(--ref-width, 172px) var(--graph-width, 60px) 1fr var(--author-width, 120px)
+    var(--date-width, 62px);
   align-items: center;
   border-top: 1px solid var(--tone-252d3a);
   border-bottom: 1px solid var(--tone-252d3a);
   color: var(--tone-69778f);
-  padding: 0 15px 0 20px;
+  padding: 0 15px 0 14px;
   font-size: 8px;
   letter-spacing: 1px;
 }
@@ -602,11 +604,80 @@ summary::-webkit-details-marker {
   background: var(--hover-05) !important;
 }
 .commit-row.selected {
-  background: color-mix(in srgb, var(--accent) 45.9%, transparent) !important;
-  border-left-color: var(--accent);
+  background: color-mix(in srgb, var(--lane, var(--accent)) 24%, transparent) !important;
+  border-left-color: var(--lane, var(--accent));
 }
 .graph-art {
-  overflow: visible;
+  flex-shrink: 0;
+  /* A column narrower than the graph clips it rather than covering the message. */
+  overflow: hidden;
+}
+.table-heading > span {
+  position: relative;
+  display: flex;
+  align-items: center;
+  height: 100%;
+  min-width: 0;
+  white-space: nowrap;
+}
+.column-resize {
+  position: absolute;
+  top: 6px;
+  bottom: 6px;
+  width: 9px;
+  cursor: col-resize;
+  touch-action: none;
+  z-index: 1;
+}
+.column-resize.end {
+  right: -5px;
+}
+.column-resize.start {
+  left: -14px;
+}
+.column-resize::after {
+  content: '';
+  position: absolute;
+  left: 4px;
+  top: 0;
+  bottom: 0;
+  width: 1px;
+  background: var(--tone-252d3a);
+}
+.column-resize:hover::after,
+.column-resize:focus-visible::after {
+  width: 2px;
+  background: var(--accent);
+}
+.column-resize:focus-visible {
+  outline: none;
+}
+.graph-node text {
+  font-size: 7.5px;
+  font-weight: 700;
+  letter-spacing: 0.2px;
+}
+.ref-connector {
+  stroke-width: 1.5;
+  opacity: 0.55;
+}
+/* Branch and tag labels sit in their own column, joined to their commit by a
+   line in the lane's colour. */
+.ref-cell {
+  width: var(--ref-width, 172px);
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding-left: 12px;
+  min-width: 0;
+}
+.ref-cell.has-refs::after {
+  content: '';
+  flex: 1;
+  min-width: 4px;
+  border-top: 1.5px solid var(--lane);
+  opacity: 0.55;
 }
 .commit-summary {
   display: flex;
@@ -614,7 +685,7 @@ summary::-webkit-details-marker {
   gap: 8px;
   min-width: 0;
   flex: 1;
-  padding-right: 16px;
+  padding: 0 16px 0 6px;
 }
 .commit-subject {
   overflow: hidden;
@@ -641,13 +712,45 @@ summary::-webkit-details-marker {
   overflow: hidden;
   text-overflow: ellipsis;
 }
-.ref-label.current {
-  border-color: var(--accent);
-  background: color-mix(in srgb, var(--accent) 18%, var(--surface));
-  color: var(--accent);
+.commit-row .ref-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+  flex-shrink: 1;
+  border-color: color-mix(in srgb, var(--lane) 70%, transparent);
+  background: color-mix(in srgb, var(--lane) 16%, var(--surface));
+  color: var(--tone-c8d0df);
+}
+.commit-row .ref-label svg {
+  flex-shrink: 0;
+  color: var(--lane);
+}
+.ref-remote {
+  display: inline-flex;
+}
+.ref-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.ref-label.current,
+.commit-row .ref-label.current {
+  border-color: var(--lane, var(--accent));
+  background: color-mix(in srgb, var(--lane, var(--accent)) 30%, var(--surface));
+  color: var(--tone-c8d0df);
+  font-weight: 600;
+}
+.ref-more {
+  flex-shrink: 0;
+  font-size: 9px;
+  padding: 2px 5px;
+  border-radius: 4px;
+  color: var(--tone-a6b9da);
+  background: var(--tone-2c3649);
 }
 .commit-author {
-  width: 120px;
+  width: var(--author-width, 120px);
+  flex-shrink: 0;
   color: var(--tone-7c8aa1);
   font-size: 10px;
   overflow: hidden;
@@ -655,7 +758,10 @@ summary::-webkit-details-marker {
   white-space: nowrap;
 }
 .commit-row time {
-  width: 62px;
+  width: var(--date-width, 62px);
+  flex-shrink: 0;
+  overflow: hidden;
+  white-space: nowrap;
   color: var(--tone-69778f);
   font-size: 10px;
 }

@@ -1,12 +1,96 @@
-import { useMemo, useRef, useState, type MouseEvent } from 'react';
-import { GitCommitHorizontal } from 'lucide-react';
-import { laneColors, layoutGraph } from '../graph';
+import { useMemo, useRef, useState, type CSSProperties, type MouseEvent } from 'react';
+import { Cloud, GitCommitHorizontal, Laptop, Tag } from 'lucide-react';
+import { laneColors, layoutGraph, type GraphEdge } from '../graph';
 import { shortRef, type Commit, type Reference } from '../types';
 
-const ROW_HEIGHT = 46;
-const x = (lane: number) => 20 + lane * 18;
+const ROW_HEIGHT = 40;
+const MID = ROW_HEIGHT / 2;
+const LANE = 22;
+/** Radius of the rounded corner where a lane turns into or out of a commit. */
+const CORNER = 8;
+const NODE = 9;
+const x = (lane: number) => 14 + lane * LANE;
+const color = (lane: number) => laneColors[lane % laneColors.length];
+
+function edgePath({ kind, from, to }: GraphEdge) {
+  const a = x(from);
+  const b = x(to);
+  if (kind === 'through') return `M ${a} 0 V ${ROW_HEIGHT}`;
+  const turn = Math.sign(b - a) * CORNER;
+  if (kind === 'in')
+    return from === to
+      ? `M ${a} 0 V ${MID}`
+      : `M ${a} 0 V ${MID - CORNER} Q ${a} ${MID} ${a + turn} ${MID} H ${b}`;
+  return from === to
+    ? `M ${a} ${MID} V ${ROW_HEIGHT}`
+    : `M ${a} ${MID} H ${b - turn} Q ${b} ${MID} ${b} ${MID + CORNER} V ${ROW_HEIGHT}`;
+}
+
+function initials(name: string) {
+  const words = name.trim().split(/\s+/).filter(Boolean);
+  return (
+    words.length > 1 ? words[0][0] + words[1][0] : (words[0] ?? '?').slice(0, 2)
+  ).toUpperCase();
+}
+
+/** One label per branch name: a local branch and its remote share a label. */
+interface RefGroup {
+  name: string;
+  local?: Reference;
+  remote?: Reference;
+  tag?: Reference;
+}
+function groupRefs(refs: Reference[]): RefGroup[] {
+  const groups = new Map<string, RefGroup>();
+  for (const ref of refs) {
+    if (ref.name.startsWith('refs/tags/')) {
+      const name = shortRef(ref.name);
+      groups.set(`tag:${name}`, { name, tag: ref });
+      continue;
+    }
+    const remote = ref.name.startsWith('refs/remotes/');
+    if (remote && ref.name.endsWith('/HEAD')) continue;
+    const name = remote
+      ? ref.name.split('/').slice(3).join('/')
+      : ref.name.replace(/^refs\/heads\//, '');
+    const group = groups.get(name) ?? { name };
+    if (remote) group.remote ??= ref;
+    else group.local = ref;
+    groups.set(name, group);
+  }
+  const rank = (group: RefGroup) =>
+    group.local?.current ? 0 : group.local ? 1 : group.remote ? 2 : 3;
+  return [...groups.values()].sort((a, b) => rank(a) - rank(b));
+}
+
+/** Resizable columns; `graph: null` sizes the graph to its widest row. */
+interface Columns {
+  refs: number;
+  graph: number | null;
+  author: number;
+  date: number;
+}
+const DEFAULT_COLUMNS: Columns = { refs: 172, graph: null, author: 120, date: 62 };
+const LIMITS: Record<keyof Columns, [number, number]> = {
+  refs: [40, 420],
+  graph: [30, 600],
+  author: [50, 320],
+  date: [44, 180],
+};
+const COLUMNS_KEY = 'gitkitten.historyColumns';
+
+function loadColumns(): Columns {
+  try {
+    const saved = JSON.parse(localStorage.getItem(COLUMNS_KEY) ?? '{}') as Partial<Columns>;
+    return { ...DEFAULT_COLUMNS, ...saved };
+  } catch {
+    return DEFAULT_COLUMNS;
+  }
+}
 
 interface Props {
+  /** A GitHub avatar URL for the commit's author, when one is known. */
+  avatarFor?: (commit: Commit) => string | null;
   commits: Commit[];
   references: Reference[];
   selected: string | null;
@@ -22,6 +106,7 @@ interface Props {
 }
 
 export function CommitGraph({
+  avatarFor,
   commits,
   references,
   selected,
@@ -38,9 +123,81 @@ export function CommitGraph({
   const [scrollTop, setScrollTop] = useState(0);
   const start = Math.max(0, Math.floor(scrollTop / ROW_HEIGHT) - 8);
   const count = Math.ceil((scroll.current?.clientHeight || 900) / ROW_HEIGHT) + 16;
-  const graphWidth = Math.max(
-    90,
-    Math.min(340, Math.max(0, ...rows.map((r) => r.before.length)) * 18 + 30),
+  const [columns, setColumns] = useState(loadColumns);
+  // Avatars that failed to load fall back to initials for the rest of the session.
+  const [brokenAvatars, setBrokenAvatars] = useState<Set<string>>(() => new Set());
+  const fittedGraph = Math.max(
+    60,
+    Math.min(
+      340,
+      Math.max(1, ...rows.map((r) => Math.max(r.before.length, r.after.length, r.lane + 1))) *
+        LANE +
+        8,
+    ),
+  );
+  const graphWidth = columns.graph ?? fittedGraph;
+
+  function saveColumns(next: Columns) {
+    setColumns(next);
+    try {
+      localStorage.setItem(COLUMNS_KEY, JSON.stringify(next));
+    } catch {
+      // Remembering widths is only a convenience.
+    }
+  }
+  function resizeColumn(column: keyof Columns, width: number) {
+    const [min, max] = LIMITS[column];
+    saveColumns({ ...columns, [column]: Math.round(Math.max(min, Math.min(max, width))) });
+  }
+  /** Columns right of the message grow when dragged left, so they flip direction. */
+  function dragColumn(column: keyof Columns, event: React.PointerEvent<HTMLElement>) {
+    event.preventDefault();
+    const startX = event.clientX;
+    const startWidth = column === 'graph' ? graphWidth : columns[column];
+    const direction = column === 'author' || column === 'date' ? -1 : 1;
+    event.currentTarget.setPointerCapture(event.pointerId);
+    const [min, max] = LIMITS[column];
+    const move = (e: PointerEvent) =>
+      setColumns((current) => ({
+        ...current,
+        [column]: Math.round(
+          Math.max(min, Math.min(max, startWidth + (e.clientX - startX) * direction)),
+        ),
+      }));
+    const end = () => {
+      window.removeEventListener('pointermove', move);
+      window.removeEventListener('pointerup', end);
+      setColumns((current) => {
+        try {
+          localStorage.setItem(COLUMNS_KEY, JSON.stringify(current));
+        } catch {
+          // Remembering widths is only a convenience.
+        }
+        return current;
+      });
+    };
+    window.addEventListener('pointermove', move);
+    window.addEventListener('pointerup', end);
+  }
+  const handle = (column: keyof Columns, label: string) => (
+    <span
+      role="separator"
+      aria-orientation="vertical"
+      aria-label={`Resize ${label} column`}
+      tabIndex={0}
+      className={`column-resize ${column === 'author' || column === 'date' ? 'start' : 'end'}`}
+      data-tooltip="Drag to resize · double-click to reset"
+      onPointerDown={(event) => dragColumn(column, event)}
+      onDoubleClick={() => saveColumns({ ...columns, [column]: DEFAULT_COLUMNS[column] })}
+      onKeyDown={(event) => {
+        const step = { ArrowLeft: -10, ArrowRight: 10 }[event.key];
+        if (!step) return;
+        event.preventDefault();
+        const current = column === 'graph' ? graphWidth : columns[column];
+        const flip = column === 'author' || column === 'date' ? -1 : 1;
+        resizeColumn(column, current + step * flip);
+      }}
+    />
   );
   const matching = (commit: Commit) =>
     `${commit.subject} ${commit.author} ${commit.oid}`.toLowerCase().includes(query.toLowerCase());
@@ -56,11 +213,35 @@ export function CommitGraph({
   }
 
   return (
-    <div className="history-panel">
+    <div
+      className="history-panel"
+      style={
+        {
+          '--ref-width': `${columns.refs}px`,
+          '--graph-width': `${graphWidth}px`,
+          '--author-width': `${columns.author}px`,
+          '--date-width': `${columns.date}px`,
+        } as CSSProperties
+      }
+    >
       <div className="table-heading">
-        <span>GRAPH & COMMIT</span>
-        <span>AUTHOR</span>
-        <span>DATE</span>
+        <span>
+          BRANCH / TAG
+          {handle('refs', 'branch and tag')}
+        </span>
+        <span>
+          GRAPH
+          {handle('graph', 'graph')}
+        </span>
+        <span>COMMIT MESSAGE</span>
+        <span>
+          {handle('author', 'author')}
+          AUTHOR
+        </span>
+        <span>
+          {handle('date', 'date')}
+          DATE
+        </span>
       </div>
       {query && (
         <div className="search-summary">
@@ -95,65 +276,135 @@ export function CommitGraph({
           {commits.slice(start, start + count).map((commit, offset) => {
             const index = start + offset;
             const row = rows[index];
-            const labels = references.filter((ref) => ref.oid === commit.oid);
+            const groups = groupRefs(references.filter((ref) => ref.oid === commit.oid));
+            const [first, ...others] = groups;
+            const lane = color(row.color);
+            const merge = commit.parents.length > 1;
+            const isSelected = selected === commit.oid;
+            const avatar = avatarFor?.(commit);
+            const showAvatar = !!avatar && !brokenAvatars.has(avatar);
             return (
               <button
                 key={commit.oid}
-                className={`commit-row ${selected === commit.oid ? 'selected' : ''} ${query && !matching(commit) ? 'dimmed' : ''}`}
-                style={{ top: index * ROW_HEIGHT, height: ROW_HEIGHT }}
+                className={`commit-row ${isSelected ? 'selected' : ''} ${query && !matching(commit) ? 'dimmed' : ''}`}
+                style={
+                  { top: index * ROW_HEIGHT, height: ROW_HEIGHT, '--lane': lane } as CSSProperties
+                }
                 onClick={() => onSelect(commit.oid)}
                 onContextMenu={(event) => onCommitMenu(commit, event)}
-                aria-pressed={selected === commit.oid}
+                aria-pressed={isSelected}
                 aria-haspopup="menu"
               >
+                <span className={`ref-cell ${first ? 'has-refs' : ''}`}>
+                  {first && (
+                    <span
+                      className={`ref-label ${first.local?.current ? 'current' : ''}`}
+                      data-tooltip={[first.local, first.remote, first.tag]
+                        .filter((ref): ref is Reference => !!ref)
+                        .map((ref) => shortRef(ref.name))
+                        .join(' · ')}
+                      onContextMenu={(event) =>
+                        onRefMenu((first.local ?? first.remote ?? first.tag)!, event)
+                      }
+                    >
+                      {first.tag && <Tag size={10} aria-hidden="true" />}
+                      {first.local && <Laptop size={10} aria-label="Local branch" />}
+                      {first.remote && (
+                        <span
+                          className="ref-remote"
+                          onContextMenu={(event) => onRefMenu(first.remote!, event)}
+                        >
+                          <Cloud
+                            size={10}
+                            aria-label={`Remote branch ${shortRef(first.remote.name)}`}
+                          />
+                        </span>
+                      )}
+                      <span className="ref-name">{first.name}</span>
+                    </span>
+                  )}
+                  {!!others.length && (
+                    <span
+                      className="ref-more"
+                      data-tooltip={others.map((group) => group.name).join(', ')}
+                    >
+                      +{others.length}
+                    </span>
+                  )}
+                </span>
                 <svg
                   className="graph-art"
                   width={graphWidth}
                   height={ROW_HEIGHT}
                   aria-hidden="true"
                 >
-                  {row.before.map(
-                    (oid, lane) =>
-                      oid && (
-                        <path
-                          key={`top-${lane}`}
-                          d={`M ${x(lane)} 0 L ${x(lane)} 23`}
-                          stroke={laneColors[lane % laneColors.length]}
-                          strokeWidth="2"
-                          fill="none"
-                        />
-                      ),
+                  {first && (
+                    <path
+                      className="ref-connector"
+                      d={`M 0 ${MID} H ${x(row.lane)}`}
+                      stroke={lane}
+                    />
                   )}
                   {row.edges.map((edge, i) => (
                     <path
                       key={i}
-                      d={`M ${x(edge.from)} 23 C ${x(edge.from)} 40, ${x(edge.to)} 34, ${x(edge.to)} 46`}
-                      stroke={laneColors[edge.color % laneColors.length]}
-                      strokeWidth="2"
+                      d={edgePath(edge)}
+                      stroke={color(edge.color)}
+                      strokeWidth="2.5"
+                      strokeLinecap="round"
                       fill="none"
                     />
                   ))}
-                  <circle
-                    cx={x(row.lane)}
-                    cy="23"
-                    r={selected === commit.oid ? 6 : 4.5}
-                    fill={laneColors[row.color % laneColors.length]}
-                    stroke="var(--surface)"
-                    strokeWidth="2"
-                  />
+                  {isSelected && (
+                    <circle cx={x(row.lane)} cy={MID} r={NODE + 4} fill={lane} opacity="0.25" />
+                  )}
+                  {merge ? (
+                    <circle cx={x(row.lane)} cy={MID} r={4.5} fill={lane} />
+                  ) : (
+                    <g className="graph-node">
+                      <circle cx={x(row.lane)} cy={MID} r={NODE} fill="var(--surface)" />
+                      {showAvatar ? (
+                        <>
+                          <clipPath id={`avatar-${commit.oid}`}>
+                            <circle cx={x(row.lane)} cy={MID} r={NODE} />
+                          </clipPath>
+                          <image
+                            className="graph-avatar"
+                            href={avatar}
+                            x={x(row.lane) - NODE}
+                            y={MID - NODE}
+                            width={NODE * 2}
+                            height={NODE * 2}
+                            clipPath={`url(#avatar-${commit.oid})`}
+                            preserveAspectRatio="xMidYMid slice"
+                            onError={() =>
+                              setBrokenAvatars((broken) => new Set(broken).add(avatar!))
+                            }
+                          />
+                        </>
+                      ) : (
+                        <text
+                          x={x(row.lane)}
+                          y={MID}
+                          fill={lane}
+                          textAnchor="middle"
+                          dominantBaseline="central"
+                        >
+                          {initials(commit.author)}
+                        </text>
+                      )}
+                      <circle
+                        cx={x(row.lane)}
+                        cy={MID}
+                        r={NODE}
+                        fill="none"
+                        stroke={lane}
+                        strokeWidth="2.5"
+                      />
+                    </g>
+                  )}
                 </svg>
                 <span className="commit-summary">
-                  <span className="ref-labels">
-                    {labels.map((ref) => (
-                      <span
-                        className={`ref-label ${ref.current ? 'current' : ''}`}
-                        key={ref.name}
-                        onContextMenu={(event) => onRefMenu(ref, event)}
-                      >
-                        {shortRef(ref.name)}
-                      </span>
-                    ))}
-                  </span>
                   <span className="commit-subject">{commit.subject}</span>
                 </span>
                 <span className="commit-author">{commit.author}</span>

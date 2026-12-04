@@ -15,15 +15,29 @@ import type { GitHubRemote, PullAction } from './github';
 export const desktop = isTauri();
 
 // Keep the IPC surface in one place: components never construct Git commands.
+/**
+ * Files in GitHub Desktop's order: by full path, case-sensitively, character by
+ * character, as Git itself sorts them. New files sort among the rest rather than
+ * after them, as `git status` would list them.
+ */
+export function byPath(a: { path: string }, b: { path: string }) {
+  return a.path < b.path ? -1 : a.path > b.path ? 1 : 0;
+}
+const sortFiles = <T extends { files: { path: string }[] }>(value: T): T => ({
+  ...value,
+  files: [...value.files].sort(byPath),
+});
+
 export const api = {
   environment: () => invoke<Environment>('environment'),
   saveSettings: (settings: Settings) => invoke<void>('save_settings', { settings }),
-  repository: (path: string) => invoke<Snapshot>('repository', { path }),
+  repository: (path: string) => invoke<Snapshot>('repository', { path }).then(sortFiles),
   history: (path: string, limit: number, reference?: string) =>
     invoke<Commit[]>('history', { path, limit, reference: reference || null }),
   stashDetails: (path: string, name: string) =>
-    invoke<StashDetails>('stash_details', { path, name }),
-  details: (path: string, oid: string) => invoke<CommitDetails>('commit_details', { path, oid }),
+    invoke<StashDetails>('stash_details', { path, name }).then(sortFiles),
+  details: (path: string, oid: string) =>
+    invoke<CommitDetails>('commit_details', { path, oid }).then(sortFiles),
   diff: (path: string, file: string, source: string, oid?: string) =>
     invoke<Diff>('file_diff', { path, file, source, oid: oid || null }),
   conflictFile: (path: string, file: string) =>
@@ -49,6 +63,9 @@ export const api = {
   signOut: () => invoke<void>('github_sign_out'),
   checkoutPr: (path: string, remote: string, number: number) =>
     invoke<void>('checkout_pr', { path, remote, number }),
+  /** Avatar URLs for recent commit authors, keyed by lower-case email. */
+  authorAvatars: (owner: string, repo: string) =>
+    invoke<Record<string, string>>('author_avatars', { owner, repo }),
   commitAvatar: (owner: string, repo: string, oid: string) =>
     invoke<string | null>('commit_avatar', { owner, repo, oid }),
   fileAction: (path: string, file: string, action: 'reveal' | 'editor' | 'open') =>

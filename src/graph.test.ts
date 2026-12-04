@@ -24,9 +24,25 @@ describe('commit graph', () => {
       commit('b', ['c']),
       commit('c'),
     ]);
-    expect(rows[0].edges).toHaveLength(2);
-    expect(rows[2].edges.some((edge) => edge.from === 1 && edge.to === 0)).toBe(true);
-    expect(rows[3].after.every((lane) => lane === null)).toBe(true);
+    expect(rows[0].edges).toEqual([
+      { kind: 'out', from: 0, to: 0, color: 0 },
+      { kind: 'out', from: 0, to: 1, color: 1 },
+    ]);
+    // The merged branch keeps its own lane down to the fork point, then joins it.
+    expect(rows[2].edges).toContainEqual({ kind: 'out', from: 1, to: 1, color: 1 });
+    expect(rows[3].edges).toContainEqual({ kind: 'in', from: 1, to: 0, color: 1 });
+    expect(rows[3].after).toEqual([]);
+  });
+  it('narrows again once a branch has joined', () => {
+    const rows = layoutGraph([
+      commit('feature', ['base']),
+      commit('main', ['base']),
+      commit('base', ['root']),
+      commit('root'),
+    ]);
+    expect(rows.map((row) => row.lane)).toEqual([0, 1, 0, 0]);
+    expect(rows[2].edges.filter((edge) => edge.kind === 'in')).toHaveLength(2);
+    expect(rows[2].after).toEqual(['root']);
   });
   it('preserves geometry when another history page is appended', () => {
     const commits = [

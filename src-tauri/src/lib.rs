@@ -286,6 +286,14 @@ async fn github_get(
         .await
 }
 #[tauri::command]
+async fn author_avatars(
+    state: State<'_, AppState>,
+    owner: String,
+    repo: String,
+) -> Result<std::collections::HashMap<String, String>> {
+    state.github.author_avatars(&owner, &repo).await
+}
+#[tauri::command]
 async fn commit_avatar(
     state: State<'_, AppState>,
     owner: String,
@@ -485,6 +493,7 @@ pub fn run() {
             github_get,
             github_pull,
             commit_avatar,
+            author_avatars,
             file_action,
             github_remote,
             checkout_pr,
