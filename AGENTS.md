@@ -27,21 +27,30 @@ and release instructions.
 
 ## Code map
 
-| Location                         | Responsibility                                       |
-| -------------------------------- | ---------------------------------------------------- |
-| `src/components/`                | UI panels, dialogs, graph and diff rendering         |
-| `src/hooks/useRepository.ts`     | Repository navigation, refreshes and mutation state  |
-| `src/hooks/useGitHubAuth.ts`     | Frontend account lifecycle                           |
-| `src/api.ts`, `src/types.ts`     | Typed desktop bridge and frontend models             |
-| `src/graph.ts`, `src/diff.ts`    | Pure algorithms with adjacent Vitest tests           |
-| `src/sandbox/`                   | Simulated Git/GitHub backend for the browser preview |
-| `src/demo.ts`                    | Static sample snapshot used by test fixtures         |
-| `src-tauri/src/git.rs`           | Git execution, parsing and serialized mutations      |
-| `src-tauri/src/github.rs`        | GitHub device OAuth, API access and OS-vault storage |
-| `src-tauri/src/credentials.rs`   | Authenticated loopback ASKPASS bridge                |
-| `src-tauri/src/lib.rs`           | Tauri commands, settings and filesystem watching     |
-| `tests/ui/`                      | Playwright interaction tests and mocked desktop IPC  |
-| `scripts/`, `.github/workflows/` | Branding, versioning, updater setup and CI/releases  |
+| Location                                                          | Responsibility                                                 |
+| ----------------------------------------------------------------- | -------------------------------------------------------------- |
+| `src/components/`                                                 | UI panels, dialogs, graph and diff rendering                   |
+| `src/hooks/useRepository.ts`                                      | Repository navigation, refreshes and mutation state            |
+| `src/hooks/useGitHubAuth.ts`                                      | Frontend account lifecycle                                     |
+| `src/hooks/useCommitSelection.ts`, `src/fileSelection.ts`         | File/hunk commit selection and range selection                 |
+| `src/api.ts`, `src/types.ts`                                      | Typed desktop bridge and frontend models                       |
+| `src/graph.ts`, `src/diff.ts`                                     | Pure algorithms with adjacent Vitest tests                     |
+| `src/appearance.ts`, `src/theme.css`                              | Theme, accent tokens and semantic colours                      |
+| `src/settingsStore.ts`, `src/session.ts`                          | Serialized settings writes and per-repository view restoration |
+| `src/syntax.ts`, `scripts/file-icons.mjs`                         | Safe syntax tokens and bundled Material file icons             |
+| `src/menus.ts`, `src/sync.ts`, `src/github.ts`                    | Context-menu rules, sync action and PR policies                |
+| `src/sandbox/`                                                    | Simulated Git/GitHub backend for the browser preview           |
+| `src/demo.ts`                                                     | Static sample snapshot used by test fixtures                   |
+| `src-tauri/src/git.rs`                                            | Git execution, parsing and serialized mutations                |
+| `src-tauri/src/github.rs`                                         | GitHub device OAuth, API access and OS-vault storage           |
+| `src-tauri/src/credentials.rs`                                    | Authenticated loopback ASKPASS bridge                          |
+| `src-tauri/src/selected_commit.rs`                                | Temporary-index commits and preservation of unchecked staging  |
+| `src-tauri/src/conflicts.rs`                                      | Conflict reads, stale-content guards and resolution writes     |
+| `src-tauri/src/image_preview.rs`, `src-tauri/src/file_actions.rs` | Bounded image previews and validated file actions              |
+| `src-tauri/src/repository_watch.rs`                               | Debounced repository and linked-worktree watching              |
+| `src-tauri/src/lib.rs`                                            | Tauri commands, settings and service wiring                    |
+| `tests/ui/`                                                       | Playwright interaction tests and mocked desktop IPC            |
+| `scripts/`, `.github/workflows/`                                  | Branding, versioning, updater setup and CI/releases            |
 
 ## Implementation conventions
 
@@ -55,6 +64,14 @@ and release instructions.
   refresh reads and retain debounced filesystem notifications.
 - Preserve request-generation guards so stale asynchronous results cannot replace
   the selected repository, commit or diff.
+- Commit checkboxes choose working-tree files/hunks; they are not a direct view of
+  Git's index. Preserve the temporary-index commit flow, exact excluded-hunk
+  validation, index locking and reconciliation of selected paths. Unchecked index
+  entries and working files must survive. A commit that succeeds but fails index
+  reconciliation must be reported without automatically retrying the commit.
+- Keep conflict saves guarded against changes since opening. GitHub writes use
+  the fixed `github_pull` create/review/merge actions; merges must send the reviewed
+  head SHA and respect repository permissions and allowed merge methods.
 - Keep pull fast-forward-only by default. Preserve explicit merge actions and the
   absence of a force-push action. Preserve existing local PR branches on checkout;
   fetched PR updates remain available through remote refs for an explicit merge.
@@ -68,6 +85,12 @@ and release instructions.
   GitHub command changes, update its sandbox simulation to match.
 - Use existing CSS patterns and accessible names for controls. Preserve keyboard
   navigation, resizable panels and clear busy/error states.
+- Use semantic theme tokens rather than hard-coded dark-only colours. Appearance
+  saves immediately through `SettingsStore`; keep these writes separate from
+  unsaved Git-setting edits and preserve rollback on failure. Do not store tokens
+  in the local view/layout preferences.
+- Syntax previews render token trees as text, never executable HTML. Keep image
+  size and repository-path checks, and validate external file actions in Rust.
 
 ## Validation
 
@@ -80,7 +103,8 @@ the manually triggered build workflow runs the full suite on every desktop targe
 Add focused regression coverage for changed behavior using the existing test
 patterns. Git tests must use disposable temporary repositories. Browser tests must
 mock desktop IPC and account responses rather than access live accounts or mutate
-someone's repository. Never exercise destructive Git actions against this checkout
+someone's repository. Sandbox tests exercise the real UI with the in-memory
+backend; keep both types of browser tests. Never exercise destructive Git actions against this checkout
 to test the app.
 
 For documentation-only changes, check commands and relative links and inspect any
@@ -95,6 +119,11 @@ what was validated and any checks that could not run.
 - Store README screenshots in `docs/images/`, use repository-relative links and
   descriptive alt text, and label demo data. Never publish private repository
   names, account information or credentials in screenshots.
+- Capture README screenshots in **Dark** mode with the **Default** accent
+  (`#ad98ff`). Use a fresh browser sandbox, verify the appearance in Settings, and
+  visually inspect captures. See `docs/screenshots.md` for the capture procedure.
+- File icons are bundled from the pinned `material-icon-theme` dependency by the
+  Vite plugin in `scripts/file-icons.mjs`; do not copy icons or hand-maintain maps.
 - `public/brand/gitkitten-logo.png` is the active artwork source. After intentional
   branding changes, run `npm run brand` to regenerate wordmarks and native icons;
   the script preserves the source. See `docs/branding.md`.

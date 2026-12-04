@@ -23,7 +23,10 @@ npm run desktop
 `src/sandbox/` before the app loads, answering every desktop command from an
 in-memory Git repository and GitHub server seeded with a sample project
 (`src/sandbox/seed.ts`). Sign-in completes instantly, "Open a repository" opens the
-sample, and every feature works end to end; reload to reset. The sandbox is a
+sample, and supported commands run against the simulation; reload to reset its
+repositories, sign-in and settings. This is not a substitute for native integration
+tests: external file opening, real credentials, watchers and updates need desktop
+validation. The sandbox is a
 separate chunk the desktop app never loads. When you change a Tauri command or its
 behaviour, update the simulation and `tests/ui/sandbox.spec.ts` to match.
 
@@ -36,13 +39,25 @@ Git transport still uses your configured SSH agent or Git credential helper.
 
 - Colourful, virtualized commit graph; branch filters and search within loaded history.
 - Open, initialize and clone repositories; recent repository list.
-- Working-tree review and commits of whole files or chosen hunks. Tick hunks in a
-  modified file's diff; the backend regenerates the diff, refuses if a left-out
-  hunk changed, and applies the rest to a temporary index, so the real staging
-  area and worktree are untouched. New, deleted, renamed and binary files are
-  committed whole.
-- Unified/split diffs, commit details, binary-file indicators and large-preview limits.
-- Local branch creation/checkout/deletion, tags, fetch, pull, push and stashes.
+- Working-tree review and commits of whole files or chosen hunks. Checkboxes select
+  working-tree content, independently of existing staging. The backend regenerates
+  the diff, refuses if an excluded hunk changed, and commits through a temporary
+  index. It then reconciles selected index entries with the new HEAD while
+  preserving unchecked staging and the worktree. New, deleted, renamed and binary
+  files are committed whole.
+- Unified/split diffs, syntax-highlighted source, line counts and commit details.
+  Supported images show before/after previews; other binary files show an indicator.
+  Text previews are limited to 2 MB, images to 10 MB per image. Syntax highlighting
+  falls back to plain text above 200,000 characters.
+- Changes tab with file filtering, multi-selection and file/hunk checkboxes;
+  Branches tab with collapsible reference sections and GitHub access. File context
+  menus offer discard, ignore rules, path copying, reveal and external opening.
+  Native external actions are disabled in the browser sandbox.
+- Searchable branch picker and a state-aware sync control: publish an untracked
+  branch, pull incoming commits, push outgoing commits or fetch when up to date.
+- Local branch creation/checkout/deletion, tags, fetch, pull and push. Stashes have
+  a file/diff preview, including untracked files and supported images, before
+  apply/pop/drop; destructive actions verify the stash's expected identity.
 - Fast-forward pull by default; explicit merge actions for divergent branches.
 - Conflict editor: choose current, incoming or both for each conflict, edit by
   hand, or keep a whole version (including accepting a deletion). Saving writes
@@ -66,7 +81,12 @@ Git transport still uses your configured SSH agent or Git credential helper.
   allows. Merges send the reviewed head SHA, so GitHub refuses them if the branch
   moved. Writes go through a fixed `github_pull` command (create, review, merge),
   never a general API proxy.
-- Resizable panels and remembered window size, position and maximized state.
+- Resizable sidebar, remembered window size/position/maximized state, recent
+  repositories and per-repository history filter, selected commit and GitHub view.
+  An existing account session reopens the last repository on launch; signing in
+  during the current session leaves the welcome screen available.
+- System/Light/Dark appearance, preset and custom accent colours, theme-aware
+  syntax/file icons, operation toasts and a persistent branch/sync/version footer.
 
 GitKitten uses installed Git, SSH agents and credential helpers. Git's interactive
 credential requests can be answered in the app. Configure your identity and external
@@ -125,6 +145,8 @@ to support private repositories and pull request writes (create, review, merge).
 ```sh
 npm run check
 npm run build
+npm run format:check
+node --test scripts/release-version.test.mjs
 npx playwright install chromium
 npm run test:ui
 cargo fmt --manifest-path src-tauri/Cargo.toml --check
@@ -209,13 +231,27 @@ Linux automatic updates use AppImage; `.deb` users should use package installati
 
 - `src/components/`: focused UI panels, dialogs and diff/graph renderers.
 - `src/hooks/useRepository.ts`: repository navigation, refreshing and mutation state.
+- `src/hooks/useCommitSelection.ts`, `src/fileSelection.ts`: file/hunk inclusion and
+  range selection. `src/menus.ts` and `src/sync.ts`: available menu and sync actions.
+- `src/appearance.ts`, `src/theme.css`: appearance and semantic colours.
+- `src/settingsStore.ts`: queued settings patches; `src/session.ts`: local view
+  restoration. Never place credentials in those browser preferences.
+- `src/syntax.ts`: tokenized source highlighting; `src/components/ImageComparison.tsx`:
+  before/after image rendering.
+- `src/sandbox/`: isolated in-memory Git/GitHub backend and seed data.
 - `src/api.ts` and `src/types.ts`: typed desktop bridge and shared frontend models.
 - `src/graph.ts` and `src/diff.ts`: pure graph/diff algorithms with unit tests.
 - `src-tauri/src/git.rs`: direct Git execution, structured parsing and serialized mutations.
 - `src-tauri/src/github.rs`: GitHub OAuth, API access and OS-vault storage.
 - `src-tauri/src/credentials.rs`: authenticated loopback ASKPASS bridge.
-- `src-tauri/src/lib.rs`: Tauri commands, settings and filesystem watching.
-- `tests/ui/`: browser tests; desktop IPC is mocked without accessing live accounts.
+- `src-tauri/src/selected_commit.rs`: temporary-index commits and index reconciliation.
+- `src-tauri/src/conflicts.rs`: conflict parsing, validation and guarded saves.
+- `src-tauri/src/image_preview.rs`, `src-tauri/src/file_actions.rs`: image limits and
+  validated file opening, ignore and discard operations.
+- `src-tauri/src/repository_watch.rs`: debounced worktree/Git directory notifications.
+- `src-tauri/src/lib.rs`: Tauri command contracts, settings and service wiring.
+- `tests/ui/`: browser tests with mocked desktop IPC plus real browser sandbox flows;
+  neither accesses live accounts or real repositories.
 
 Use explicit operation names at the bridge; do not pass shell commands from the UI.
 Backend mutations acquire a lock keyed by the common Git directory, including
@@ -226,9 +262,10 @@ debounced; status reads disable optional Git locks to avoid refresh loops.
 ## Branding
 
 The active source is `public/brand/gitkitten-logo.png`. Run `npm run brand` to
-regenerate transparent light/dark
-wordmark lockups and native icons. Preview sheets are written to the ignored
-`test-results/` directory. The script preserves the original source artwork.
+regenerate light/dark wordmarks, transparent Windows/Linux icons and the backed
+macOS icon. Preview sheets are written to the ignored `test-results/` directory.
+The script preserves the original source artwork. See [branding](branding.md) for
+asset details and [screenshots](screenshots.md) for README capture instructions.
 
 ## File icons
 
@@ -242,7 +279,8 @@ package and run the frontend checks/build; the build includes its MIT licence in
 ## Initial-release boundaries
 
 History loads in batches of 250, up to 50,000 commits; search covers the loaded prefix.
-Text diff previews are limited to 2 MB. Binary content is not rendered. Non-UTF-8
+Text diff previews are limited to 2 MB. Supported image previews are limited to
+10 MB per image; other binary content is not rendered. Non-UTF-8
 filenames on Unix are not supported; use Git directly for those paths.
 
 Existing linked worktrees can be opened. Dedicated worktree/submodule/LFS management,

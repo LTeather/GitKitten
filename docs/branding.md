@@ -21,3 +21,19 @@ and the following prompt (the active purple refinement supersedes this teal conc
 
 The interface defaults to lavender `#ad98ff` as its main accent to match the selected icon.
 Semantic diff colours and secondary graph lanes remain distinct.
+
+## Appearance and documentation
+
+Settings offers System, Light and Dark modes; System is the app default. Accent
+presets include Default (lavender), Blue, Green, Yellow, Pink, Orange, Purple and
+White, plus a custom hex colour. `src/appearance.ts` derives readable text and
+contrast colours, and `src/theme.css` supplies semantic surface and diff tokens.
+Use these tokens for UI work so both colour schemes stay usable.
+
+README screenshots use **Dark** mode and the **Default** accent, regardless of the
+capture machine's system appearance. Capture the current browser sandbox with
+invented sample data rather than a personal repository. See the
+[screenshot procedure](screenshots.md) for settings, views and validation.
+
+File lists use theme-aware icons from the pinned `material-icon-theme` dependency;
+interface controls use Lucide. These are separate from GitKitten's brand artwork.

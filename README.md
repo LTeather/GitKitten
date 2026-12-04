@@ -20,7 +20,8 @@
 
 ![GitKitten workspace showing a colourful commit graph, branches and working changes](docs/images/workspace.png)
 
-_A workspace showing invented sample repository data._
+_The browser sandbox in Dark mode with the Default lavender accent. All repository
+and account data in these screenshots is invented sample data._
 
 ## Meet GitKitten
 
@@ -36,9 +37,33 @@ is built with React and TypeScript, backed by Rust and Tauri 2.
 | Open, create and clone repositories                                      | Resolve conflicts in-app or with your external merge tool | Fetch, fast-forward pull, push and explicit merges   |
 | Right-click commits and branches to cherry-pick, revert, rebase and more | Continue, skip or abort stopped rebases and cherry-picks  |                                                      |
 
-Resizable panels, remembered window layout and recent repositories keep your
-workspace close at hand. Updater-enabled builds can check for and install new
-releases from inside the app.
+The **Changes** tab puts file selection, filtering and commit messages beside the
+history graph. Switch to **Branches** for local branches, remote references, tags,
+stashes and GitHub. The toolbar offers a searchable branch picker and a sync action
+that changes between publish, pull, push and fetch according to your branch state.
+
+### Review exactly what you want to commit
+
+Select whole files or individual hunks, compare unified or split diffs, and inspect
+syntax-highlighted source. Supported images have before/after previews. Changed-file
+menus include discard, ignore, copy path, reveal and open actions; stashes can be
+previewed before applying, popping or dropping them.
+
+![Dark-mode split diff with syntax highlighting and checkboxes for individual hunks](docs/images/split-diff.png)
+
+### Keep pull requests in the same workspace
+
+Create a PR from a pushed branch, inspect changed files, submit a review and merge
+using the methods allowed by the repository. GitKitten also checks out PR branches
+and helps continue interrupted merges, rebases, cherry-picks and reverts.
+
+![GitHub pull request details with review and merge controls in dark mode and the default accent](docs/images/pull-request.png)
+
+Appearance follows your system by default, with explicit Light and Dark modes,
+accent presets and a custom accent colour in Settings. GitKitten remembers its
+window layout, recent repositories and per-repository view; a remembered account
+session can reopen the last repository on launch. Updater-enabled builds can check
+for and install new releases from inside the app.
 
 ## Getting started
 
@@ -59,8 +84,8 @@ workflows.
 2. Launch GitKitten and choose **Sign in with GitHub**. Authorize the app in your
    browser using the displayed one-time code.
 3. Open a local repository, clone a remote repository or create a new one.
-4. Select a commit to inspect its changes, or use **Working changes** to stage files
-   and prepare a commit.
+4. Select a commit to inspect its changes, or use **Changes** to choose files and
+   hunks, enter a summary and commit to the current branch.
 
 GitHub sign-in is currently required to open, clone or create repositories,
 including local repositories. To try GitKitten without touching a real repository,
@@ -97,10 +122,12 @@ npm run dev
 ```
 
 The browser preview is a sandbox: Git and GitHub are simulated in the page with a
-sample project, so you can try staging, commits, branches, merges, rebases, conflict
-resolution and pull requests safely. Nothing reaches your files or the network, and
-reloading starts over. Real repository access requires the desktop app. Normal builds include GitKitten's public GitHub OAuth
-client ID; you do not need to register an OAuth application to get started.
+sample project, so you can try file and hunk selection, commits, branches, merges,
+rebases, conflict resolution and pull requests safely. Repository and GitHub actions
+stay in memory; reloading resets the simulated repositories, sign-in and settings.
+Real repository access requires the desktop app. Normal builds include GitKitten's
+public GitHub OAuth client ID; you do not need to register an OAuth application to
+get started.
 
 See the [developer guide](docs/development.md) for validation commands, native
 packaging, OAuth overrides, updater signing and release setup.
@@ -109,11 +136,14 @@ packaging, OAuth overrides, updater signing and release setup.
 
 GitKitten is in early development. History loads in batches of 250, up to 50,000
 commits, and search covers the loaded history. Text diff previews are limited to
-2 MB; binary content is not rendered. Non-UTF-8 filenames on Unix are not supported.
+2 MB. Supported image formats have previews with a 10 MB limit per image; other
+binary files show an indicator. Non-UTF-8 filenames on Unix are not supported.
 
 Existing linked worktrees can be opened. Dedicated worktree, submodule and LFS
 management, line-by-line staging, interactive rebase, inline PR review comments and
-GitHub Enterprise are not implemented.
+GitHub Enterprise are not implemented. Rebase is non-interactive and flattens merge
+commits. No force-push action is exposed; pushing a rewritten published branch
+requires a terminal.
 Operations that cannot be continued in GitKitten need to be finished in a terminal
 or the tool that started them.
 
