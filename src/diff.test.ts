@@ -1,5 +1,12 @@
 import { expect, it } from 'vitest';
-import { parseDiff, selectableHunks, splitDiff, splitHunks } from './diff';
+import {
+  changeLines,
+  exclusionRequest,
+  parseDiff,
+  selectableHunks,
+  splitDiff,
+  splitHunks,
+} from './diff';
 
 it('numbers lines per hunk and aligns replacements in split mode', () => {
   const lines = parseDiff(
@@ -26,12 +33,27 @@ it('splits hunks exactly like the Rust side, including no-newline markers', () =
   ]);
 });
 
-it('offers hunk choice only for modified files with several hunks', () => {
+it('offers hunk and line choice for modified files, even with a single hunk', () => {
   const two = 'diff --git a/x b/x\n--- a/x\n+++ b/x\n@@ -1 +1 @@\n-a\n+b\n@@ -9 +9 @@\n-c\n+d\n';
   expect(selectableHunks(two)).toHaveLength(2);
-  expect(selectableHunks('--- a/x\n+++ b/x\n@@ -1 +1 @@\n-a\n+b\n')).toBeNull();
+  expect(selectableHunks('--- a/x\n+++ b/x\n@@ -1 +1 @@\n-a\n+b\n')).toEqual([
+    '@@ -1 +1 @@\n-a\n+b',
+  ]);
   expect(selectableHunks(two.replace('--- a/x', 'new file mode 100644\n--- /dev/null'))).toBeNull();
   expect(selectableHunks(two.replace('--- a/x', 'deleted file mode 100644\n--- a/x'))).toBeNull();
+});
+
+it('numbers change lines from the @@ line and builds commit exclusions', () => {
+  const hunk = '@@ -1,4 +1,4 @@\n one\n-two\n+TWO\n three\n\\ No newline at end of file';
+  expect(changeLines(hunk)).toEqual([2, 3]);
+  const other = '@@ -9 +9 @@\n-c\n+d';
+  expect(exclusionRequest('x', { [hunk]: [3], [other]: [1, 2] })).toEqual({
+    path: 'x',
+    exclude: [other],
+    lines: [{ hunk, lines: [3] }],
+  });
+  // With no partial hunks, the request keeps its original shape.
+  expect(exclusionRequest('x', { [other]: [2, 1] })).toEqual({ path: 'x', exclude: [other] });
 });
 
 it('does not turn the trailing newline into a numbered empty line', () => {

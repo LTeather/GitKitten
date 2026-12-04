@@ -1,6 +1,6 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState, type PointerEvent } from 'react';
 import { Columns2, Rows3, X } from 'lucide-react';
-import { parseDiff, splitDiff, type DiffLine } from '../diff';
+import { changeLines, parseDiff, splitDiff, type DiffLine, type LineExclusions } from '../diff';
 import type { Diff, FileChange, FileSelection } from '../types';
 import { LineCounts } from './LineCounts';
 import { highlightDiff, highlightSource } from '../syntax';
@@ -8,11 +8,15 @@ import { SyntaxTokens } from './SyntaxTokens';
 import { ImageComparison } from './ImageComparison';
 import { SourcePreview } from './SourcePreview';
 
-/** Per-hunk commit choice, offered for working changes that can be split. */
+/** Hunk and line commit choices, offered for working changes that can be split. */
 export interface HunkChoice {
   hunks: string[];
-  isIncluded: (hunk: string) => boolean;
-  onToggle: (hunk: string) => void;
+  state: (hunk: string) => 'all' | 'some' | 'none';
+  /** `line` counts from the hunk's `@@` line (0). */
+  isLineIncluded: (hunk: string, line: number) => boolean;
+  onToggleHunk: (hunk: string) => void;
+  /** Include or leave out lines, given per hunk text. */
+  onSetLines: (lines: LineExclusions, include: boolean) => void;
   disabled: boolean;
 }
 
@@ -51,43 +55,147 @@ export function DiffViewer({
     return keep.length ? keep : lines;
   }, [lines]);
   const rows = useMemo(() => splitDiff(shown), [shown]);
-  // Which hunk each line belongs to (-1 before the first), in diff order.
-  const hunkOf = useMemo(() => {
-    const map = new Map<DiffLine, number>();
-    let index = -1;
-    for (const line of lines) {
-      if (isHunkHeader(line)) index++;
-      map.set(line, index);
-    }
+  // Each line's hunk (-1 before the first) and position within it, counting the
+  // hunk's @@ line as 0, as commit requests identify lines.
+  const place = useMemo(() => {
+    const map = new Map<DiffLine, { hunk: number; offset: number }>();
+    let hunk = -1;
+    let start = 0;
+    lines.forEach((line, index) => {
+      if (isHunkHeader(line)) {
+        hunk++;
+        start = index;
+      }
+      map.set(line, { hunk, offset: index - start });
+    });
     return map;
   }, [lines]);
   const choice =
     hunkChoice && lines.filter(isHunkHeader).length === hunkChoice.hunks.length ? hunkChoice : null;
+  const isChange = (line: DiffLine | null): line is DiffLine =>
+    line?.kind === 'add' || line?.kind === 'remove';
+
+  // Dragging down the gutter applies one choice to every line it passes; the
+  // lines show the pending choice and it is saved once the pointer is released.
+  const [drag, setDrag] = useState<{ include: boolean; lines: Set<DiffLine> } | null>(null);
+  const dragRef = useRef(drag);
+  dragRef.current = drag;
+  const lineIncluded = (line: DiffLine) => {
+    if (!choice) return true;
+    if (drag?.lines.has(line)) return drag.include;
+    const { hunk, offset } = place.get(line)!;
+    return choice.isLineIncluded(choice.hunks[hunk], offset);
+  };
+  const choose = (chosen: Iterable<DiffLine>, include: boolean) => {
+    if (!choice) return;
+    const lines: LineExclusions = {};
+    for (const line of chosen) {
+      const { hunk, offset } = place.get(line)!;
+      (lines[choice.hunks[hunk]] ??= []).push(offset);
+    }
+    choice.onSetLines(lines, include);
+  };
+  // The release handler is attached once per drag, so it reads the latest
+  // choice and lines through refs rather than the render that started it.
+  const chooseRef = useRef(choose);
+  chooseRef.current = choose;
+  const dragging = !!drag;
+  useEffect(() => {
+    if (!dragging) return;
+    const finish = () => {
+      const current = dragRef.current;
+      setDrag(null);
+      if (current) chooseRef.current(current.lines, current.include);
+    };
+    window.addEventListener('pointerup', finish, { once: true });
+    window.addEventListener('pointercancel', finish, { once: true });
+    return () => {
+      window.removeEventListener('pointerup', finish);
+      window.removeEventListener('pointercancel', finish);
+    };
+  }, [dragging]);
+  const startDrag = (line: DiffLine, event: PointerEvent<HTMLElement>) => {
+    if (!choice || choice.disabled || event.button !== 0) return;
+    event.preventDefault();
+    // Let pointerenter reach the other lines while dragging.
+    event.currentTarget.releasePointerCapture?.(event.pointerId);
+    setDrag({ include: !lineIncluded(line), lines: new Set([line]) });
+  };
+  const extendDrag = (line: DiffLine) => {
+    if (!drag || drag.lines.has(line)) return;
+    setDrag({ ...drag, lines: new Set(drag.lines).add(line) });
+  };
+
+  /** The gutter checkbox of a changed line; other lines get a matching blank. */
+  const lineToggle = (line: DiffLine | null) => {
+    if (!choice) return null;
+    if (!isChange(line)) return <span className="line-toggle blank" aria-hidden="true" />;
+    const included = lineIncluded(line);
+    const number = line.kind === 'add' ? line.newLine : line.oldLine;
+    // A real checkbox, so it matches the hunk checkboxes exactly. Pointer input
+    // goes through the drag handlers, so the native toggle on click is cancelled.
+    return (
+      <input
+        type="checkbox"
+        className="line-toggle"
+        checked={included}
+        readOnly
+        disabled={choice.disabled}
+        aria-label={`Include ${line.kind === 'add' ? 'added' : 'removed'} line ${number} in commit`}
+        onPointerDown={(event) => startDrag(line, event)}
+        onPointerEnter={() => extendDrag(line)}
+        onClick={(event) => event.preventDefault()}
+        onKeyDown={(event) => {
+          if (event.key !== ' ' && event.key !== 'Enter') return;
+          event.preventDefault();
+          choose([line], !included);
+        }}
+      />
+    );
+  };
+  /** Dim lines that will stay out of the commit, including context of left-out hunks. */
   const excludedLine = (line: DiffLine | null) => {
     if (!choice || !line) return false;
-    const hunk = choice.hunks[hunkOf.get(line) ?? -1];
-    return hunk !== undefined && !choice.isIncluded(hunk);
+    if (isChange(line)) return !lineIncluded(line);
+    const hunk = choice.hunks[place.get(line)?.hunk ?? -1];
+    return hunk !== undefined && choice.state(hunk) === 'none';
   };
   const hunkHeader = (line: DiffLine, key: number) => {
-    const index = hunkOf.get(line) ?? -1;
+    const index = place.get(line)?.hunk ?? -1;
     const hunk = choice?.hunks[index];
     if (!choice || hunk === undefined || !line.text.startsWith('@@ ')) return null;
+    const state = choice.state(hunk);
     return (
       <label
-        className={`diff-line header hunk-header ${choice.isIncluded(hunk) ? '' : 'excluded'}`}
+        className={`diff-line header hunk-header ${state === 'none' ? 'excluded' : ''}`}
         key={key}
       >
         <input
           type="checkbox"
           aria-label={`Include change ${index + 1} of ${choice.hunks.length} in commit`}
-          checked={choice.isIncluded(hunk)}
+          checked={state === 'all'}
+          ref={(element) => {
+            if (element) element.indeterminate = state === 'some';
+          }}
           disabled={choice.disabled}
-          onChange={() => choice.onToggle(hunk)}
+          onChange={() => choice.onToggleHunk(hunk)}
         />
         <code className="syntax-code">{line.text}</code>
       </label>
     );
   };
+  const lineSummary = (() => {
+    if (!choice) return null;
+    let total = 0;
+    let included = 0;
+    choice.hunks.forEach((hunk) =>
+      changeLines(hunk).forEach((offset) => {
+        total++;
+        if (choice.isLineIncluded(hunk, offset)) included++;
+      }),
+    );
+    return `${included} of ${total} changed lines selected`;
+  })();
   const sourceTokens = useMemo(
     () =>
       selection.source === 'untracked' && diff && !diff.binary
@@ -105,7 +213,8 @@ export function DiffViewer({
   );
   const sign = (line: DiffLine) => (line.kind === 'add' ? '+' : line.kind === 'remove' ? '−' : ' ');
   const cell = (line: DiffLine | null, side: 'old' | 'new') => (
-    <div className={`diff-cell ${line?.kind || 'blank'}`}>
+    <div className={`diff-cell ${line?.kind || 'blank'} ${excludedLine(line) ? 'excluded' : ''}`}>
+      {lineToggle(line)}
       <span className="line-number">{side === 'old' ? line?.oldLine : line?.newLine}</span>
       <span className="diff-sign" aria-hidden="true">
         {line && sign(line)}
@@ -130,12 +239,7 @@ export function DiffViewer({
             <LineCounts additions={counts.additions} deletions={counts.deletions} />
           </span>
         </div>
-        {choice && (
-          <span className="hunk-summary">
-            {choice.hunks.filter(choice.isIncluded).length} of {choice.hunks.length} changes
-            selected
-          </span>
-        )}
+        {lineSummary && <span className="hunk-summary">{lineSummary}</span>}
         {!diff?.image && (
           <button
             data-tooltip={split ? 'Unified diff' : 'Split diff'}
@@ -173,10 +277,7 @@ export function DiffViewer({
               ? rows.map(
                   (row, i) =>
                     (row.left && row.left === row.right && hunkHeader(row.left, i)) || (
-                      <div
-                        className={`split-row ${excludedLine(row.left ?? row.right) ? 'excluded' : ''}`}
-                        key={i}
-                      >
+                      <div className="split-row" key={i}>
                         {cell(row.left, 'old')}
                         {cell(row.right, 'new')}
                       </div>
@@ -189,6 +290,7 @@ export function DiffViewer({
                         className={`diff-line ${line.kind} ${excludedLine(line) ? 'excluded' : ''}`}
                         key={i}
                       >
+                        {lineToggle(line)}
                         <span className="line-number">{line.oldLine}</span>
                         <span className="line-number">{line.newLine}</span>
                         <span className="diff-sign" aria-hidden="true">

@@ -3,7 +3,6 @@ import { StatusBar } from './components/StatusBar';
 import { StashDialog } from './components/StashDialog';
 import { Modal } from './components/Modal';
 import { AccountMenu } from './components/AccountMenu';
-import { repositoryName } from './paths';
 import { CommandDialog, type Dialog } from './components/CommandDialog';
 import { RepositoryToolbar } from './components/RepositoryToolbar';
 import { Welcome } from './components/Welcome';
@@ -16,7 +15,7 @@ import { loadView, saveView } from './session';
 import { normalizeAppearance, useAppearance } from './appearance';
 import { SettingsStore } from './settingsStore';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { open, save } from '@tauri-apps/plugin-dialog';
+import { open } from '@tauri-apps/plugin-dialog';
 import {
   GitCommitHorizontal,
   Github,
@@ -32,6 +31,7 @@ import { useDismissMenus } from './hooks/useDismissMenus';
 import { useCommitSelection } from './hooks/useCommitSelection';
 import { selectableHunks } from './diff';
 import { useAuthorAvatars } from './hooks/useAuthorAvatars';
+import { CloneDialog } from './components/CloneDialog';
 import { CommitGraph } from './components/CommitGraph';
 import { Sidebar } from './components/Sidebar';
 import { ChangesPanel } from './components/ChangesPanel';
@@ -454,23 +454,29 @@ export default function App() {
     window.addEventListener('pointerup', end);
   }
 
+  /** Clone `url` into `destination` (a folder that must not exist yet) and open it. */
+  async function cloneInto(destination: string, url: string) {
+    if (!requireAccount()) return;
+    setDialogBusy(true);
+    try {
+      if (!desktop) throw new Error('Run npm run desktop to clone repositories.');
+      await api.create(destination, url);
+      await openRepository(destination);
+      setDialog(null);
+    } catch (error) {
+      reportError(errorMessage(error));
+    } finally {
+      setDialogBusy(false);
+    }
+  }
+
   async function submitDialog(event: React.FormEvent) {
     event.preventDefault();
     if (!dialog) return;
     if (!requireAccount()) return;
     setDialogBusy(true);
     try {
-      if (dialog.kind === 'clone') {
-        if (!desktop) throw new Error('Run npm run desktop to clone repositories.');
-        const destination = await save({
-          title: 'Choose a new clone destination folder',
-          defaultPath: repositoryName(dialogValue).replace(/\.git$/, ''),
-        });
-        if (!destination) return;
-        await api.create(destination, dialogValue);
-        await openRepository(destination);
-        setDialog(null);
-      } else if (dialog.kind === 'input' || dialog.kind === 'confirm') {
+      if (dialog.kind === 'input' || dialog.kind === 'confirm') {
         const success = await mutate(
           dialog.kind === 'input'
             ? {
@@ -492,6 +498,43 @@ export default function App() {
   const statusBar = (
     <StatusBar snapshot={snapshot} busy={repo.busy || (dialogBusy ? 'Working' : '')} />
   );
+  const brand = (
+    <div className="brand">
+      <img src="/brand/gitkitten-logo.png" alt="GitKitten" />
+      <span>
+        Git<span>Kitten</span>
+      </span>
+    </div>
+  );
+  const headerActions = (
+    <div className="header-right">
+      {inSandbox() && (
+        <span
+          className="demo-badge"
+          data-tooltip="Git and GitHub are simulated in this browser tab. Nothing reaches your files or the network. Reload to start over."
+        >
+          BROWSER SANDBOX
+        </span>
+      )}
+      {auth.account ? (
+        <AccountMenu
+          account={auth.account}
+          onSettings={() => setDialog({ kind: 'settings' })}
+          onSignOut={auth.signOut}
+        />
+      ) : (
+        <button
+          data-tooltip="Settings"
+          aria-label="Settings"
+          disabled={!desktop}
+          onClick={() => setDialog({ kind: 'settings' })}
+        >
+          <SettingsIcon size={18} />
+        </button>
+      )}
+    </div>
+  );
+
   return (
     <div
       className="app-shell"
@@ -501,40 +544,13 @@ export default function App() {
         } as React.CSSProperties
       }
     >
-      <header className="app-header">
-        <div className="brand">
-          <img src="/brand/gitkitten-logo.png" alt="GitKitten" />
-          <span>
-            Git<span>Kitten</span>
-          </span>
-        </div>
-        <div className="header-right">
-          {inSandbox() && (
-            <span
-              className="demo-badge"
-              data-tooltip="Git and GitHub are simulated in this browser tab. Nothing reaches your files or the network. Reload to start over."
-            >
-              BROWSER SANDBOX
-            </span>
-          )}
-          {auth.account ? (
-            <AccountMenu
-              account={auth.account}
-              onSettings={() => setDialog({ kind: 'settings' })}
-              onSignOut={auth.signOut}
-            />
-          ) : (
-            <button
-              data-tooltip="Settings"
-              aria-label="Settings"
-              disabled={!desktop}
-              onClick={() => setDialog({ kind: 'settings' })}
-            >
-              <SettingsIcon size={18} />
-            </button>
-          )}
-        </div>
-      </header>
+      {/* With a repository open, the toolbar carries the brand and account. */}
+      {!snapshot && (
+        <header className="app-header">
+          {brand}
+          {headerActions}
+        </header>
+      )}
       <UpdateBanner />
       {environment.gitError && (
         <div className="notice">
@@ -557,6 +573,8 @@ export default function App() {
             onInput={input}
             onConfirm={confirm}
             onRefMenu={openRefMenu}
+            brand={brand}
+            actions={headerActions}
           />
           <main className="workspace">
             <aside className="repository-sidebar">
@@ -780,11 +798,13 @@ export default function App() {
                     hunkChoice={
                       workingHunks && {
                         hunks: workingHunks,
-                        isIncluded: (hunk) =>
-                          commitSelection.selected.has(file.file.path) &&
-                          !commitSelection.excluded[file.file.path]?.includes(hunk),
-                        onToggle: (hunk) =>
+                        state: (hunk) => commitSelection.hunkState(file.file.path, hunk),
+                        isLineIncluded: (hunk, line) =>
+                          commitSelection.isLineIncluded(file.file.path, hunk, line),
+                        onToggleHunk: (hunk) =>
                           commitSelection.toggleHunk(file.file.path, hunk, workingHunks),
+                        onSetLines: (lines, include) =>
+                          commitSelection.setLines(file.file.path, workingHunks, lines, include),
                         disabled: !!repo.busy || !!snapshot.operation,
                       }
                     }
@@ -921,7 +941,16 @@ export default function App() {
           </form>
         </Modal>
       )}
-      {dialog && !switchRequest && (
+      {dialog?.kind === 'clone' && !switchRequest && (
+        <CloneDialog
+          initialUrl={dialog.remote}
+          recentRepositories={environment.settings.recentRepositories}
+          busy={dialogBusy}
+          onClose={() => setDialog(null)}
+          onClone={cloneInto}
+        />
+      )}
+      {dialog && dialog.kind !== 'clone' && !switchRequest && (
         <CommandDialog
           dialog={dialog}
           settings={environment.settings}

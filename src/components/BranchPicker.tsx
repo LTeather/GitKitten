@@ -1,5 +1,5 @@
 import { useRef, useState, type KeyboardEvent, type MouseEvent } from 'react';
-import { Check, ChevronDown, GitBranch, Plus, Search } from 'lucide-react';
+import { Check, ChevronDown, GitBranch, Search } from 'lucide-react';
 import { shortRef, type Mutation, type Reference, type Snapshot } from '../types';
 
 interface Props {
@@ -73,16 +73,21 @@ export function BranchPicker({ snapshot, disabled, onMutate, onNewBranch, onRefM
         <ChevronDown size={12} />
       </summary>
       <div className="menu-popover branch-menu">
-        <label className="branch-search">
-          <Search size={13} />
-          <input
-            ref={search}
-            aria-label="Filter branches"
-            placeholder="Filter branches"
-            value={query}
-            onChange={(event) => setQuery(event.target.value)}
-          />
-        </label>
+        <div className="branch-search-row">
+          <label className="branch-search">
+            <Search size={13} />
+            <input
+              ref={search}
+              aria-label="Filter branches"
+              placeholder="Filter branches"
+              value={query}
+              onChange={(event) => setQuery(event.target.value)}
+            />
+          </label>
+          <button className="create-branch" disabled={disabled} onClick={onNewBranch}>
+            New branch
+          </button>
+        </div>
         <div role="listbox" aria-label="Branches" onKeyDown={navigate}>
           {branches.map((ref) => (
             <button
@@ -110,10 +115,6 @@ export function BranchPicker({ snapshot, disabled, onMutate, onNewBranch, onRefM
           ))}
           {!branches.length && <p className="subtle-empty">No matching branches.</p>}
         </div>
-        <button className="create-branch" disabled={disabled} onClick={onNewBranch}>
-          <Plus size={14} />
-          New branch…
-        </button>
       </div>
     </details>
   );

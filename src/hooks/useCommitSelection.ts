@@ -1,18 +1,23 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { changeLines, type LineExclusions } from '../diff';
 import { isConflicted, type FileChange } from '../types';
 
 const EMPTY: FileChange[] = [];
 
+export type HunkState = 'all' | 'some' | 'none';
+
 /**
- * Which files, and which hunks within them, the next commit includes. Shared by
- * the changes list and the diff viewer. New files start selected; a file with
- * excluded hunks is committed in part.
+ * Which files, and which hunks and lines within them, the next commit includes.
+ * Shared by the changes list and the diff viewer. New files start selected; a
+ * file with excluded lines is committed in part. Per file, `excluded` maps a
+ * hunk's exact text to the positions of its change lines left out; a hunk with
+ * every change line listed is left out entirely.
  */
 export function useCommitSelection(files: FileChange[] = EMPTY, root = '') {
   const initial = () =>
     new Set(files.filter((file) => !isConflicted(file)).map((file) => file.path));
   const [selected, setSelected] = useState(initial);
-  const [excluded, setExcluded] = useState<Record<string, string[]>>({});
+  const [excluded, setExcluded] = useState<Record<string, LineExclusions>>({});
   const known = useRef({ root, paths: new Set(files.map((file) => file.path)) });
 
   useEffect(() => {
@@ -60,39 +65,88 @@ export function useCommitSelection(files: FileChange[] = EMPTY, root = '') {
     );
   }, []);
 
-  /** Include or leave out one hunk; `hunks` is the file's current list. */
-  const toggleHunk = useCallback(
-    (path: string, hunk: string, hunks: string[]) => {
+  /**
+   * Change a file's line exclusions, then settle the file's checkbox: a file
+   * with nothing left to commit is unselected, otherwise it is selected (in part
+   * when anything is excluded). An unselected file starts with everything out.
+   */
+  const update = useCallback(
+    (path: string, hunks: string[], change: (lines: LineExclusions) => void) => {
       const wasSelected = selected.has(path);
-      const current = wasSelected
-        ? (excluded[path] || []).filter((item) => hunks.includes(item))
-        : hunks;
-      const nextExcluded = current.includes(hunk)
-        ? current.filter((item) => item !== hunk)
-        : [...current, hunk];
-      const nowSelected = nextExcluded.length < hunks.length;
-      if (nowSelected !== wasSelected)
+      const lines: LineExclusions = {};
+      for (const hunk of hunks) {
+        const all = changeLines(hunk);
+        const current = wasSelected ? (excluded[path]?.[hunk] ?? []) : all;
+        lines[hunk] = current.filter((offset) => all.includes(offset));
+      }
+      change(lines);
+      for (const hunk of Object.keys(lines)) if (!lines[hunk].length) delete lines[hunk];
+      const nothingLeft = hunks.every(
+        (hunk) => (lines[hunk]?.length ?? 0) >= changeLines(hunk).length,
+      );
+      if (nothingLeft === wasSelected)
         setSelected((set) => {
           const next = new Set(set);
-          if (nowSelected) next.add(path);
-          else next.delete(path);
+          if (nothingLeft) next.delete(path);
+          else next.add(path);
           return next;
         });
       setExcluded(({ [path]: _, ...rest }) =>
-        nowSelected && nextExcluded.length ? { ...rest, [path]: nextExcluded } : rest,
+        !nothingLeft && Object.keys(lines).length ? { ...rest, [path]: lines } : rest,
       );
     },
     [selected, excluded],
   );
 
+  /** How much of a hunk is in the commit. */
+  const hunkState = useCallback(
+    (path: string, hunk: string): HunkState => {
+      if (!selected.has(path)) return 'none';
+      const out = excluded[path]?.[hunk]?.length ?? 0;
+      return out === 0 ? 'all' : out >= changeLines(hunk).length ? 'none' : 'some';
+    },
+    [selected, excluded],
+  );
+
+  const isLineIncluded = useCallback(
+    (path: string, hunk: string, line: number) =>
+      selected.has(path) && !excluded[path]?.[hunk]?.includes(line),
+    [selected, excluded],
+  );
+
+  /** Include a hunk entirely, or leave it out when any of it is included. */
+  const toggleHunk = useCallback(
+    (path: string, hunk: string, hunks: string[]) => {
+      const include = hunkState(path, hunk) === 'none';
+      update(path, hunks, (lines) => {
+        lines[hunk] = include ? [] : changeLines(hunk);
+      });
+    },
+    [hunkState, update],
+  );
+
+  /** Include or leave out some change lines; `lines` maps hunk text to positions. */
+  const setLines = useCallback(
+    (path: string, hunks: string[], chosen: LineExclusions, include: boolean) => {
+      update(path, hunks, (lines) => {
+        for (const [hunk, offsets] of Object.entries(chosen)) {
+          const current = new Set(lines[hunk] ?? []);
+          offsets.forEach((offset) => (include ? current.delete(offset) : current.add(offset)));
+          lines[hunk] = [...current];
+        }
+      });
+    },
+    [update],
+  );
+
   /**
-   * Called with a file's fresh hunks. If a hunk the user left out has changed,
-   * leave the whole file out rather than risk committing it; they choose again.
+   * Called with a file's fresh hunks. If a hunk the user chose lines from has
+   * changed, leave the whole file out rather than risk committing it.
    */
   const prune = useCallback(
     (path: string, hunks: string[] | null) => {
       const list = excluded[path];
-      if (!list || list.every((hunk) => hunks?.includes(hunk))) return;
+      if (!list || Object.keys(list).every((hunk) => hunks?.includes(hunk))) return;
       setExcluded(({ [path]: _, ...rest }) => rest);
       setSelected((current) => {
         const next = new Set(current);
@@ -104,11 +158,22 @@ export function useCommitSelection(files: FileChange[] = EMPTY, root = '') {
   );
 
   const isPartial = useCallback(
-    (path: string) => selected.has(path) && !!excluded[path]?.length,
+    (path: string) => selected.has(path) && !!Object.keys(excluded[path] ?? {}).length,
     [selected, excluded],
   );
 
-  return { selected, excluded, toggle, setMany, toggleHunk, prune, isPartial };
+  return {
+    selected,
+    excluded,
+    toggle,
+    setMany,
+    toggleHunk,
+    setLines,
+    hunkState,
+    isLineIncluded,
+    prune,
+    isPartial,
+  };
 }
 
 export type CommitSelection = ReturnType<typeof useCommitSelection>;

@@ -724,16 +724,18 @@ export class SandboxRepo {
               'A selected file is no longer in the change list. Refresh and retry.',
               'stale_selection',
             );
-          const exclude = request.hunks?.find((item) => item.path === path)?.exclude ?? [];
+          const partOf = request.hunks?.find((item) => item.path === path);
+          const exclude = partOf?.exclude ?? [];
+          const lines = partOf?.lines ?? [];
           const current = this.worktree[path];
-          if (exclude.length) {
+          if (exclude.length || lines.length) {
             const original = this.headTree()[path];
             if (original === undefined || current === undefined)
               fail(
                 `${path} cannot be committed in parts. Select the whole file.`,
                 'invalid_request',
               );
-            const partial = withoutHunks(original, current!, exclude);
+            const partial = withoutHunks(original, current!, exclude, lines);
             if (partial === null)
               fail(
                 `${path} changed since you chose its hunks. Review the file and try again.`,

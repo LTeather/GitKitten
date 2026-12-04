@@ -98,8 +98,11 @@ export interface Mutation {
   value?: string;
   paths?: string[];
   force?: boolean;
-  /** For commit_selected: hunks (exact text) to leave out of each partly selected file. */
-  hunks?: { path: string; exclude: string[] }[];
+  /**
+   * For commit_selected: what to leave out of each partly selected file. Hunks
+   * are named by exact text; `lines` positions count from the hunk's `@@` line (0).
+   */
+  hunks?: { path: string; exclude: string[]; lines?: { hunk: string; lines: number[] }[] }[];
   /** For conflict_resolve: the file contents the editor loaded. */
   expected?: string;
   /** For branch_create and tag_create: the commit to start from instead of HEAD. */

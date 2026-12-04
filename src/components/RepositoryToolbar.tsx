@@ -1,4 +1,4 @@
-import { useState, type MouseEvent } from 'react';
+import { useState, type MouseEvent, type ReactNode } from 'react';
 import { ArrowDown, ArrowUp, ChevronDown, FolderOpen, RefreshCw, Upload } from 'lucide-react';
 import type { Mutation, Reference, Snapshot } from '../types';
 import { BranchPicker } from './BranchPicker';
@@ -17,6 +17,10 @@ interface Props {
   onInput: (action: string, title: string, placeholder: string) => void;
   onConfirm: (title: string, message: string, request: Mutation) => void;
   onRefMenu: (ref: Reference, event: MouseEvent<HTMLElement>) => void;
+  /** The app's logo, shown after the sync control now that there is no header. */
+  brand?: ReactNode;
+  /** Sandbox badge and account menu, at the far end. */
+  actions?: ReactNode;
 }
 
 export function RepositoryToolbar({
@@ -31,6 +35,8 @@ export function RepositoryToolbar({
   onInput,
   onConfirm,
   onRefMenu,
+  brand,
+  actions,
 }: Props) {
   const [preferredRemote, setPreferredRemote] = useState('');
   const [lastFetch, setLastFetch] = useState(
@@ -170,7 +176,9 @@ export function RepositoryToolbar({
           </div>
         </details>
       </div>
+      {brand && <div className="toolbar-brand">{brand}</div>}
       <div className="toolbar-spacer" />
+      {actions && <div className="toolbar-actions">{actions}</div>}
     </div>
   );
 }

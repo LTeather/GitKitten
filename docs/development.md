@@ -39,10 +39,13 @@ Git transport still uses your configured SSH agent or Git credential helper.
 
 - Colourful, virtualized commit graph; branch filters and search within loaded history.
 - Open, initialize and clone repositories; recent repository list.
-- Working-tree review and commits of whole files or chosen hunks. Checkboxes select
-  working-tree content, independently of existing staging. The backend regenerates
-  the diff, refuses if an excluded hunk changed, and commits through a temporary
-  index. It then reconciles selected index entries with the new HEAD while
+- Working-tree review and commits of whole files, chosen hunks or chosen lines.
+  Checkboxes select working-tree content, independently of existing staging. The
+  backend regenerates the diff, refuses if an excluded hunk changed, and commits
+  through a temporary index. Left-out lines are removed from the patch as
+  `git add -p` does (additions dropped, removals kept as context), pairing the n-th
+  removal with the n-th addition in each block so kept lines stay in place, and the
+  patch is applied with `git apply --cached --recount`. It then reconciles selected index entries with the new HEAD while
   preserving unchecked staging and the worktree. New, deleted, renamed and binary
   files are committed whole.
 - Unified/split diffs, syntax-highlighted source, line counts and commit details.

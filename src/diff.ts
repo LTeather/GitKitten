@@ -63,7 +63,10 @@ export function splitHunks(text: string): { header: string; hunks: string[] } {
   return { header: header.join('\n'), hunks: hunks.map((hunk) => hunk.join('\n')) };
 }
 
-/** Hunks that can be chosen one by one, or null when only the whole file can be committed. */
+/**
+ * Hunks whose changes can be chosen hunk by hunk or line by line, or null when
+ * only the whole file can be committed (new, deleted or binary files).
+ */
 export function selectableHunks(text: string): string[] | null {
   const { header, hunks } = splitHunks(text);
   const whole = header
@@ -74,5 +77,30 @@ export function selectableHunks(text: string): string[] | null {
         line.startsWith('deleted file mode') ||
         line.startsWith('Binary files '),
     );
-  return hunks.length > 1 && !whole ? hunks : null;
+  return hunks.length && !whole ? hunks : null;
+}
+
+/** Positions of a hunk's added and removed lines; its `@@` line is 0. */
+export function changeLines(hunk: string): number[] {
+  return hunk
+    .split('\n')
+    .flatMap((line, index) => (index > 0 && /^[+-]/.test(line) ? [index] : []));
+}
+
+/** What to leave out of one file, per hunk: positions of excluded change lines. */
+export type LineExclusions = Record<string, number[]>;
+
+/**
+ * The commit request for one partly selected file: hunks left out entirely,
+ * and lines left out of hunks that are otherwise included.
+ */
+export function exclusionRequest(path: string, excluded: LineExclusions) {
+  const exclude: string[] = [];
+  const lines: { hunk: string; lines: number[] }[] = [];
+  for (const [hunk, offsets] of Object.entries(excluded)) {
+    if (!offsets.length) continue;
+    if (offsets.length >= changeLines(hunk).length) exclude.push(hunk);
+    else lines.push({ hunk, lines: [...offsets].sort((a, b) => a - b) });
+  }
+  return { path, exclude, ...(lines.length ? { lines } : {}) };
 }

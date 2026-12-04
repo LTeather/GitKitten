@@ -141,19 +141,57 @@ export function lineCounts(before: string | null, after: string | null) {
 }
 
 /** `after` with the listed hunks reverted to `before`. Null when a hunk no longer exists. */
-export function withoutHunks(before: string, after: string, exclude: string[]): string | null {
+export function withoutHunks(
+  before: string,
+  after: string,
+  exclude: string[],
+  lines: { hunk: string; lines: number[] }[] = [],
+): string | null {
   const all = ops(before, after);
   const list = build(all);
-  if (exclude.some((text) => !list.some((hunk) => hunk.text === text))) return null;
+  const named = [...exclude, ...lines.map((item) => item.hunk)];
+  if (named.some((text) => !list.some((hunk) => hunk.text === text))) return null;
+  // Ops to keep as they were in `before`: every change of a left-out hunk, and
+  // the left-out lines of others. Lines count from the `@@` line (0), and a
+  // change without a final newline takes two lines, as `render` writes it.
   const reverted = new Set<number>();
-  for (const hunk of list)
-    if (exclude.includes(hunk.text)) for (let i = hunk.from; i < hunk.to; i++) reverted.add(i);
-  return all
-    .filter((op, index) =>
-      op.kind === ' ' ? true : reverted.has(index) ? op.kind === '-' : op.kind === '+',
-    )
-    .map((op) => op.text)
-    .join('');
+  for (const hunk of list) {
+    if (exclude.includes(hunk.text)) {
+      for (let i = hunk.from; i < hunk.to; i++) reverted.add(i);
+      continue;
+    }
+    const chosen = lines.filter((item) => item.hunk === hunk.text).flatMap((item) => item.lines);
+    if (!chosen.length) continue;
+    const opAt = new Map<number, number>();
+    let offset = 1;
+    for (let i = hunk.from; i < hunk.to; i++) {
+      opAt.set(offset, i);
+      offset += all[i].text.endsWith('\n') ? 1 : 2;
+    }
+    for (const line of chosen) {
+      const index = opAt.get(line);
+      if (index === undefined || all[index].kind === ' ') return null;
+      reverted.add(index);
+    }
+  }
+  // Within each block of changes, pair the n-th removal with the n-th addition
+  // so a kept original line stays where its pair was, as the backend does.
+  const out: string[] = [];
+  for (let i = 0; i < all.length; ) {
+    if (all[i].kind === ' ') {
+      out.push(all[i++].text);
+      continue;
+    }
+    const removed: number[] = [];
+    const added: number[] = [];
+    for (; i < all.length && all[i].kind !== ' '; i++)
+      (all[i].kind === '-' ? removed : added).push(i);
+    for (let pair = 0; pair < Math.max(removed.length, added.length); pair++) {
+      if (pair < removed.length && reverted.has(removed[pair])) out.push(all[removed[pair]].text);
+      if (pair < added.length && !reverted.has(added[pair])) out.push(all[added[pair]].text);
+    }
+  }
+  return out.join('');
 }
 
 /**

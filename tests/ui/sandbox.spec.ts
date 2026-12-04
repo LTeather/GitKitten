@@ -167,3 +167,55 @@ test('the last unpushed commit can be undone from under the changes', async ({ p
   await expect(bar).toContainText('Committed just now');
   await expect(bar).toContainText('Add an arrivals board');
 });
+
+test('commits single lines of a change and keeps the rest pending', async ({ page }) => {
+  await openSample(page);
+  await page.getByRole('button', { name: 'src/components/FlightBoard.tsx', exact: true }).click();
+  const diff = page.getByRole('region', { name: 'File diff' });
+  // Leave out the whole second change, then one added line of the first.
+  await page.getByRole('checkbox', { name: 'Include change 2 of 2 in commit' }).uncheck();
+  const added = diff.getByRole('checkbox', { name: /^Include added line/ });
+  const keep = await added.count();
+  expect(keep).toBeGreaterThan(0);
+  // The first change's only added line: commit its removal but not the new title.
+  await added.first().click();
+  await page.getByRole('textbox', { name: 'Commit summary' }).fill('Part of the board');
+  await commitButton(page).click();
+  await expect(toast(page, 'Commit created.')).toBeVisible();
+  // The file still has changes, so its diff stays open over the history.
+  await page.getByRole('button', { name: 'Close diff' }).click();
+  await expect(page.getByRole('button', { name: /Part of the board/ })).toBeVisible();
+  // The file still has pending changes: the left-out line and the second change.
+  await page.getByRole('button', { name: 'src/components/FlightBoard.tsx', exact: true }).click();
+  await expect(diff).toContainText('Updated every 30 seconds');
+  await expect(diff.getByRole('checkbox', { name: /^Include added line/ })).not.toHaveCount(0);
+});
+
+test('clones one of your repositories from the list into a chosen folder', async ({ page }) => {
+  await page.goto('/');
+  await page.getByRole('button', { name: 'Sign in with GitHub', exact: true }).click();
+  await page.getByRole('button', { name: /Clone repository/ }).click();
+  const dialog = page.getByRole('dialog', { name: 'Clone a repository' });
+  const list = dialog.getByRole('list', { name: 'Your repositories' });
+  await expect(list.getByRole('button', { name: /kitten\/idle-airways/ })).toBeVisible();
+  await dialog.getByRole('textbox', { name: 'Filter your repositories' }).fill('runway');
+  await expect(list.getByRole('button')).toHaveCount(1);
+  await list.getByRole('button', { name: /kitten\/runway-tools/ }).click();
+
+  const url = dialog.getByRole('textbox', { name: /Repository URL/ });
+  const path = dialog.getByRole('textbox', { name: /Local path/ });
+  await expect(url).toHaveValue('https://github.com/kitten/runway-tools.git');
+  // The default folder is beside your most recent repository.
+  await expect(path).toHaveValue('/sandbox/runway-tools');
+  await dialog.getByRole('combobox', { name: 'Clone with' }).selectOption('ssh');
+  await expect(url).toHaveValue('git@github.com:kitten/runway-tools.git');
+  await dialog.getByRole('combobox', { name: 'Clone with' }).selectOption('https');
+  await dialog.getByRole('button', { name: 'Choose…' }).click();
+  await expect(path).toHaveValue('/sandbox/clones/runway-tools');
+  await page.screenshot({ path: 'test-results/clone-dialog.png' });
+
+  await dialog.getByRole('button', { name: 'Clone', exact: true }).click();
+  await expect(dialog).toBeHidden();
+  await expect(page.getByRole('heading', { name: 'Commit history' })).toBeVisible();
+  await expect(page.locator('.repo-picker strong')).toHaveText('runway-tools');
+});

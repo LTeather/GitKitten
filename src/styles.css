@@ -143,6 +143,23 @@ kbd {
 .brand > span:first-of-type span {
   font-weight: 400;
 }
+/* In the repository toolbar the brand is a little smaller than in the header. */
+.toolbar-brand {
+  padding: 0 18px;
+}
+.toolbar-brand .brand img {
+  width: 26px;
+  height: 26px;
+}
+.toolbar-brand .brand > span:first-of-type {
+  font-size: 17px;
+}
+.toolbar-actions {
+  display: flex;
+  align-items: center;
+  height: 100%;
+  padding: 0 16px;
+}
 .header-right {
   display: flex;
   align-items: center;
@@ -612,6 +629,11 @@ summary::-webkit-details-marker {
   /* A column narrower than the graph clips it rather than covering the message. */
   overflow: hidden;
 }
+/* Graph and Commit message start 10px after their divider, like Author and Date. */
+.table-heading > span:nth-child(2),
+.table-heading > span:nth-child(3) {
+  padding-left: 10px;
+}
 .table-heading > span {
   position: relative;
   display: flex;
@@ -696,7 +718,7 @@ summary::-webkit-details-marker {
   gap: 8px;
   min-width: 0;
   flex: 1;
-  padding: 0 16px 0 6px;
+  padding: 0 16px 0 10px;
 }
 .commit-subject {
   overflow: hidden;
@@ -920,12 +942,8 @@ summary::-webkit-details-marker {
   font-size: 11px;
   min-height: 110px;
 }
-.composer-hint {
-  display: flex;
-  justify-content: space-between;
-  font-size: 9px;
-  color: var(--tone-697b92);
-  padding: 9px 0 16px;
+.commit-composer > .primary.wide {
+  margin-top: 12px;
 }
 .primary {
   background: var(--accent-fill);
@@ -1547,6 +1565,102 @@ summary::-webkit-details-marker {
   font-weight: 550;
   letter-spacing: -0.3px;
 }
+/* Clone dialog: filter and refresh, your repositories, then URL and local path. */
+.clone-dialog {
+  width: 560px;
+}
+.clone-filter {
+  display: flex;
+  gap: 8px;
+  padding: 18px 24px 10px;
+}
+.clone-search {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--tone-8190a8);
+}
+.clone-search input {
+  width: 100%;
+  padding: 8px;
+  font-size: 12px;
+}
+.clone-filter > button {
+  border: 1px solid var(--line);
+}
+.clone-heading {
+  margin: 4px 24px 6px;
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--tone-a8b6cb);
+}
+.clone-list {
+  list-style: none;
+  margin: 0 16px;
+  padding: 0;
+  height: 228px;
+  overflow-y: auto;
+  border-bottom: 1px solid var(--line);
+}
+.clone-list button {
+  width: 100%;
+  justify-content: flex-start;
+  gap: 10px;
+  padding: 7px 8px;
+  font-size: 12px;
+  text-align: left;
+}
+.clone-list button > svg {
+  flex-shrink: 0;
+  color: var(--tone-8190a8);
+}
+.clone-list button > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.clone-list button:hover {
+  background: var(--hover-05);
+}
+.clone-list button[aria-pressed='true'] {
+  color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 22%, transparent);
+}
+.clone-list .subtle-empty {
+  padding: 16px 8px;
+}
+.clone-fields .dialog-field {
+  padding: 12px 24px 0;
+}
+.clone-fields .dialog-field:last-child {
+  padding-bottom: 20px;
+}
+.clone-url-label {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+.clone-url-label select {
+  padding: 2px 6px;
+  font-size: 11px;
+}
+.clone-fields .dialog-field input {
+  margin-top: 8px;
+}
+.clone-path {
+  display: flex;
+  gap: 8px;
+}
+.clone-path input {
+  flex: 1;
+  min-width: 0;
+}
+.clone-path button {
+  flex-shrink: 0;
+  margin-top: 8px;
+  border: 1px solid var(--line);
+}
 .dialog-field {
   display: block;
   padding: 24px;
@@ -1972,7 +2086,7 @@ input[type='checkbox']:disabled {
 }
 /* Consistent dropdown cells, with actions inside their menus. */
 .desktop-toolbar {
-  height: 62px;
+  height: 55px;
   gap: 0;
   padding: 0;
 }
@@ -1980,13 +2094,13 @@ input[type='checkbox']:disabled {
   display: block;
   color: var(--tone-8794aa);
   font-size: 10px;
-  line-height: 15px;
+  line-height: 13px;
   font-weight: 400;
 }
 .desktop-toolbar strong {
   display: block;
   font-size: 13px;
-  line-height: 19px;
+  line-height: 17px;
   font-weight: 600;
   color: var(--tone-dde3ee);
 }
@@ -2037,12 +2151,19 @@ input[type='checkbox']:disabled {
   max-width: 360px;
   padding: 8px;
 }
+.branch-search-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 3px 4px 10px;
+}
 .branch-search {
+  flex: 1;
+  min-width: 0;
   display: flex;
   align-items: center;
   gap: 8px;
   color: var(--tone-8190a8);
-  padding: 3px 4px 10px;
 }
 .branch-search input {
   width: 100%;
@@ -2070,10 +2191,15 @@ input[type='checkbox']:disabled {
   background: color-mix(in srgb, var(--accent) 25.1%, transparent);
 }
 .branch-menu .create-branch {
-  margin-top: 7px;
-  border-top: 1px solid var(--line);
-  border-radius: 0;
-  width: 100%;
+  flex-shrink: 0;
+  padding: 7px 12px;
+  border: 1px solid var(--line);
+  background: var(--surface);
+  font-size: 11px;
+  white-space: nowrap;
+}
+.branch-menu .create-branch:hover:not(:disabled) {
+  border-color: var(--accent);
 }
 .sync-control {
   display: flex;
@@ -2233,7 +2359,8 @@ input[type='checkbox']:disabled {
 .hunk-header {
   align-items: center;
   gap: 8px;
-  padding-left: 12px;
+  padding-left: 6px;
+  border-left: 2px solid transparent;
   background: color-mix(in srgb, var(--accent) 7.1%, transparent);
   color: var(--tone-8f9fd0);
   cursor: pointer;
@@ -2243,8 +2370,28 @@ input[type='checkbox']:disabled {
 }
 .hunk-header.excluded code,
 .diff-line.excluded,
-.split-row.excluded {
+.diff-cell.excluded {
   opacity: 0.45;
+}
+/* Line-by-line staging: a checkbox in the gutter of each added or removed line.
+   Click to toggle a line, or drag down the gutter to toggle a run of lines. It
+   sits 8px in (2px row border + 6px), exactly where the hunk checkbox sits. */
+/* `input.` outranks the shared checkbox rule, which resets margins. */
+input.line-toggle,
+span.line-toggle {
+  flex-shrink: 0;
+  align-self: center;
+  width: 14px;
+  height: 14px;
+  margin: 0 4px 0 6px;
+  cursor: pointer;
+  touch-action: none;
+}
+span.line-toggle {
+  display: inline-block;
+}
+.line-toggle:disabled {
+  cursor: default;
 }
 .conflict-editor {
   height: var(--diff-height, 62%);

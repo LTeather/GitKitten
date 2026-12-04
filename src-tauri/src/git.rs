@@ -1967,6 +1967,7 @@ b
             request.hunks = vec![crate::selected_commit::HunkExclusion {
                 path: file.into(),
                 exclude,
+                lines: vec![],
             }];
             request
         };
@@ -2024,6 +2025,63 @@ b
         let cat = snapshot.files.iter().find(|f| f.path == "cat.txt").unwrap();
         assert_eq!((cat.index.as_str(), cat.worktree.as_str()), (" ", "M"));
     }
+    #[test]
+    fn selected_lines_commit_only_chosen_additions_and_removals() {
+        let (dir, git) = repo();
+        let path = dir.path().to_str().unwrap();
+        std::fs::write(dir.path().join("cat.txt"), "one\ntwo\nthree\nfour\n").unwrap();
+        git.mutate(path, request("stage", None, &["cat.txt"]))
+            .unwrap();
+        git.mutate(path, request("commit", Some("base"), &[]))
+            .unwrap();
+        // One hunk: two lines removed, two added.
+        let edited = "one\nTWO\nTHREE\nfour\n";
+        std::fs::write(dir.path().join("cat.txt"), edited).unwrap();
+        let diff = git.diff(path, "cat.txt", "working", None).unwrap().text;
+        let (_, hunks) = crate::selected_commit::split_hunks(&diff);
+        assert_eq!(hunks.len(), 1);
+        let body: Vec<&str> = hunks[0].split('\n').collect();
+        let at = |line: &str| body.iter().position(|l| *l == line).unwrap();
+        let commit = |lines: Vec<usize>| {
+            let mut request = request("commit_selected", Some("lines"), &["cat.txt"]);
+            request.hunks = vec![crate::selected_commit::HunkExclusion {
+                path: "cat.txt".into(),
+                exclude: vec![],
+                lines: vec![crate::selected_commit::LineExclusion {
+                    hunk: hunks[0].clone(),
+                    lines,
+                }],
+            }];
+            git.mutate(path, request)
+        };
+
+        // Context lines, the @@ line and out-of-range lines are refused.
+        let head = git.text(dir.path(), &["rev-parse", "HEAD"]).unwrap();
+        for bad in [0, at(" one"), body.len()] {
+            assert_eq!(commit(vec![bad]).unwrap_err().code, "stale_selection");
+        }
+        // Leaving out every change leaves nothing to commit.
+        let all = vec![at("-two"), at("-three"), at("+TWO"), at("+THREE")];
+        assert_eq!(commit(all).unwrap_err().code, "invalid_request");
+        assert_eq!(git.text(dir.path(), &["rev-parse", "HEAD"]).unwrap(), head);
+
+        // Commit only "two" -> "TWO": keep "three" and leave "+THREE" out.
+        commit(vec![at("-three"), at("+THREE")]).unwrap();
+        assert_eq!(
+            git.text(dir.path(), &["show", "HEAD:cat.txt"]).unwrap(),
+            "one\nTWO\nthree\nfour"
+        );
+        assert_eq!(
+            std::fs::read_to_string(dir.path().join("cat.txt")).unwrap(),
+            edited
+        );
+        let remaining = git.diff(path, "cat.txt", "working", None).unwrap().text;
+        assert!(remaining.contains("-three\n+THREE"));
+        // TWO is committed, so it is only context in what is left.
+        assert!(remaining.contains("\n TWO\n"));
+        assert!(!remaining.contains("+TWO") && !remaining.contains("-two"));
+    }
+
     #[test]
     fn split_hunks_separates_header_and_hunks() {
         let (header, hunks) = crate::selected_commit::split_hunks(concat!(

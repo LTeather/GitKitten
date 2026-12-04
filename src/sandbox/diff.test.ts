@@ -43,6 +43,24 @@ describe('sandbox diffs', () => {
     expect(withoutHunks(before, after, [])).toBe(after);
     expect(withoutHunks(before, after, [bottom.text.replace('bottom', 'gone')])).toBeNull();
   });
+
+  it('leaves out single lines, keeping a kept original line in its pair’s place', () => {
+    const before = 'one\ntwo\nthree\nfour\n';
+    const after = 'one\nTWO\nTHREE\nfour\n';
+    const [hunk] = hunks(before, after);
+    const at = (line: string) => hunk.text.split('\n').indexOf(line);
+    // Commit only two -> TWO, like the desktop backend does.
+    expect(
+      withoutHunks(before, after, [], [{ hunk: hunk.text, lines: [at('-three'), at('+THREE')] }]),
+    ).toBe('one\nTWO\nthree\nfour\n');
+    // Leaving out only an addition keeps the removal.
+    expect(withoutHunks(before, after, [], [{ hunk: hunk.text, lines: [at('+THREE')] }])).toBe(
+      'one\nTWO\nfour\n',
+    );
+    // Context lines and unknown positions are refused as stale.
+    expect(withoutHunks(before, after, [], [{ hunk: hunk.text, lines: [at(' one')] }])).toBeNull();
+    expect(withoutHunks(before, after, [], [{ hunk: hunk.text, lines: [99] }])).toBeNull();
+  });
 });
 
 describe('sandbox merges', () => {

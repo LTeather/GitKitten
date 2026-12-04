@@ -49,12 +49,99 @@ impl Drop for IndexLock {
     }
 }
 
-/// Hunks of one selected file to leave out of the commit. Each entry is the
-/// exact hunk text (from its `@@` line) that the user saw in the working diff.
+/// Changes of one selected file to leave out of the commit. Hunks are named by
+/// their exact text (from the `@@` line) as the user saw it in the working diff.
 #[derive(Deserialize)]
 pub struct HunkExclusion {
     pub path: String,
+    /// Whole hunks to leave out.
     pub exclude: Vec<String>,
+    /// Individual lines to leave out of otherwise included hunks.
+    #[serde(default)]
+    pub lines: Vec<LineExclusion>,
+}
+
+/// Lines of one hunk to leave out, by position in the hunk text: the `@@` line
+/// is 0, so its first body line is 1. Each must be an added or removed line.
+#[derive(Deserialize)]
+pub struct LineExclusion {
+    pub hunk: String,
+    pub lines: Vec<usize>,
+}
+
+/// One body line of a hunk with its optional "\ No newline" marker.
+struct HunkLine<'a> {
+    index: usize,
+    text: &'a str,
+    marker: Option<&'a str>,
+}
+
+/// Rewrite a hunk without the excluded lines, as `git add -p` does when a hunk
+/// is edited: an excluded addition is dropped and an excluded removal becomes
+/// context. Within a block of changes the n-th removal pairs with the n-th
+/// addition (as the split view shows them), and a block with exclusions is
+/// written pair by pair, so a kept original line stays where its pair was.
+/// Returns `None` when no change is left. Line counts in the `@@` line go
+/// stale; the patch is applied with `--recount`.
+fn edit_hunk(hunk: &str, excluded: &HashSet<usize>) -> Option<String> {
+    let raw: Vec<&str> = hunk.split('\n').collect();
+    let mut body: Vec<HunkLine> = vec![];
+    for (index, text) in raw.iter().enumerate().skip(1) {
+        match body.last_mut() {
+            Some(last) if text.starts_with('\\') => last.marker = Some(text),
+            _ => body.push(HunkLine {
+                index,
+                text,
+                marker: None,
+            }),
+        }
+    }
+    let mut out = vec![raw[0].to_string()];
+    let mut changed = false;
+    let emit = |line: &HunkLine, text: String, out: &mut Vec<String>| {
+        out.push(text);
+        out.extend(line.marker.map(str::to_owned));
+    };
+    let mut at = 0;
+    while at < body.len() {
+        if !body[at].text.starts_with(['+', '-']) {
+            emit(&body[at], body[at].text.to_string(), &mut out);
+            at += 1;
+            continue;
+        }
+        let end = (at..body.len())
+            .find(|&i| !body[i].text.starts_with(['+', '-']))
+            .unwrap_or(body.len());
+        let block = &body[at..end];
+        let removed: Vec<&HunkLine> = block.iter().filter(|l| l.text.starts_with('-')).collect();
+        let added: Vec<&HunkLine> = block.iter().filter(|l| l.text.starts_with('+')).collect();
+        let edited = block.iter().any(|line| excluded.contains(&line.index));
+        if !edited {
+            changed = true;
+            for line in block {
+                emit(line, line.text.to_string(), &mut out);
+            }
+        } else {
+            for pair in 0..removed.len().max(added.len()) {
+                if let Some(line) = removed.get(pair) {
+                    if excluded.contains(&line.index) {
+                        emit(line, format!(" {}", &line.text[1..]), &mut out);
+                    } else {
+                        changed = true;
+                        emit(line, line.text.to_string(), &mut out);
+                    }
+                }
+                if let Some(line) = added.get(pair) {
+                    if !excluded.contains(&line.index) {
+                        changed = true;
+                        emit(line, line.text.to_string(), &mut out);
+                    }
+                }
+            }
+        }
+        at = end;
+    }
+    changed.then(|| out.join("\n"))
 }
 
 /// Split a unified diff into its file header and hunks. Hunk text runs from an
@@ -88,8 +175,9 @@ fn partial_patch(
     root: &Path,
     path: &str,
     exclude: &[String],
+    lines: &[LineExclusion],
 ) -> Result<Option<String>> {
-    if exclude.is_empty() {
+    if exclude.is_empty() && lines.is_empty() {
         return Ok(None);
     }
     let stale = || {
@@ -116,7 +204,7 @@ fn partial_patch(
     )?;
     let text = std::str::from_utf8(&bytes).map_err(|_| stale())?;
     let (header, hunks) = split_hunks(text);
-    if hunks.len() < 2
+    if hunks.is_empty()
         || header.lines().any(|line| {
             line.starts_with("new file mode")
                 || line.starts_with("deleted file mode")
@@ -128,13 +216,36 @@ fn partial_patch(
             format!("{path} cannot be committed in parts. Select the whole file."),
         ));
     }
-    if exclude.iter().any(|hunk| !hunks.contains(hunk)) {
+    if exclude
+        .iter()
+        .chain(lines.iter().map(|item| &item.hunk))
+        .any(|hunk| !hunks.contains(hunk))
+    {
         return Err(stale());
     }
-    let kept: Vec<&String> = hunks
-        .iter()
-        .filter(|hunk| !exclude.contains(hunk))
-        .collect();
+    let mut kept = vec![];
+    for hunk in hunks.iter().filter(|hunk| !exclude.contains(hunk)) {
+        let excluded: HashSet<usize> = lines
+            .iter()
+            .filter(|item| item.hunk == *hunk)
+            .flat_map(|item| item.lines.iter().copied())
+            .collect();
+        if excluded.is_empty() {
+            kept.push(hunk.clone());
+            continue;
+        }
+        // Only added or removed lines can be left out.
+        let body: Vec<&str> = hunk.split('\n').collect();
+        if excluded.iter().any(|&index| {
+            index == 0
+                || !body
+                    .get(index)
+                    .is_some_and(|line| line.starts_with(['+', '-']))
+        }) {
+            return Err(stale());
+        }
+        kept.extend(edit_hunk(hunk, &excluded));
+    }
     if kept.is_empty() {
         return Err(AppError::new(
             "invalid_request",
@@ -144,7 +255,7 @@ fn partial_patch(
     let mut patch = header;
     for hunk in kept {
         patch.push('\n');
-        patch.push_str(hunk);
+        patch.push_str(&hunk);
     }
     patch.push('\n');
     Ok(Some(patch))
@@ -190,11 +301,14 @@ pub fn commit(
         }
     }
     for path in paths {
-        let exclude = exclusions
-            .iter()
-            .find(|exclusion| exclusion.path == *path)
-            .map_or(&[][..], |exclusion| &exclusion.exclude[..]);
-        let patch = partial_patch(git, root, path, exclude)?;
+        let exclude = exclusions.iter().find(|exclusion| exclusion.path == *path);
+        let patch = partial_patch(
+            git,
+            root,
+            path,
+            exclude.map_or(&[][..], |item| &item.exclude[..]),
+            exclude.map_or(&[][..], |item| &item.lines[..]),
+        )?;
         let file = snapshot
             .files
             .iter()
@@ -252,7 +366,13 @@ pub fn commit(
         let file = file.to_string_lossy();
         git.run_with_index(
             root,
-            &["apply", "--cached", "--whitespace=nowarn", &file],
+            &[
+                "apply",
+                "--cached",
+                "--recount",
+                "--whitespace=nowarn",
+                &file,
+            ],
             Some(&selected_index),
         )?;
     }

@@ -9,9 +9,8 @@ test('two-column layout has tabs, a compact header and a clickable stash row', a
   const sidebar = await page.locator('.repository-sidebar').boundingBox();
   const center = await page.locator('.center-panel').boundingBox();
   expect(sidebar!.x).toBeLessThan(center!.x);
-  expect(
-    (await page.locator('.changes-panel > .inspector-title').boundingBox())!.height,
-  ).toBeLessThan(45);
+  // The Changes tab already names and counts the changes; no second header row.
+  await expect(page.locator('.changes-panel > .inspector-title')).toHaveCount(0);
   await page.screenshot({ path: 'test-results/workspace-layout.png' });
   await page.getByRole('tab', { name: /^Changes/ }).focus();
   await page.keyboard.press('ArrowRight');

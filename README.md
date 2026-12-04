@@ -33,7 +33,7 @@ is built with React and TypeScript, backed by Rust and Tauri 2.
 | Explore                                                                  | Review                                                    | Work together                                        |
 | ------------------------------------------------------------------------ | --------------------------------------------------------- | ---------------------------------------------------- |
 | Colourful commit graph with branch filters and search                    | Unified and split diffs, commit details and changed files | Create, review and merge GitHub pull requests        |
-| Local branches, remote references, tags and stashes                      | Commit whole files or choose individual hunks             | Clone private repositories and check out PR branches |
+| Local branches, remote references, tags and stashes                      | Commit whole files, individual hunks or single lines      | Clone private repositories and check out PR branches |
 | Open, create and clone repositories                                      | Resolve conflicts in-app or with your external merge tool | Fetch, fast-forward pull, push and explicit merges   |
 | Right-click commits and branches to cherry-pick, revert, rebase and more | Continue, skip or abort stopped rebases and cherry-picks  | Undo your last commit until it is pushed             |
 
@@ -44,7 +44,8 @@ that changes between publish, pull, push and fetch according to your branch stat
 
 ### Review exactly what you want to commit
 
-Select whole files or individual hunks, compare unified or split diffs, and inspect
+Select whole files, individual hunks or single lines (click a line's checkbox, or
+drag down the gutter for several), compare unified or split diffs, and inspect
 syntax-highlighted source. Supported images have before/after previews. Changed-file
 menus include discard, ignore, copy path, reveal and open actions; stashes can be
 previewed before applying, popping or dropping them.
@@ -85,7 +86,7 @@ workflows.
    browser using the displayed one-time code.
 3. Open a local repository, clone a remote repository or create a new one.
 4. Select a commit to inspect its changes, or use **Changes** to choose files and
-   hunks, enter a summary and commit to the current branch.
+   hunks or lines, enter a summary and commit to the current branch.
 
 GitHub sign-in is currently required to open, clone or create repositories,
 including local repositories. To try GitKitten without touching a real repository,
@@ -140,7 +141,7 @@ commits, and search covers the loaded history. Text diff previews are limited to
 binary files show an indicator. Non-UTF-8 filenames on Unix are not supported.
 
 Existing linked worktrees can be opened. Dedicated worktree, submodule and LFS
-management, line-by-line staging, interactive rebase, inline PR review comments and
+management, interactive rebase, inline PR review comments and
 GitHub Enterprise are not implemented. Rebase is non-interactive and flattens merge
 commits. No force-push action is exposed; pushing a rewritten published branch
 requires a terminal.

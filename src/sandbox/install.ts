@@ -157,6 +157,7 @@ export function installSandbox() {
           return;
         case 'plugin:dialog|open': {
           const title = String((args.options as Args | undefined)?.title ?? '');
+          if (title.includes('clone')) return '/sandbox/clones';
           return title.includes('initialize') ? unique('new-project') : SAMPLE_PATH;
         }
         case 'plugin:dialog|save': {

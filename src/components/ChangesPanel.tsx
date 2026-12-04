@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { CommitSelection } from '../hooks/useCommitSelection';
 import { fileRange } from '../fileSelection';
+import { exclusionRequest } from '../diff';
 import { api } from '../api';
 import { inSandbox } from '../sandbox/flag';
 import { ContextMenu, useContextMenu, type MenuItem } from './ContextMenu';
@@ -95,7 +96,6 @@ export function ChangesPanel({
   const selectedCount = snapshot.files.filter(
     (file) => selected.has(file.path) && !isConflicted(file),
   ).length;
-  const partialCount = snapshot.files.filter((file) => isPartial(file.path)).length;
   const allVisible = selectable.length > 0 && selectable.every((file) => selected.has(file.path));
   const someVisible = selectable.some((file) => selected.has(file.path));
   const conflicts = snapshot.files.some(isConflicted);
@@ -144,10 +144,6 @@ export function ChangesPanel({
 
   return (
     <div className="changes-panel">
-      <div className="inspector-title">
-        <h3>Changes</h3>
-        <span className="badge">{snapshot.files.length}</span>
-      </div>
       <div className="changes-filter">
         <Search size={14} />
         <input
@@ -484,7 +480,7 @@ export function ChangesPanel({
             .map((file) => file.path);
           const hunks = paths
             .filter(isPartial)
-            .map((path) => ({ path, exclude: selection.excluded[path] }));
+            .map((path) => exclusionRequest(path, selection.excluded[path]));
           void onMutate({
             action: 'commit_selected',
             value,
@@ -528,14 +524,7 @@ export function ChangesPanel({
           rows={4}
           disabled={busy || !!snapshot.operation}
         />
-        <div className="composer-hint">
-          <span>
-            {selectedCount} selected
-            {partialCount ? ` · ${partialCount} partial` : ' · full files'}
-          </span>
-          <span>⌘ / Ctrl + Enter</span>
-        </div>
-        <button className="primary wide" disabled={!ready}>
+        <button className="primary wide" disabled={!ready} data-tooltip="⌘ / Ctrl + Enter">
           <Check size={15} />
           <span>
             Commit {selectedCount} {selectedCount === 1 ? 'file' : 'files'} to {snapshot.branch}

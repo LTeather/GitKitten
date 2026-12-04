@@ -182,7 +182,10 @@ test('repository without a first commit still opens working changes', async ({ p
   });
   await page.getByRole('button', { name: /cat \/projects\/cat/ }).click();
   await expect(page.getByRole('heading', { name: 'A fresh start' })).toBeVisible();
-  await expect(page.getByRole('heading', { name: 'Changes', exact: true })).toBeVisible();
+  await expect(page.getByRole('tab', { name: /^Changes/ })).toHaveAttribute(
+    'aria-selected',
+    'true',
+  );
   await expect(page.getByLabel('Commit summary')).toBeVisible();
   await expect(page.getByRole('alert')).toHaveCount(0);
 });
