@@ -1,0 +1,96 @@
+import { Download, FolderOpen, Github, Plus } from 'lucide-react';
+import { desktop } from '../api';
+import type { GitHubAuth } from '../hooks/useGitHubAuth';
+import { repositoryName } from '../paths';
+import { GitHubConnection } from './GitHubConnection';
+
+interface Props {
+  auth: GitHubAuth;
+  recentRepositories: string[];
+  onOpen: () => Promise<void>;
+  onClone: () => void;
+  onInitialize: () => Promise<void>;
+  onDemo: () => void;
+  onRecent: (path: string) => Promise<void>;
+  onGitHub: () => void;
+}
+
+export function Welcome({
+  auth,
+  recentRepositories,
+  onOpen,
+  onClone,
+  onInitialize,
+  onDemo,
+  onRecent,
+  onGitHub,
+}: Props) {
+  const locked = !auth.account;
+  return (
+    <main className="welcome">
+      <div className="welcome-card">
+        <div className="welcome-heading">
+          <img src="/brand/gitkitten-logo.png" alt="GitKitten" />
+          <div>
+            <h1>Welcome to GitKitten</h1>
+            <p>
+              {auth.account
+                ? 'Open a repository to get started.'
+                : 'Sign in to access your repositories.'}
+            </p>
+          </div>
+        </div>
+        {desktop && !auth.account && <GitHubConnection auth={auth} />}
+        <div className="welcome-actions" aria-label="Repository actions">
+          <button disabled={locked} onClick={() => void onOpen()}>
+            <FolderOpen size={21} />
+            <strong>Open a repository</strong>
+            <span>Choose a local folder</span>
+          </button>
+          <button disabled={locked} onClick={onClone}>
+            <Download size={21} />
+            <strong>Clone repository</strong>
+            <span>Download from a remote</span>
+          </button>
+          <button disabled={locked} onClick={() => void onInitialize()}>
+            <Plus size={21} />
+            <strong>New repository</strong>
+            <span>Start in a local folder</span>
+          </button>
+        </div>
+        {auth.account && (
+          <section className="welcome-recent">
+            <div className="recent-heading">
+              <h2>Recent repositories</h2>
+              <button className="text-button" onClick={onGitHub}>
+                <Github size={14} />
+                Browse GitHub
+              </button>
+            </div>
+            {recentRepositories.length ? (
+              <div className="recent-list">
+                {recentRepositories.map((path) => (
+                  <button className="recent-repo" key={path} onClick={() => void onRecent(path)}>
+                    <FolderOpen size={17} />
+                    <div>
+                      <strong>{repositoryName(path)}</strong>
+                      <span>{path}</span>
+                    </div>
+                  </button>
+                ))}
+              </div>
+            ) : (
+              <p className="recent-empty">Your recently opened repositories will appear here.</p>
+            )}
+          </section>
+        )}
+        {!desktop && (
+          <div className="browser-note">
+            <span>Desktop preview</span>
+            <button onClick={onDemo}>Explore the interface →</button>
+          </div>
+        )}
+      </div>
+    </main>
+  );
+}

@@ -1,0 +1,138 @@
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { listen } from '@tauri-apps/api/event';
+import { api, desktop } from '../api';
+import { errorMessage, type Commit, type Mutation, type Snapshot } from '../types';
+
+export function useRepository(reportError: (message: string) => void) {
+  const [path, setPath] = useState('');
+  const [snapshot, setSnapshot] = useState<Snapshot | null>(null);
+  const [commits, setCommits] = useState<Commit[]>([]);
+  const [reference, setReference] = useState('');
+  const [limit, setLimit] = useState(250);
+  const [loading, setLoading] = useState(false);
+  const [busy, setBusy] = useState('');
+  const active = useRef({ path, reference, limit });
+  active.current = { path, reference, limit };
+  const generation = useRef(0);
+  const mutationRunning = useRef(false);
+  const opening = useRef(false);
+  const navigation = useRef(0);
+
+  const refresh = useCallback(async () => {
+    const current = active.current;
+    if (!current.path || !desktop || opening.current) return;
+    const request = ++generation.current;
+    setLoading(true);
+    try {
+      const [next, history] = await Promise.all([
+        api.repository(current.path),
+        api.history(current.path, current.limit, current.reference),
+      ]);
+      if (request === generation.current && current.path === active.current.path) {
+        setSnapshot(next);
+        setCommits(history);
+      }
+    } catch (error) {
+      if (request === generation.current && current.path === active.current.path)
+        reportError(errorMessage(error));
+    } finally {
+      if (request === generation.current) setLoading(false);
+    }
+  }, [reportError]);
+
+  useEffect(() => {
+    void refresh();
+  }, [path, reference, limit, refresh]);
+  useEffect(() => {
+    if (!path || !desktop) return;
+    let timeout: ReturnType<typeof setTimeout>;
+    const schedule = () => {
+      clearTimeout(timeout);
+      timeout = setTimeout(() => void refresh(), 400);
+    };
+    const unlisten = listen<string>('repository-changed', (event) => {
+      if (event.payload === path) schedule();
+    });
+    void api
+      .watch(path)
+      .catch((error) => reportError(`Automatic refresh unavailable: ${errorMessage(error)}`));
+    window.addEventListener('focus', schedule);
+    return () => {
+      clearTimeout(timeout);
+      window.removeEventListener('focus', schedule);
+      void unlisten.then((stop) => stop());
+    };
+  }, [path, refresh, reportError]);
+
+  const open = useCallback(async (nextPath: string) => {
+    const request = ++navigation.current;
+    ++generation.current;
+    opening.current = true;
+    setLoading(true);
+    try {
+      const next = await api.repository(nextPath);
+      const history = await api.history(next.root, 250);
+      if (request !== navigation.current) return;
+      active.current = { path: next.root, reference: '', limit: 250 };
+      setSnapshot(next);
+      setCommits(history);
+      setReference('');
+      setLimit(250);
+      setPath(next.root);
+      return next.root;
+    } finally {
+      if (request === navigation.current) {
+        opening.current = false;
+        setLoading(false);
+      }
+    }
+  }, []);
+
+  const mutate = useCallback(
+    async (request: Mutation): Promise<boolean> => {
+      if (mutationRunning.current || !active.current.path) return false;
+      mutationRunning.current = true;
+      setBusy(request.action.replaceAll('_', ' '));
+      try {
+        await api.mutate(active.current.path, request);
+        return true;
+      } catch (error) {
+        reportError(errorMessage(error));
+        return false;
+      } finally {
+        mutationRunning.current = false;
+        setBusy('');
+        await refresh();
+      }
+    },
+    [refresh, reportError],
+  );
+
+  const close = useCallback(() => {
+    ++generation.current;
+    ++navigation.current;
+    opening.current = false;
+    active.current = { path: '', reference: '', limit: 250 };
+    setPath('');
+    setSnapshot(null);
+    setCommits([]);
+    setReference('');
+    setLoading(false);
+  }, []);
+
+  return {
+    path,
+    snapshot,
+    commits,
+    reference,
+    setReference,
+    loading,
+    busy,
+    open,
+    close,
+    mutate,
+    refresh,
+    hasMore: commits.length >= limit && limit < 50000,
+    loadMore: () => setLimit((value) => Math.min(50000, value + 250)),
+  };
+}

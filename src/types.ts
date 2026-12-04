@@ -1,0 +1,90 @@
+export interface Settings {
+  gitExecutable: string;
+  githubClientId: string;
+  recentRepositories: string[];
+}
+
+export interface GitHubAccount {
+  login: string;
+  avatarUrl: string | null;
+}
+
+export interface Environment {
+  settings: Settings;
+  gitVersion: string | null;
+  gitError: AppError | null;
+}
+
+export interface AppError {
+  code: string;
+  message: string;
+}
+export interface FileChange {
+  path: string;
+  originalPath: string | null;
+  index: string;
+  worktree: string;
+}
+export interface Reference {
+  name: string;
+  oid: string;
+  current: boolean;
+}
+export interface Stash {
+  name: string;
+  message: string;
+}
+export interface Snapshot {
+  root: string;
+  branch: string;
+  files: FileChange[];
+  references: Reference[];
+  stashes: Stash[];
+  operation: string | null;
+  upstream: string | null;
+  ahead: number;
+  behind: number;
+  remotes: string[];
+}
+export interface Commit {
+  oid: string;
+  parents: string[];
+  author: string;
+  email: string;
+  date: string;
+  subject: string;
+}
+export interface CommitDetails {
+  message: string;
+  files: FileChange[];
+}
+export interface Diff {
+  text: string;
+  binary: boolean;
+  truncated: boolean;
+  image?: { before: string | null; after: string | null };
+}
+export type DiffSource = 'staged' | 'unstaged' | 'untracked' | 'working' | 'commit';
+export interface FileSelection {
+  file: FileChange;
+  source: DiffSource;
+  oid?: string;
+}
+export interface Mutation {
+  action: string;
+  value?: string;
+  paths?: string[];
+  force?: boolean;
+}
+
+export const isConflicted = (file: FileChange) =>
+  ['DD', 'AU', 'UD', 'UA', 'DU', 'AA', 'UU'].includes(file.index + file.worktree);
+
+export function errorMessage(error: unknown): string {
+  if (typeof error === 'object' && error && 'message' in error) return String(error.message);
+  return String(error);
+}
+
+export function shortRef(name: string): string {
+  return name.replace(/^refs\/(heads|remotes|tags)\//, '');
+}

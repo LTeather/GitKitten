@@ -1,0 +1,1276 @@
+//! Git is invoked directly, never through a shell. All paths are literal pathspecs.
+use serde::{Deserialize, Serialize};
+use std::{
+    collections::HashMap,
+    path::{Path, PathBuf},
+    process::{Command, Stdio},
+    sync::{Arc, Mutex},
+};
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AppError {
+    pub code: String,
+    pub message: String,
+}
+impl AppError {
+    pub fn new(code: &str, message: impl ToString) -> Self {
+        Self {
+            code: code.into(),
+            message: message.to_string(),
+        }
+    }
+}
+pub type Result<T> = std::result::Result<T, AppError>;
+pub fn io_error(error: impl ToString) -> AppError {
+    AppError::new("io", error)
+}
+
+#[derive(Default)]
+pub struct GitService {
+    pub executable: Mutex<String>,
+    locks: Mutex<HashMap<PathBuf, Arc<Mutex<()>>>>,
+    pub askpass: Mutex<Option<(String, String)>>,
+}
+
+impl GitService {
+    pub fn new(executable: String) -> Self {
+        Self {
+            executable: Mutex::new(executable),
+            ..Default::default()
+        }
+    }
+    pub fn run(&self, cwd: &Path, args: &[&str]) -> Result<Vec<u8>> {
+        self.run_with_index(cwd, args, None)
+    }
+
+    pub(crate) fn run_with_index(
+        &self,
+        cwd: &Path,
+        args: &[&str],
+        index: Option<&Path>,
+    ) -> Result<Vec<u8>> {
+        let executable = self.executable.lock().map_err(io_error)?.clone();
+        let mut command = Command::new(executable);
+        command
+            .current_dir(cwd)
+            .arg("--no-pager")
+            .args(args)
+            .env("GIT_TERMINAL_PROMPT", "0")
+            .env("GCM_INTERACTIVE", "never")
+            .env("LC_ALL", "C")
+            .env("GIT_OPTIONAL_LOCKS", "0")
+            .stdin(Stdio::null());
+        if let Some(index) = index {
+            command.env("GIT_INDEX_FILE", index);
+        }
+        if let Some((endpoint, secret)) = self.askpass.lock().map_err(io_error)?.as_ref() {
+            let executable = std::env::current_exe().map_err(io_error)?;
+            // Git treats ASKPASS as a command; quote only our own executable path.
+            let path = executable.to_string_lossy().replace('\\', "/");
+            command
+                .env("GIT_ASKPASS", format!("\"{path}\" --gitkitten-askpass"))
+                .env("SSH_ASKPASS", format!("\"{path}\" --gitkitten-askpass"))
+                .env("GITKITTEN_ASKPASS_URL", endpoint)
+                .env("GITKITTEN_ASKPASS_SECRET", secret);
+        }
+        #[cfg(windows)]
+        {
+            use std::os::windows::process::CommandExt;
+            command.creation_flags(0x08000000);
+        }
+        let output = command.output().map_err(|e| {
+            AppError::new(
+                "git_unavailable",
+                format!(
+                    "Unable to run Git: {e}. Install Git or select its executable in Settings."
+                ),
+            )
+        })?;
+        let expected_diff_status = args.contains(&"--no-index") && output.status.code() == Some(1);
+        if !output.status.success() && !expected_diff_status {
+            let stderr = String::from_utf8_lossy(&output.stderr);
+            let stdout = String::from_utf8_lossy(&output.stdout);
+            let message = if stderr.trim().is_empty() {
+                stdout.trim()
+            } else {
+                stderr.trim()
+            };
+            return Err(AppError::new(
+                "git_failed",
+                if message.is_empty() {
+                    "Git could not complete this operation."
+                } else {
+                    message
+                },
+            ));
+        }
+        Ok(output.stdout)
+    }
+    pub fn text(&self, cwd: &Path, args: &[&str]) -> Result<String> {
+        Ok(String::from_utf8_lossy(&self.run(cwd, args)?)
+            .trim_end()
+            .into())
+    }
+    pub fn root(&self, path: &str) -> Result<PathBuf> {
+        let root = self.text(Path::new(path), &["rev-parse", "--show-toplevel"])?;
+        std::fs::canonicalize(root).map_err(io_error)
+    }
+    pub fn lock_for(&self, root: &Path) -> Result<Arc<Mutex<()>>> {
+        let common = self.text(
+            root,
+            &["rev-parse", "--path-format=absolute", "--git-common-dir"],
+        )?;
+        let key = std::fs::canonicalize(common).map_err(io_error)?;
+        Ok(self
+            .locks
+            .lock()
+            .map_err(io_error)?
+            .entry(key)
+            .or_default()
+            .clone())
+    }
+    pub fn snapshot(&self, path: &str) -> Result<Snapshot> {
+        let root = self.root(path)?;
+        let status = self.run(
+            &root,
+            &["status", "--porcelain=v1", "-z", "--untracked-files=all"],
+        )?;
+        let branch = self
+            .text(&root, &["symbolic-ref", "--quiet", "--short", "HEAD"])
+            .unwrap_or_else(|_| "Detached HEAD".into());
+        let refs_text = self.text(
+            &root,
+            &[
+                "for-each-ref",
+                "--format=%(refname)%00%(objectname)%00%(HEAD)",
+                "refs/heads",
+                "refs/remotes",
+                "refs/tags",
+            ],
+        )?;
+        let references = refs_text
+            .lines()
+            .filter_map(|line| {
+                let fields: Vec<_> = line.split('\0').collect();
+                (fields.len() == 3).then(|| Reference {
+                    name: fields[0].into(),
+                    oid: fields[1].into(),
+                    current: fields[2] == "*",
+                })
+            })
+            .collect();
+        let stash_text = self.text(&root, &["stash", "list", "--format=%gd%x00%gs"])?;
+        let stashes = stash_text
+            .lines()
+            .filter_map(|line| {
+                line.split_once('\0').map(|(name, message)| Stash {
+                    name: name.into(),
+                    message: message.into(),
+                })
+            })
+            .collect();
+        let git_dir = PathBuf::from(self.text(&root, &["rev-parse", "--absolute-git-dir"])?);
+        let operation = if git_dir.join("MERGE_HEAD").exists() {
+            Some("merge")
+        } else if git_dir.join("rebase-merge").exists() || git_dir.join("rebase-apply").exists() {
+            Some("rebase")
+        } else if git_dir.join("CHERRY_PICK_HEAD").exists() {
+            Some("cherry-pick")
+        } else if git_dir.join("REVERT_HEAD").exists() {
+            Some("revert")
+        } else {
+            None
+        };
+        let upstream = self
+            .text(&root, &["rev-parse", "--abbrev-ref", "@{upstream}"])
+            .ok();
+        let counts = self
+            .text(
+                &root,
+                &["rev-list", "--left-right", "--count", "HEAD...@{upstream}"],
+            )
+            .unwrap_or_default();
+        let mut counts = counts
+            .split_whitespace()
+            .map(|s| s.parse::<u32>().unwrap_or(0));
+        let ahead = counts.next().unwrap_or(0);
+        let behind = counts.next().unwrap_or(0);
+        let remotes = self
+            .text(&root, &["remote"])?
+            .lines()
+            .map(str::to_owned)
+            .collect();
+        Ok(Snapshot {
+            root: root.to_string_lossy().into(),
+            branch,
+            files: parse_status(&status)?,
+            references,
+            stashes,
+            operation: operation.map(str::to_owned),
+            upstream,
+            ahead,
+            behind,
+            remotes,
+        })
+    }
+    pub fn history(
+        &self,
+        path: &str,
+        limit: usize,
+        reference: Option<&str>,
+    ) -> Result<Vec<Commit>> {
+        let root = self.root(path)?;
+        let has_head = self
+            .run(&root, &["rev-parse", "--verify", "HEAD^{commit}"])
+            .is_ok();
+        let count = format!("--max-count={}", limit.clamp(1, 50000));
+        let mut args = vec![
+            "log",
+            "--topo-order",
+            "-z",
+            "--format=%H%x00%P%x00%an%x00%ae%x00%aI%x00%s",
+            &count,
+        ];
+        if let Some(reference) = reference.filter(|s| !s.is_empty()) {
+            validate_ref(reference)?;
+            args.push(reference);
+        } else {
+            // Tool checkpoints (for example refs/codex/*) are not user history.
+            // They may exist before the repository's first actual commit.
+            let visible_refs = self.text(
+                &root,
+                &[
+                    "for-each-ref",
+                    "--format=%(refname)",
+                    "refs/heads",
+                    "refs/remotes",
+                    "refs/tags",
+                ],
+            )?;
+            if !has_head && visible_refs.is_empty() {
+                return Ok(vec![]);
+            }
+            args.extend(["--branches", "--remotes", "--tags"]);
+            // Include detached HEAD commits, but never pass an unborn HEAD to log.
+            if has_head {
+                args.push("HEAD");
+            }
+        }
+        args.push("--");
+        let bytes = self.run(&root, &args)?;
+        Ok(parse_history(&bytes))
+    }
+    pub fn details(&self, path: &str, oid: &str) -> Result<CommitDetails> {
+        validate_oid(oid)?;
+        let root = self.root(path)?;
+        let message = self.text(&root, &["show", "-s", "--format=%B", oid, "--"])?;
+        // Diff against first parent; --root also makes the initial commit inspectable.
+        let names = self.run(
+            &root,
+            &[
+                "diff-tree",
+                "--root",
+                "--no-commit-id",
+                "--name-status",
+                "--no-renames",
+                "-r",
+                "--first-parent",
+                "-m",
+                "-z",
+                oid,
+                "--",
+            ],
+        )?;
+        let fields: Vec<_> = names.split(|b| *b == 0).collect();
+        let files = fields
+            .chunks(2)
+            .filter(|f| f.len() == 2 && !f[1].is_empty())
+            .map(|f| FileChange {
+                path: String::from_utf8_lossy(f[1]).into(),
+                original_path: None,
+                index: String::from_utf8_lossy(f[0]).into(),
+                worktree: " ".into(),
+            })
+            .collect();
+        Ok(CommitDetails { message, files })
+    }
+    pub fn diff(&self, path: &str, file: &str, source: &str, oid: Option<&str>) -> Result<Diff> {
+        let root = self.root(path)?;
+        validate_file_path(file)?;
+        if let Some(mime) = crate::image_preview::mime_type(file) {
+            return crate::image_preview::load(self, &root, file, source, oid, mime);
+        }
+        let literal_file = format!(":(literal){file}");
+        let bytes = match source {
+            "untracked" => {
+                let target = std::fs::canonicalize(root.join(file)).map_err(io_error)?;
+                if !target.starts_with(&root) {
+                    return Err(AppError::new(
+                        "invalid_path",
+                        "File is outside the repository",
+                    ));
+                }
+                let metadata = std::fs::metadata(&target).map_err(io_error)?;
+                if metadata.len() > 2_000_000 {
+                    return Ok(Diff {
+                        text: "File exceeds the 2 MB preview limit.".into(),
+                        binary: false,
+                        truncated: true,
+                        image: None,
+                    });
+                }
+                std::fs::read(target).map_err(io_error)?
+            }
+            "commit" => {
+                let oid =
+                    oid.ok_or_else(|| AppError::new("invalid_request", "Commit is required"))?;
+                validate_oid(oid)?;
+                self.run(
+                    &root,
+                    &[
+                        "show",
+                        "--format=",
+                        "--first-parent",
+                        "--no-ext-diff",
+                        "--no-textconv",
+                        "--no-renames",
+                        oid,
+                        "--",
+                        &literal_file,
+                    ],
+                )?
+            }
+            "working" => {
+                if self
+                    .run(&root, &["rev-parse", "--verify", "HEAD^{commit}"])
+                    .is_ok()
+                {
+                    self.run(
+                        &root,
+                        &[
+                            "diff",
+                            "--no-ext-diff",
+                            "--no-textconv",
+                            "--no-renames",
+                            "HEAD",
+                            "--",
+                            &literal_file,
+                        ],
+                    )?
+                } else {
+                    self.run(
+                        &root,
+                        &[
+                            "diff",
+                            "--no-index",
+                            "--no-ext-diff",
+                            "--no-textconv",
+                            "--",
+                            "/dev/null",
+                            file,
+                        ],
+                    )?
+                }
+            }
+            "staged" => self.run(
+                &root,
+                &[
+                    "diff",
+                    "--cached",
+                    "--no-ext-diff",
+                    "--no-textconv",
+                    "--no-renames",
+                    "--",
+                    &literal_file,
+                ],
+            )?,
+            "unstaged" => self.run(
+                &root,
+                &[
+                    "diff",
+                    "--no-ext-diff",
+                    "--no-textconv",
+                    "--no-renames",
+                    "--",
+                    &literal_file,
+                ],
+            )?,
+            _ => return Err(AppError::new("invalid_request", "Unknown diff source")),
+        };
+        let binary = bytes.contains(&0)
+            || bytes
+                .windows(b"Binary files ".len())
+                .any(|window| window == b"Binary files ");
+        let truncated = bytes.len() > 2_000_000;
+        let text = if binary {
+            "Binary file — no text preview available.".into()
+        } else {
+            String::from_utf8_lossy(&bytes[..bytes.len().min(2_000_000)]).into()
+        };
+        Ok(Diff {
+            text,
+            binary,
+            truncated,
+            image: None,
+        })
+    }
+    pub fn mutate(&self, path: &str, request: Mutation) -> Result<String> {
+        let root = self.root(path)?;
+        let lock = self.lock_for(&root)?;
+        let _guard = lock.lock().map_err(io_error)?;
+        let snapshot = self.snapshot(path)?;
+        if snapshot.operation.is_some()
+            && !matches!(
+                request.action.as_str(),
+                "stage" | "unstage" | "merge_continue" | "merge_abort" | "mergetool"
+            )
+        {
+            return Err(AppError::new(
+                "operation_in_progress",
+                "Finish or abort the current Git operation first.",
+            ));
+        }
+        let value = request.value.as_deref().unwrap_or("");
+        if request.action == "commit_selected" {
+            return crate::selected_commit::commit(self, &root, &snapshot, value, &request.paths);
+        }
+        let files: Vec<&str> = request.paths.iter().map(String::as_str).collect();
+        // Scope literal matching to user-selected files. A global literal mode is
+        // inherited by Git's internal commands and breaks stash's own pathspecs.
+        let literal_files: Vec<String> = request
+            .paths
+            .iter()
+            .map(|path| format!(":(literal){path}"))
+            .collect();
+        let mut args: Vec<&str> = match request.action.as_str() {
+            "stage" => vec!["add", "--"],
+            "unstage" => {
+                if self.run(&root, &["rev-parse", "--verify", "HEAD"]).is_ok() {
+                    vec!["restore", "--staged", "--"]
+                } else {
+                    vec!["rm", "--cached", "-r", "--ignore-unmatch", "--"]
+                }
+            }
+            "discard" => {
+                if files.iter().any(|path| {
+                    !snapshot
+                        .files
+                        .iter()
+                        .any(|f| f.path == *path && f.index != "?")
+                }) {
+                    return Err(AppError::new(
+                        "invalid_request",
+                        "Only tracked changes can be discarded.",
+                    ));
+                }
+                vec!["restore", "--worktree", "--"]
+            }
+            "commit" => {
+                if value.trim().is_empty() {
+                    return Err(AppError::new(
+                        "invalid_request",
+                        "A commit message is required.",
+                    ));
+                }
+                vec!["-c", "core.editor=true", "commit", "-m", value]
+            }
+            "branch_create" => {
+                self.check_branch(&root, value)?;
+                vec!["switch", "-c", value]
+            }
+            "checkout" => {
+                validate_ref(value)?;
+                vec!["switch", value]
+            }
+            "checkout_remote" => {
+                if !value.starts_with("refs/remotes/")
+                    || value.ends_with("/HEAD")
+                    || !snapshot
+                        .references
+                        .iter()
+                        .any(|reference| reference.name == value)
+                {
+                    return Err(AppError::new(
+                        "invalid_ref",
+                        "Choose an existing remote branch.",
+                    ));
+                }
+                vec!["switch", "--track", value]
+            }
+            "branch_delete" => {
+                validate_ref(value)?;
+                if request.force {
+                    vec!["branch", "-D", value]
+                } else {
+                    vec!["branch", "-d", value]
+                }
+            }
+            "tag_create" => {
+                validate_ref(value)?;
+                vec!["tag", value]
+            }
+            "tag_delete" => {
+                validate_ref(value)?;
+                vec!["tag", "-d", value]
+            }
+            "fetch" => {
+                if value.is_empty() {
+                    vec!["fetch", "--all", "--prune"]
+                } else if snapshot.remotes.iter().any(|remote| remote == value) {
+                    vec!["fetch", "--prune", value]
+                } else {
+                    return Err(AppError::new(
+                        "invalid_request",
+                        "Select a configured remote.",
+                    ));
+                }
+            }
+            "pull" => vec!["pull", "--ff-only"],
+            "pull_merge" => vec!["-c", "core.editor=true", "pull", "--no-rebase", "--no-edit"],
+            "push" => {
+                if snapshot.upstream.is_some() {
+                    vec!["push"]
+                } else {
+                    validate_ref(value)?;
+                    if !snapshot.remotes.iter().any(|r| r == value) {
+                        return Err(AppError::new(
+                            "invalid_request",
+                            "Select a configured remote.",
+                        ));
+                    }
+                    vec!["push", "--set-upstream", value, "HEAD"]
+                }
+            }
+            "merge" => {
+                validate_ref(value)?;
+                vec!["merge", "--no-edit", value]
+            }
+            "merge_abort" => {
+                if snapshot.operation.as_deref() != Some("merge") {
+                    return Err(AppError::new("invalid_request", "No merge is in progress."));
+                }
+                vec!["merge", "--abort"]
+            }
+            "merge_continue" => {
+                if snapshot.operation.as_deref() != Some("merge") {
+                    return Err(AppError::new("invalid_request", "Only merge continuation is supported. Complete other operations in your terminal."));
+                }
+                vec!["-c", "core.editor=true", "commit", "--no-edit"]
+            }
+            "mergetool" => {
+                if !files.iter().all(|p| {
+                    snapshot
+                        .files
+                        .iter()
+                        .any(|f| f.path == *p && f.conflicted())
+                }) {
+                    return Err(AppError::new(
+                        "invalid_request",
+                        "Choose a conflicted file.",
+                    ));
+                }
+                vec!["mergetool", "--no-prompt", "--"]
+            }
+            "stash_save" => vec![
+                "stash",
+                "push",
+                "--include-untracked",
+                "-m",
+                if value.is_empty() {
+                    "GitKitten stash"
+                } else {
+                    value
+                },
+            ],
+            "stash_apply" | "stash_pop" | "stash_drop" => {
+                if !snapshot.stashes.iter().any(|s| s.name == value) {
+                    return Err(AppError::new("invalid_request", "Stash no longer exists."));
+                }
+                vec![
+                    "stash",
+                    match request.action.as_str() {
+                        "stash_apply" => "apply",
+                        "stash_pop" => "pop",
+                        _ => "drop",
+                    },
+                    value,
+                ]
+            }
+            _ => {
+                return Err(AppError::new(
+                    "invalid_request",
+                    "Unsupported Git operation",
+                ))
+            }
+        };
+        if matches!(
+            request.action.as_str(),
+            "stage" | "unstage" | "discard" | "mergetool"
+        ) {
+            if files.is_empty() {
+                return Err(AppError::new(
+                    "invalid_request",
+                    "Select at least one file.",
+                ));
+            }
+            for file in &files {
+                if !snapshot
+                    .files
+                    .iter()
+                    .any(|f| f.path == *file || f.original_path.as_deref() == Some(file))
+                {
+                    return Err(AppError::new(
+                        "invalid_request",
+                        "The selected file is no longer in the change list.",
+                    ));
+                }
+            }
+            args.extend(literal_files.iter().map(String::as_str));
+        }
+        self.text(&root, &args)
+    }
+    fn check_branch(&self, root: &Path, value: &str) -> Result<()> {
+        validate_ref(value)?;
+        self.run(root, &["check-ref-format", "--branch", value])
+            .map(|_| ())
+    }
+}
+
+fn validate_ref(value: &str) -> Result<()> {
+    if value.is_empty() || value.starts_with('-') || value.chars().any(char::is_control) {
+        return Err(AppError::new("invalid_ref", "Invalid reference name"));
+    }
+    Ok(())
+}
+pub fn validate_oid(value: &str) -> Result<()> {
+    if !matches!(value.len(), 40 | 64) || !value.bytes().all(|b| b.is_ascii_hexdigit()) {
+        return Err(AppError::new(
+            "invalid_oid",
+            "Expected a full commit object ID",
+        ));
+    }
+    Ok(())
+}
+
+pub(crate) fn validate_file_path(file: &str) -> Result<()> {
+    if file.is_empty()
+        || Path::new(file).components().any(|part| {
+            matches!(
+                part,
+                std::path::Component::ParentDir
+                    | std::path::Component::RootDir
+                    | std::path::Component::Prefix(_)
+            )
+        })
+    {
+        return Err(AppError::new(
+            "invalid_path",
+            "Choose a file inside the repository.",
+        ));
+    }
+    Ok(())
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct FileChange {
+    pub path: String,
+    pub original_path: Option<String>,
+    pub index: String,
+    pub worktree: String,
+}
+impl FileChange {
+    pub fn conflicted(&self) -> bool {
+        matches!(
+            format!("{}{}", self.index, self.worktree).as_str(),
+            "DD" | "AU" | "UD" | "UA" | "DU" | "AA" | "UU"
+        )
+    }
+}
+#[derive(Serialize)]
+pub struct Reference {
+    name: String,
+    oid: String,
+    current: bool,
+}
+#[derive(Serialize)]
+pub struct Stash {
+    name: String,
+    message: String,
+}
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Snapshot {
+    pub root: String,
+    pub branch: String,
+    pub files: Vec<FileChange>,
+    pub references: Vec<Reference>,
+    pub stashes: Vec<Stash>,
+    pub operation: Option<String>,
+    pub upstream: Option<String>,
+    pub ahead: u32,
+    pub behind: u32,
+    pub remotes: Vec<String>,
+}
+#[derive(Debug, Serialize)]
+pub struct Commit {
+    pub oid: String,
+    pub parents: Vec<String>,
+    pub author: String,
+    pub email: String,
+    pub date: String,
+    pub subject: String,
+}
+#[derive(Serialize)]
+pub struct CommitDetails {
+    pub message: String,
+    pub files: Vec<FileChange>,
+}
+#[derive(Serialize)]
+pub struct Diff {
+    pub text: String,
+    pub binary: bool,
+    pub truncated: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub image: Option<crate::image_preview::ImageComparison>,
+}
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Mutation {
+    pub action: String,
+    pub value: Option<String>,
+    #[serde(default)]
+    pub paths: Vec<String>,
+    #[serde(default)]
+    pub force: bool,
+}
+
+fn decode_path(bytes: &[u8]) -> Result<String> {
+    std::str::from_utf8(bytes).map(str::to_owned).map_err(|_| {
+        AppError::new("unsupported_filename", "This repository contains a non-UTF-8 filename. Use Git directly for that file; GitKitten cannot safely address it.")
+    })
+}
+
+fn parse_status(bytes: &[u8]) -> Result<Vec<FileChange>> {
+    let mut entries = bytes.split(|b| *b == 0);
+    let mut result = vec![];
+    while let Some(entry) = entries.next() {
+        if entry.len() < 4 {
+            continue;
+        }
+        let rename = matches!(entry[0], b'R' | b'C') || matches!(entry[1], b'R' | b'C');
+        let original_path = if rename {
+            entries.next().map(decode_path).transpose()?
+        } else {
+            None
+        };
+        result.push(FileChange {
+            path: decode_path(&entry[3..])?,
+            original_path,
+            index: (entry[0] as char).to_string(),
+            worktree: (entry[1] as char).to_string(),
+        });
+    }
+    Ok(result)
+}
+fn parse_history(bytes: &[u8]) -> Vec<Commit> {
+    let fields: Vec<_> = bytes.split(|b| *b == 0).collect();
+    fields
+        .chunks(6)
+        .filter(|f| f.len() == 6 && !f[0].is_empty())
+        .map(|f| {
+            let field = |i: usize| String::from_utf8_lossy(f[i]).to_string();
+            Commit {
+                oid: field(0),
+                parents: field(1).split_whitespace().map(str::to_owned).collect(),
+                author: field(2),
+                email: field(3),
+                date: field(4),
+                subject: field(5),
+            }
+        })
+        .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    fn repo() -> (tempfile::TempDir, GitService) {
+        let dir = tempfile::tempdir().unwrap();
+        let git = GitService::new("git".into());
+        git.run(dir.path(), &["init", "-b", "main"]).unwrap();
+        git.run(dir.path(), &["config", "user.name", "Test User"])
+            .unwrap();
+        git.run(dir.path(), &["config", "user.email", "test@example.com"])
+            .unwrap();
+        (dir, git)
+    }
+    fn request(action: &str, value: Option<&str>, paths: &[&str]) -> Mutation {
+        Mutation {
+            action: action.into(),
+            value: value.map(str::to_owned),
+            paths: paths.iter().map(|p| p.to_string()).collect(),
+            force: false,
+        }
+    }
+    #[test]
+    fn nul_status_preserves_names_and_renames() {
+        let files =
+            parse_status(b"R  new\nname\0old name\0?? kitten \xf0\x9f\x90\x88\0UU conflict\0")
+                .unwrap();
+        assert_eq!(files.len(), 3);
+        assert_eq!(files[0].path, "new\nname");
+        assert_eq!(files[0].original_path.as_deref(), Some("old name"));
+        assert!(files[2].conflicted());
+        assert!(parse_status(b"?? invalid-\xff\0").is_err());
+    }
+    #[test]
+    fn empty_repo_stage_unstage_commit_and_history() {
+        let (dir, git) = repo();
+        let path = dir.path().to_str().unwrap();
+        assert!(git.history(path, 200, None).unwrap().is_empty());
+        std::fs::write(dir.path().join("cat space.txt"), "hello\n").unwrap();
+        git.mutate(path, request("stage", None, &["cat space.txt"]))
+            .unwrap();
+        git.mutate(path, request("unstage", None, &["cat space.txt"]))
+            .unwrap();
+        assert_eq!(git.snapshot(path).unwrap().files[0].index, "?");
+        git.mutate(path, request("stage", None, &["cat space.txt"]))
+            .unwrap();
+        git.mutate(path, request("commit", Some("First kitten"), &[]))
+            .unwrap();
+        let commits = git.history(path, 200, None).unwrap();
+        assert_eq!(commits.len(), 1);
+        assert_eq!(commits[0].subject, "First kitten");
+        assert_eq!(git.details(path, &commits[0].oid).unwrap().files.len(), 1);
+        assert!(git
+            .diff(path, "cat space.txt", "commit", Some(&commits[0].oid))
+            .unwrap()
+            .text
+            .contains("+hello"));
+        assert!(git
+            .mutate(path, request("branch_create", Some("--help"), &[]))
+            .is_err());
+    }
+
+    #[test]
+    fn unborn_head_ignores_tool_checkpoints_but_shows_remote_history() {
+        let (dir, git) = repo();
+        let path = dir.path().to_str().unwrap();
+        // Create an unreachable commit without creating main, as checkpoint tools do.
+        let tree = git.text(dir.path(), &["mktree"]).unwrap();
+        let checkpoint = git
+            .text(
+                dir.path(),
+                &["commit-tree", &tree, "-m", "Internal checkpoint"],
+            )
+            .unwrap();
+        git.run(
+            dir.path(),
+            &["update-ref", "refs/codex/checkpoint", &checkpoint],
+        )
+        .unwrap();
+        assert!(git
+            .run(dir.path(), &["rev-parse", "--verify", "HEAD"])
+            .is_err());
+        assert!(git.history(path, 200, None).unwrap().is_empty());
+        assert_eq!(git.snapshot(path).unwrap().branch, "main");
+        // Remote-only repositories still have useful history before local checkout.
+        git.run(
+            dir.path(),
+            &["update-ref", "refs/remotes/origin/main", &checkpoint],
+        )
+        .unwrap();
+        let history = git.history(path, 200, None).unwrap();
+        assert_eq!(history.len(), 1);
+        assert_eq!(history[0].oid, checkpoint);
+    }
+
+    #[test]
+    fn graph_excludes_unrelated_tool_commits_and_keeps_detached_head() {
+        let (dir, git) = repo();
+        let path = dir.path().to_str().unwrap();
+        let tree = git.text(dir.path(), &["mktree"]).unwrap();
+        let checkpoint = git
+            .text(
+                dir.path(),
+                &["commit-tree", &tree, "-m", "Internal checkpoint"],
+            )
+            .unwrap();
+        let user_commit = git
+            .text(dir.path(), &["commit-tree", &tree, "-m", "Actual history"])
+            .unwrap();
+        git.run(
+            dir.path(),
+            &["update-ref", "refs/codex/checkpoint", &checkpoint],
+        )
+        .unwrap();
+        git.run(dir.path(), &["update-ref", "refs/heads/main", &user_commit])
+            .unwrap();
+        assert_eq!(git.history(path, 200, None).unwrap().len(), 1);
+        let detached = git
+            .text(dir.path(), &["commit-tree", &tree, "-m", "Detached work"])
+            .unwrap();
+        git.run(dir.path(), &["switch", "--detach", &detached])
+            .unwrap();
+        let history = git.history(path, 200, None).unwrap();
+        assert_eq!(history.len(), 2);
+        assert!(history.iter().any(|commit| commit.oid == detached));
+        assert!(!history.iter().any(|commit| commit.oid == checkpoint));
+        let filtered = git.history(path, 200, Some("refs/heads/main")).unwrap();
+        assert_eq!(filtered.len(), 1);
+        assert_eq!(filtered[0].oid, user_commit);
+    }
+    #[test]
+    fn merge_conflict_can_be_resolved_and_continued() {
+        let (dir, git) = repo();
+        let path = dir.path().to_str().unwrap();
+        let write_commit = |text: &str| {
+            std::fs::write(dir.path().join("cat"), text).unwrap();
+            git.mutate(path, request("stage", None, &["cat"])).unwrap();
+            git.mutate(path, request("commit", Some(text), &[]))
+                .unwrap();
+        };
+        write_commit("base");
+        git.mutate(path, request("branch_create", Some("feature"), &[]))
+            .unwrap();
+        write_commit("feature");
+        git.mutate(path, request("checkout", Some("main"), &[]))
+            .unwrap();
+        write_commit("main");
+        assert!(git
+            .mutate(path, request("merge", Some("feature"), &[]))
+            .is_err());
+        assert_eq!(
+            git.snapshot(path).unwrap().operation.as_deref(),
+            Some("merge")
+        );
+        assert!(git
+            .mutate(path, request("checkout", Some("feature"), &[]))
+            .is_err());
+        std::fs::write(dir.path().join("cat"), "resolved").unwrap();
+        git.mutate(path, request("stage", None, &["cat"])).unwrap();
+        git.mutate(path, request("merge_continue", None, &[]))
+            .unwrap();
+        assert!(git.snapshot(path).unwrap().operation.is_none());
+        assert_eq!(git.history(path, 10, None).unwrap()[0].parents.len(), 2);
+    }
+    #[test]
+    fn remote_roundtrip() {
+        let (dir, git) = repo();
+        let remote = tempfile::tempdir().unwrap();
+        git.run(remote.path(), &["init", "--bare"]).unwrap();
+        git.run(
+            dir.path(),
+            &["remote", "add", "origin", remote.path().to_str().unwrap()],
+        )
+        .unwrap();
+        std::fs::write(dir.path().join("cat"), "hello").unwrap();
+        let path = dir.path().to_str().unwrap();
+        git.mutate(path, request("stage", None, &["cat"])).unwrap();
+        git.mutate(path, request("commit", Some("hello"), &[]))
+            .unwrap();
+        git.mutate(path, request("push", Some("origin"), &[]))
+            .unwrap();
+        git.mutate(path, request("fetch", None, &[])).unwrap();
+        assert_eq!(
+            git.snapshot(path).unwrap().upstream.as_deref(),
+            Some("origin/main")
+        );
+    }
+
+    #[test]
+    fn renamed_files_binary_previews_stashes_and_linked_worktrees() {
+        let (dir, git) = repo();
+        let path = dir.path().to_str().unwrap();
+        std::fs::write(dir.path().join("old name"), "original\n").unwrap();
+        std::fs::write(dir.path().join("binary"), [0u8, 1, 2]).unwrap();
+        git.mutate(path, request("stage", None, &["old name", "binary"]))
+            .unwrap();
+        git.mutate(path, request("commit", Some("Initial files"), &[]))
+            .unwrap();
+        git.run(dir.path(), &["mv", "old name", "kitten 🐈.txt"])
+            .unwrap();
+        std::fs::write(dir.path().join("kitten 🐈.txt"), "changed\n").unwrap();
+        // Staging an already-indexed rename must not re-add its deleted source.
+        git.mutate(path, request("stage", None, &["kitten 🐈.txt"]))
+            .unwrap();
+        git.mutate(
+            path,
+            request("unstage", None, &["kitten 🐈.txt", "old name"]),
+        )
+        .unwrap();
+        git.mutate(path, request("stash_save", Some("rename in progress"), &[]))
+            .unwrap();
+        let stashed_status = git.snapshot(path).unwrap();
+        assert!(
+            stashed_status.files.is_empty(),
+            "Unexpected changes after stash: {:?}",
+            stashed_status.files
+        );
+        git.mutate(path, request("stash_pop", Some("stash@{0}"), &[]))
+            .unwrap();
+        assert!(!git.snapshot(path).unwrap().files.is_empty());
+        std::fs::write(dir.path().join("binary"), [0u8, 5, 6]).unwrap();
+        assert!(git.diff(path, "binary", "unstaged", None).unwrap().binary);
+        let worktree_parent = tempfile::tempdir().unwrap();
+        let worktree = worktree_parent.path().join("linked");
+        git.run(
+            dir.path(),
+            &[
+                "worktree",
+                "add",
+                "-b",
+                "linked",
+                worktree.to_str().unwrap(),
+            ],
+        )
+        .unwrap();
+        let linked = git.snapshot(worktree.to_str().unwrap()).unwrap();
+        assert_eq!(linked.branch, "linked");
+        assert!(Arc::ptr_eq(
+            &git.lock_for(dir.path()).unwrap(),
+            &git.lock_for(&worktree).unwrap()
+        ));
+    }
+
+    #[test]
+    fn large_untracked_files_have_explicit_preview_limit() {
+        let (dir, git) = repo();
+        std::fs::write(dir.path().join("large.txt"), vec![b'a'; 2_000_001]).unwrap();
+        let diff = git
+            .diff(dir.path().to_str().unwrap(), "large.txt", "untracked", None)
+            .unwrap();
+        assert!(diff.truncated);
+        assert!(diff.text.contains("2 MB"));
+    }
+
+    #[test]
+    fn selected_commit_preserves_unchecked_staging_and_worktree() {
+        let (dir, git) = repo();
+        let path = dir.path().to_str().unwrap();
+        for name in ["selected.txt", "unchecked.txt"] {
+            std::fs::write(dir.path().join(name), "base\n").unwrap();
+        }
+        git.mutate(
+            path,
+            request("stage", None, &["selected.txt", "unchecked.txt"]),
+        )
+        .unwrap();
+        git.mutate(path, request("commit", Some("Base"), &[]))
+            .unwrap();
+        std::fs::write(dir.path().join("selected.txt"), "selected edit\n").unwrap();
+        std::fs::write(dir.path().join("unchecked.txt"), "staged edit\n").unwrap();
+        git.mutate(path, request("stage", None, &["unchecked.txt"]))
+            .unwrap();
+        std::fs::write(dir.path().join("unchecked.txt"), "unstaged edit\n").unwrap();
+        git.mutate(
+            path,
+            request(
+                "commit_selected",
+                Some("Selected only\n\nDescription"),
+                &["selected.txt"],
+            ),
+        )
+        .unwrap();
+        assert_eq!(
+            git.text(dir.path(), &["show", "HEAD:selected.txt"])
+                .unwrap(),
+            "selected edit"
+        );
+        assert_eq!(
+            git.text(dir.path(), &["show", "HEAD:unchecked.txt"])
+                .unwrap(),
+            "base"
+        );
+        assert_eq!(
+            git.text(dir.path(), &["show", ":unchecked.txt"]).unwrap(),
+            "staged edit"
+        );
+        assert_eq!(
+            std::fs::read_to_string(dir.path().join("unchecked.txt")).unwrap(),
+            "unstaged edit\n"
+        );
+        let files = git.snapshot(path).unwrap().files;
+        assert_eq!(files.len(), 1);
+        assert_eq!(files[0].index, "M");
+        assert_eq!(files[0].worktree, "M");
+    }
+
+    #[test]
+    fn selected_first_commit_and_rename_and_delete() {
+        let (dir, git) = repo();
+        let path = dir.path().to_str().unwrap();
+        std::fs::write(dir.path().join("first.txt"), "hello\n").unwrap();
+        std::fs::write(dir.path().join("unchecked.txt"), "later\n").unwrap();
+        git.mutate(
+            path,
+            request("commit_selected", Some("First"), &["first.txt"]),
+        )
+        .unwrap();
+        assert!(git
+            .run(dir.path(), &["show", "HEAD:unchecked.txt"])
+            .is_err());
+        git.run(dir.path(), &["mv", "first.txt", "renamed.txt"])
+            .unwrap();
+        git.mutate(
+            path,
+            request("commit_selected", Some("Rename"), &["renamed.txt"]),
+        )
+        .unwrap();
+        assert!(git.run(dir.path(), &["show", "HEAD:first.txt"]).is_err());
+        assert_eq!(
+            git.text(dir.path(), &["show", "HEAD:renamed.txt"]).unwrap(),
+            "hello"
+        );
+        std::fs::remove_file(dir.path().join("renamed.txt")).unwrap();
+        git.mutate(
+            path,
+            request("commit_selected", Some("Delete"), &["renamed.txt"]),
+        )
+        .unwrap();
+        assert!(git.run(dir.path(), &["show", "HEAD:renamed.txt"]).is_err());
+        assert!(!dir.path().join(".git/index.lock").exists());
+        assert_eq!(git.snapshot(path).unwrap().files[0].path, "unchecked.txt");
+    }
+
+    #[test]
+    fn rejected_selected_commit_leaves_real_index_unchanged() {
+        let (dir, git) = repo();
+        let path = dir.path().to_str().unwrap();
+        std::fs::write(dir.path().join("file.txt"), "staged\n").unwrap();
+        git.mutate(path, request("stage", None, &["file.txt"]))
+            .unwrap();
+        let original_index = std::fs::read(dir.path().join(".git/index")).unwrap();
+        std::fs::write(dir.path().join("file.txt"), "unstaged\n").unwrap();
+        let hook = dir.path().join(".git/hooks/pre-commit");
+        std::fs::write(&hook, "#!/bin/sh\nexit 1\n").unwrap();
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            std::fs::set_permissions(&hook, std::fs::Permissions::from_mode(0o755)).unwrap();
+        }
+        assert!(git
+            .mutate(
+                path,
+                request("commit_selected", Some("Rejected"), &["file.txt"])
+            )
+            .is_err());
+        assert_eq!(
+            std::fs::read(dir.path().join(".git/index")).unwrap(),
+            original_index
+        );
+        assert_eq!(
+            git.text(dir.path(), &["show", ":file.txt"]).unwrap(),
+            "staged"
+        );
+        assert!(!dir.path().join(".git/index.lock").exists());
+        assert!(git.history(path, 20, None).unwrap().is_empty());
+    }
+
+    #[test]
+    fn working_diff_combines_staged_and_unstaged_content_and_supports_first_commit() {
+        let (dir, git) = repo();
+        let path = dir.path().to_str().unwrap();
+        std::fs::write(dir.path().join("code.ts"), "const value = 1;\n").unwrap();
+        git.mutate(path, request("stage", None, &["code.ts"]))
+            .unwrap();
+        assert!(git
+            .diff(path, "code.ts", "working", None)
+            .unwrap()
+            .text
+            .contains("+const value = 1;"));
+        git.mutate(path, request("commit", Some("Base"), &[]))
+            .unwrap();
+        std::fs::write(dir.path().join("code.ts"), "const value = 2;\n").unwrap();
+        git.mutate(path, request("stage", None, &["code.ts"]))
+            .unwrap();
+        std::fs::write(dir.path().join("code.ts"), "const value = 3;\n").unwrap();
+        let diff = git.diff(path, "code.ts", "working", None).unwrap();
+        assert!(diff.text.contains("-const value = 1;"));
+        assert!(diff.text.contains("+const value = 3;"));
+        assert!(git.diff(path, "../outside.ts", "working", None).is_err());
+    }
+
+    #[test]
+    fn image_preview_reads_worktree_index_and_commit_versions() {
+        use base64::{engine::general_purpose::STANDARD, Engine};
+        let (dir, git) = repo();
+        let path = dir.path().to_str().unwrap();
+        let png = STANDARD.decode("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jv1cAAAAASUVORK5CYII=").unwrap();
+        let data = |bytes: &[u8]| format!("data:image/png;base64,{}", STANDARD.encode(bytes));
+        std::fs::write(dir.path().join("image.png"), &png).unwrap();
+        let added = git
+            .diff(path, "image.png", "untracked", None)
+            .unwrap()
+            .image
+            .unwrap();
+        assert!(added.before.is_none());
+        assert_eq!(added.after, Some(data(&png)));
+        git.mutate(
+            path,
+            request("commit_selected", Some("Image"), &["image.png"]),
+        )
+        .unwrap();
+        let root_commit = git.history(path, 10, None).unwrap()[0].oid.clone();
+        assert!(git
+            .diff(path, "image.png", "commit", Some(&root_commit))
+            .unwrap()
+            .image
+            .unwrap()
+            .before
+            .is_none());
+        let mut staged = png.clone();
+        staged.push(0);
+        std::fs::write(dir.path().join("image.png"), &staged).unwrap();
+        git.mutate(path, request("stage", None, &["image.png"]))
+            .unwrap();
+        let mut working = staged.clone();
+        working.push(1);
+        std::fs::write(dir.path().join("image.png"), &working).unwrap();
+        let staged_preview = git
+            .diff(path, "image.png", "staged", None)
+            .unwrap()
+            .image
+            .unwrap();
+        assert_eq!(staged_preview.before, Some(data(&png)));
+        assert_eq!(staged_preview.after, Some(data(&staged)));
+        let unstaged = git
+            .diff(path, "image.png", "unstaged", None)
+            .unwrap()
+            .image
+            .unwrap();
+        assert_eq!(unstaged.before, Some(data(&staged)));
+        assert_eq!(unstaged.after, Some(data(&working)));
+        git.mutate(
+            path,
+            request("commit_selected", Some("Update image"), &["image.png"]),
+        )
+        .unwrap();
+        let commit = git.history(path, 10, None).unwrap()[0].oid.clone();
+        let historical = git
+            .diff(path, "image.png", "commit", Some(&commit))
+            .unwrap()
+            .image
+            .unwrap();
+        assert_eq!(historical.before, Some(data(&png)));
+        assert_eq!(historical.after, Some(data(&working)));
+        std::fs::remove_file(dir.path().join("image.png")).unwrap();
+        let removed = git
+            .diff(path, "image.png", "working", None)
+            .unwrap()
+            .image
+            .unwrap();
+        assert_eq!(removed.before, Some(data(&working)));
+        assert!(removed.after.is_none());
+        std::fs::write(dir.path().join("large.png"), vec![0; 10_000_001]).unwrap();
+        assert_eq!(
+            git.diff(path, "large.png", "untracked", None)
+                .err()
+                .unwrap()
+                .code,
+            "image_too_large"
+        );
+    }
+}

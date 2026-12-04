@@ -1,0 +1,40 @@
+import { useEffect } from 'react';
+
+/** Native details menus share the same dismissal rules; expandable sections do not. */
+export function useDismissMenus() {
+  useEffect(() => {
+    const openMenus = () =>
+      Array.from(document.querySelectorAll<HTMLDetailsElement>('details[open]')).filter((menu) =>
+        menu.querySelector('.menu-popover'),
+      );
+    const outside = (event: PointerEvent) => {
+      openMenus().forEach((menu) => {
+        if (!menu.contains(event.target as Node)) menu.open = false;
+      });
+    };
+    const selected = (event: MouseEvent) => {
+      const button =
+        event.target instanceof Element ? event.target.closest<HTMLButtonElement>('button') : null;
+      if (button && !button.disabled)
+        openMenus().forEach((menu) => {
+          if (menu.contains(button)) menu.open = false;
+        });
+    };
+    const escape = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape') return;
+      const menus = openMenus();
+      menus.forEach((menu) => {
+        menu.open = false;
+      });
+      menus[0]?.querySelector<HTMLElement>('summary')?.focus();
+    };
+    document.addEventListener('pointerdown', outside);
+    document.addEventListener('click', selected);
+    document.addEventListener('keydown', escape);
+    return () => {
+      document.removeEventListener('pointerdown', outside);
+      document.removeEventListener('click', selected);
+      document.removeEventListener('keydown', escape);
+    };
+  }, []);
+}

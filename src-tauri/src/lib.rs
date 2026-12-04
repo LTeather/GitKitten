@@ -1,0 +1,428 @@
+mod credentials;
+mod git;
+mod github;
+mod image_preview;
+mod selected_commit;
+
+use git::{AppError, GitService, Result};
+use notify::Watcher;
+use serde::{Deserialize, Serialize};
+use serde_json::{json, Value};
+use std::{
+    path::Path,
+    sync::{Arc, Mutex},
+};
+use tauri::{Emitter, Manager, State};
+
+#[derive(Clone, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Settings {
+    #[serde(default = "default_git")]
+    git_executable: String,
+    #[serde(default)]
+    github_client_id: String,
+    #[serde(default)]
+    recent_repositories: Vec<String>,
+}
+fn default_git() -> String {
+    "git".into()
+}
+struct AppState {
+    git: Arc<GitService>,
+    github: github::GitHub,
+    settings: Mutex<Settings>,
+    watcher: Mutex<Option<notify::RecommendedWatcher>>,
+    prompts: Arc<credentials::CredentialPrompts>,
+}
+
+async fn blocking<T: Send + 'static>(
+    work: impl FnOnce() -> Result<T> + Send + 'static,
+) -> Result<T> {
+    tauri::async_runtime::spawn_blocking(work)
+        .await
+        .map_err(git::io_error)?
+}
+
+#[tauri::command]
+async fn environment(state: State<'_, AppState>) -> Result<Value> {
+    let git = state.git.clone();
+    let version = blocking(move || git.text(Path::new("."), &["--version"])).await;
+    let settings = state.settings.lock().map_err(git::io_error)?.clone();
+    Ok(json!({"settings":settings,"gitVersion":version.as_ref().ok(),"gitError":version.err()}))
+}
+
+#[tauri::command]
+fn save_settings(
+    app: tauri::AppHandle,
+    state: State<'_, AppState>,
+    mut settings: Settings,
+) -> Result<()> {
+    if settings.git_executable.trim().is_empty() {
+        settings.git_executable = default_git();
+    }
+    settings.recent_repositories.truncate(20);
+    let directory = app.path().app_config_dir().map_err(git::io_error)?;
+    std::fs::create_dir_all(&directory).map_err(git::io_error)?;
+    // Write a sibling file first so an interrupted write does not truncate settings.
+    let temporary = directory.join("settings.pending.json");
+    std::fs::write(
+        &temporary,
+        serde_json::to_vec_pretty(&settings).map_err(git::io_error)?,
+    )
+    .map_err(git::io_error)?;
+    std::fs::rename(&temporary, directory.join("settings.json")).map_err(git::io_error)?;
+    *state.git.executable.lock().map_err(git::io_error)? = settings.git_executable.clone();
+    *state.settings.lock().map_err(git::io_error)? = settings;
+    Ok(())
+}
+
+#[tauri::command]
+async fn repository(state: State<'_, AppState>, path: String) -> Result<git::Snapshot> {
+    github::require_sign_in()?;
+    let git = state.git.clone();
+    blocking(move || git.snapshot(&path)).await
+}
+#[tauri::command]
+async fn history(
+    state: State<'_, AppState>,
+    path: String,
+    limit: usize,
+    reference: Option<String>,
+) -> Result<Vec<git::Commit>> {
+    let git = state.git.clone();
+    blocking(move || git.history(&path, limit, reference.as_deref())).await
+}
+#[tauri::command]
+async fn commit_details(
+    state: State<'_, AppState>,
+    path: String,
+    oid: String,
+) -> Result<git::CommitDetails> {
+    let git = state.git.clone();
+    blocking(move || git.details(&path, &oid)).await
+}
+#[tauri::command]
+async fn file_diff(
+    state: State<'_, AppState>,
+    path: String,
+    file: String,
+    source: String,
+    oid: Option<String>,
+) -> Result<git::Diff> {
+    let git = state.git.clone();
+    blocking(move || git.diff(&path, &file, &source, oid.as_deref())).await
+}
+#[tauri::command]
+async fn mutate(
+    app: tauri::AppHandle,
+    state: State<'_, AppState>,
+    path: String,
+    request: git::Mutation,
+) -> Result<String> {
+    let git = state.git.clone();
+    let action = request.action.clone();
+    app.emit(
+        "operation-progress",
+        json!({"path":path,"action":action,"running":true}),
+    )
+    .map_err(git::io_error)?;
+    let root = path.clone();
+    let result = blocking(move || git.mutate(&root, request)).await;
+    let _ = app.emit(
+        "operation-progress",
+        json!({"path":path,"action":action,"running":false}),
+    );
+    let _ = app.emit("repository-changed", &path);
+    result
+}
+
+#[tauri::command]
+async fn create_repository(
+    state: State<'_, AppState>,
+    destination: String,
+    remote: Option<String>,
+) -> Result<String> {
+    github::require_sign_in()?;
+    let git = state.git.clone();
+    blocking(move || {
+        let target = Path::new(&destination);
+        if let Some(remote) = remote {
+            let allowed = remote.starts_with("https://")
+                || remote.starts_with("ssh://")
+                || remote.starts_with("git@");
+            if !allowed || remote.chars().any(char::is_control) {
+                return Err(AppError::new(
+                    "invalid_remote",
+                    "Use an HTTPS or SSH clone URL.",
+                ));
+            }
+            let parent = target
+                .parent()
+                .ok_or_else(|| AppError::new("invalid_path", "Select a destination folder."))?;
+            if target.exists()
+                && std::fs::read_dir(target)
+                    .map_err(git::io_error)?
+                    .next()
+                    .is_some()
+            {
+                return Err(AppError::new(
+                    "invalid_path",
+                    "Clone destination must be empty.",
+                ));
+            }
+            git.run(parent, &["clone", "--", &remote, &destination])?;
+        } else {
+            std::fs::create_dir_all(target).map_err(git::io_error)?;
+            git.run(target, &["init", "-b", "main"])?;
+        }
+        Ok(git.root(&destination)?.to_string_lossy().into())
+    })
+    .await
+}
+
+#[tauri::command]
+fn watch_repository(app: tauri::AppHandle, state: State<'_, AppState>, path: String) -> Result<()> {
+    let root = state.git.root(&path)?;
+    let event_path = path.clone();
+    let mut watcher = notify::recommended_watcher(move |event: notify::Result<notify::Event>| {
+        if let Ok(event) = event {
+            // Ignore object writes and locks; status/reference changes still invalidate the UI.
+            if event.paths.iter().all(|path| {
+                path.components().any(|p| p.as_os_str() == "objects")
+                    || path.extension().is_some_and(|e| e == "lock")
+            }) {
+                return;
+            }
+            let _ = app.emit("repository-changed", &event_path);
+        }
+    })
+    .map_err(git::io_error)?;
+    watcher
+        .watch(&root, notify::RecursiveMode::Recursive)
+        .map_err(git::io_error)?;
+    let common = state.git.text(
+        &root,
+        &["rev-parse", "--path-format=absolute", "--git-common-dir"],
+    )?;
+    if !Path::new(&common).starts_with(&root) {
+        watcher
+            .watch(Path::new(&common), notify::RecursiveMode::Recursive)
+            .map_err(git::io_error)?;
+    }
+    *state.watcher.lock().map_err(git::io_error)? = Some(watcher);
+    Ok(())
+}
+
+#[tauri::command]
+async fn github_begin(state: State<'_, AppState>) -> Result<github::DeviceLogin> {
+    // Public application identity is release configuration, never user-facing setup.
+    let client_id = std::env::var("GITKITTEN_GITHUB_CLIENT_ID")
+        .ok()
+        .filter(|value| !value.trim().is_empty())
+        .or_else(|| {
+            option_env!("GITKITTEN_GITHUB_CLIENT_ID")
+                .filter(|value| !value.trim().is_empty())
+                .map(str::to_owned)
+        })
+        .unwrap_or_else(|| github::CLIENT_ID.to_owned());
+    state.github.begin(client_id).await
+}
+#[tauri::command]
+fn github_cancel(state: State<'_, AppState>) -> Result<()> {
+    state.github.cancel()
+}
+#[tauri::command]
+async fn github_poll(state: State<'_, AppState>) -> Result<Value> {
+    state.github.poll().await
+}
+#[tauri::command]
+fn github_sign_out(state: State<'_, AppState>) -> Result<()> {
+    state.github.sign_out()
+}
+#[tauri::command]
+async fn github_get(
+    state: State<'_, AppState>,
+    resource: String,
+    page: u32,
+    owner: Option<String>,
+    repo: Option<String>,
+) -> Result<Value> {
+    state
+        .github
+        .get(&resource, page, owner.as_deref(), repo.as_deref())
+        .await
+}
+#[tauri::command]
+async fn github_remote(state: State<'_, AppState>, path: String) -> Result<Value> {
+    let git = state.git.clone();
+    blocking(move || {
+        let root = git.root(&path)?;
+        for remote in git.text(&root, &["remote"])?.lines() {
+            let url = git.text(&root, &["remote", "get-url", remote])?;
+            if let Some((owner, repo)) = github::parse_remote(&url) {
+                return Ok(json!({"owner":owner,"repo":repo,"remote":remote}));
+            }
+        }
+        Ok(Value::Null)
+    })
+    .await
+}
+#[tauri::command]
+async fn checkout_pr(
+    state: State<'_, AppState>,
+    path: String,
+    remote: String,
+    number: u32,
+) -> Result<()> {
+    let git = state.git.clone();
+    blocking(move || {
+        let root = git.root(&path)?;
+        let lock = git.lock_for(&root)?;
+        let _guard = lock.lock().map_err(git::io_error)?;
+        let snapshot = git.snapshot(&path)?;
+        if snapshot.operation.is_some() || !snapshot.files.is_empty() {
+            return Err(AppError::new(
+                "dirty_worktree",
+                "Commit or stash changes before checking out a PR.",
+            ));
+        }
+        if number == 0 || !snapshot.remotes.contains(&remote) {
+            return Err(AppError::new("invalid_request", "Invalid PR or remote."));
+        }
+        let url = git.text(&root, &["remote", "get-url", &remote])?;
+        if github::parse_remote(&url).is_none() {
+            return Err(AppError::new(
+                "invalid_remote",
+                "Choose a GitHub.com remote.",
+            ));
+        }
+        // Never reset an existing local PR branch; fetching only updates a remote-tracking ref.
+        let tracking = format!("refs/remotes/{remote}/pull/{number}");
+        git.run(
+            &root,
+            &[
+                "fetch",
+                &remote,
+                &format!("+refs/pull/{number}/head:{tracking}"),
+            ],
+        )?;
+        let branch = format!("pr/{number}");
+        if git
+            .run(
+                &root,
+                &["show-ref", "--verify", &format!("refs/heads/{branch}")],
+            )
+            .is_ok()
+        {
+            git.run(&root, &["switch", &branch])?;
+        } else {
+            git.run(&root, &["switch", "--no-track", "-c", &branch, &tracking])?;
+        }
+        Ok(())
+    })
+    .await
+}
+#[tauri::command]
+fn open_url(url: String) -> Result<()> {
+    let parsed = url::Url::parse(&url).map_err(git::io_error)?;
+    if parsed.scheme() != "https"
+        || parsed.host_str() != Some("github.com")
+        || !parsed.username().is_empty()
+        || parsed.password().is_some()
+    {
+        return Err(AppError::new(
+            "invalid_url",
+            "Only HTTPS GitHub.com links can be opened.",
+        ));
+    }
+    open::that(url).map_err(git::io_error)
+}
+#[tauri::command]
+fn credential_answer(state: State<'_, AppState>, id: String, value: Option<String>) -> Result<()> {
+    state.prompts.answer(&id, value)
+}
+
+pub fn run_askpass() -> bool {
+    if std::env::args().nth(1).as_deref() != Some("--gitkitten-askpass") {
+        return false;
+    }
+    if credentials::run_helper().is_err() {
+        std::process::exit(1);
+    }
+    true
+}
+
+#[tauri::command]
+fn updater_configured(app: tauri::AppHandle) -> bool {
+    app.config()
+        .plugins
+        .0
+        .get("updater")
+        .and_then(|config| config.get("pubkey"))
+        .and_then(Value::as_str)
+        .is_some_and(|key| !key.trim().is_empty())
+}
+
+pub fn run() {
+    tauri::Builder::default()
+        .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_updater::Builder::new().build())
+        .plugin(tauri_plugin_process::init())
+        .plugin(
+            tauri_plugin_window_state::Builder::default()
+                .with_state_flags(
+                    tauri_plugin_window_state::StateFlags::SIZE
+                        | tauri_plugin_window_state::StateFlags::POSITION
+                        | tauri_plugin_window_state::StateFlags::MAXIMIZED
+                        | tauri_plugin_window_state::StateFlags::VISIBLE,
+                )
+                .build(),
+        )
+        .setup(|app| {
+            let settings_path = app.path().app_config_dir()?.join("settings.json");
+            let settings: Settings = std::fs::read(settings_path)
+                .ok()
+                .and_then(|s| serde_json::from_slice(&s).ok())
+                .unwrap_or_else(|| Settings {
+                    git_executable: default_git(),
+                    ..Default::default()
+                });
+            let git = Arc::new(GitService::new(settings.git_executable.clone()));
+            let prompts = Arc::new(credentials::CredentialPrompts::default());
+            // If the credential bridge cannot start, normal credential helpers still work.
+            if let Ok(bridge) = credentials::start(app.handle().clone(), prompts.clone()) {
+                *git.askpass.lock().expect("askpass mutex") = Some(bridge);
+            }
+            app.manage(AppState {
+                git,
+                github: github::GitHub::default(),
+                settings: Mutex::new(settings),
+                watcher: Mutex::new(None),
+                prompts,
+            });
+            Ok(())
+        })
+        .invoke_handler(tauri::generate_handler![
+            environment,
+            updater_configured,
+            save_settings,
+            repository,
+            history,
+            commit_details,
+            file_diff,
+            mutate,
+            create_repository,
+            watch_repository,
+            github_begin,
+            github_poll,
+            github_cancel,
+            github_sign_out,
+            github_get,
+            github_remote,
+            checkout_pr,
+            open_url,
+            credential_answer
+        ])
+        .run(tauri::generate_context!())
+        .expect("Unable to start GitKitten");
+}

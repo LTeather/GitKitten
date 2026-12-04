@@ -1,0 +1,234 @@
+// This entry is served only by Playwright's intercepted index.html, never built.
+import { mockIPC } from '@tauri-apps/api/mocks';
+import { emit } from '@tauri-apps/api/event';
+import { demoCommits, demoSnapshot } from '../../src/demo';
+import type { Mutation } from '../../src/types';
+
+const previewSource = `import React from 'react';
+interface Props { title: string }
+/* A multiline
+   preview comment. */
+export const Panel = ({ title }: Props) => <section className="panel">{title}</section>;
+const literal = '<img src=x onerror="doNotExecute()">';
+`;
+const previewPatch = `diff --git a/Settings.tsx b/Settings.tsx
+--- a/Settings.tsx
++++ b/Settings.tsx
+@@ -1,2 +1,2 @@
+-const title = 'Before';
++const title = 'After';
+ export const Panel = () => <section>{title}</section>;
+`;
+const imageData =
+  'data:image/svg+xml;base64,' +
+  btoa(
+    '<svg xmlns="http://www.w3.org/2000/svg" width="96" height="96"><rect x="8" y="8" width="80" height="80" rx="18" fill="#ad98ff"/></svg>',
+  );
+
+const state = {
+  connected: sessionStorage.getItem('fixtureSignedIn') === 'true',
+  pending: false,
+  cancelled: 0,
+  polls: 0,
+  openedUrls: [] as string[],
+  mode: sessionStorage.getItem('fixtureMode') || 'success',
+  credentialAnswered: false,
+  updateMode: new URL(location.href).searchParams.get('updates') || 'disabled',
+  updateChecks: 0,
+  updateInstalls: 0,
+  updateRestarts: 0,
+  commands: [] as string[],
+  mutations: [] as Mutation[],
+  branch: 'main',
+  ahead: demoSnapshot.ahead,
+  behind: demoSnapshot.behind,
+  upstream: demoSnapshot.upstream,
+  committedPaths: [] as string[],
+};
+let finishCredentialOperation: (() => void) | null = null;
+Object.assign(window, { __gitkittenTest: state, isTauri: true });
+
+mockIPC(
+  async (command, args: Record<string, unknown> = {}) => {
+    state.commands.push(command);
+    switch (command) {
+      case 'updater_configured':
+        return state.updateMode !== 'disabled';
+      case 'plugin:updater|check':
+        state.updateChecks++;
+        if (state.updateMode === 'offline') throw new Error('Network unavailable');
+        if (state.updateMode === 'current') return null;
+        return { rid: 77, version: '0.2.0', currentVersion: '0.1.0', rawJson: {} };
+      case 'plugin:updater|download_and_install':
+        state.updateInstalls++;
+        if (state.updateMode === 'bad-signature') throw new Error('Invalid update signature');
+        return;
+      case 'plugin:resources|close':
+        return;
+      case 'plugin:process|restart':
+        state.updateRestarts++;
+        return;
+      case 'environment':
+        return {
+          settings: {
+            gitExecutable: 'git',
+            githubClientId: '',
+            recentRepositories: ['/projects/cat'],
+          },
+          gitVersion: 'git version 2.50.0',
+          gitError: null,
+        };
+      case 'repository':
+        return {
+          ...demoSnapshot,
+          root: args.path,
+          branch: state.branch,
+          ahead: state.ahead,
+          behind: state.behind,
+          upstream: state.upstream,
+          references: demoSnapshot.references.map((ref) => ({
+            ...ref,
+            current: ref.name === `refs/heads/${state.branch}`,
+          })),
+          files: (state.mode === 'syntax-preview'
+            ? [
+                { path: 'src/Panel.tsx', originalPath: null, index: '?', worktree: '?' },
+                { path: 'src/Settings.tsx', originalPath: null, index: 'M', worktree: 'M' },
+              ]
+            : state.mode === 'image-preview'
+              ? [
+                  { path: 'added.png', originalPath: null, index: '?', worktree: '?' },
+                  { path: 'modified.png', originalPath: null, index: 'M', worktree: 'M' },
+                  { path: 'unknown.dat', originalPath: null, index: '?', worktree: '?' },
+                ]
+              : demoSnapshot.files
+          ).filter((file) => !state.committedPaths.includes(file.path)),
+        };
+      case 'file_diff':
+        if (args.file === 'unknown.dat')
+          return {
+            text: 'Binary file — no text preview available.',
+            binary: true,
+            truncated: false,
+          };
+        if (state.mode === 'image-preview')
+          return {
+            text: '',
+            binary: true,
+            truncated: false,
+            image: { before: args.source === 'untracked' ? null : imageData, after: imageData },
+          };
+        return {
+          text: args.source === 'untracked' ? previewSource : previewPatch,
+          binary: false,
+          truncated: false,
+        };
+      case 'commit_details':
+        return {
+          message: 'Fixture commit',
+          files: [{ path: 'src/Settings.tsx', originalPath: null, index: 'M', worktree: ' ' }],
+        };
+      case 'history':
+        return state.mode === 'unborn-head' ? [] : demoCommits;
+      case 'mutate':
+        state.mutations.push(args.request as Mutation);
+        if ((args.request as Mutation).action === 'commit_selected') {
+          state.committedPaths.push(...((args.request as Mutation).paths || []));
+          state.ahead++;
+        }
+        if ((args.request as Mutation).action === 'checkout')
+          state.branch = (args.request as Mutation).value!;
+        if ((args.request as Mutation).action === 'push') state.ahead = 0;
+        if ((args.request as Mutation).action === 'pull') state.behind = 0;
+        if (state.mode === 'credential') {
+          const complete = new Promise<void>((resolve) => {
+            finishCredentialOperation = resolve;
+          });
+          await emit('credential-request', {
+            id: 'fixture-credential',
+            prompt: 'Password for Git:',
+          });
+          await complete;
+        }
+        return '';
+      case 'credential_answer':
+        state.credentialAnswered = args.value !== null;
+        finishCredentialOperation?.();
+        return;
+      case 'watch_repository':
+      case 'save_settings':
+        return;
+      case 'github_get':
+        if (args.resource === 'user') {
+          if (state.mode === 'expired-session')
+            throw { code: 'github_expired', message: 'GitHub session expired.' };
+          if (!state.connected) throw { code: 'github_signed_out', message: 'Sign in to GitHub.' };
+          return {
+            login: 'kitten-developer',
+            avatar_url: 'https://avatars.githubusercontent.com/u/1?v=4',
+          };
+        }
+        if (state.mode === 'rate-limit')
+          throw {
+            code: 'github_access',
+            message: 'API rate limit exceeded (HTTP 403). Try again later.',
+          };
+        if (args.resource === 'repos')
+          return Array.from({ length: args.page === 1 ? 50 : 1 }, (_, index) => ({
+            id: index,
+            full_name: `kitten/private-${args.page}-${index}`,
+            private: true,
+            clone_url: `https://github.com/kitten/private-${index}.git`,
+            ssh_url: `git@github.com:kitten/private-${index}.git`,
+            description: 'Internal repository',
+          }));
+        return [
+          {
+            number: 7,
+            title: 'A better flight board',
+            html_url: 'https://github.com/kitten/cat/pull/7',
+            body: 'Ready for review.',
+            draft: false,
+            head: { ref: 'feature/board' },
+            user: { login: 'kitten-developer' },
+            updated_at: '2026-12-04T12:00:00Z',
+          },
+        ];
+      case 'github_remote':
+        return { owner: 'kitten', repo: 'cat', remote: 'origin' };
+      case 'github_begin':
+        state.pending = true;
+        return {
+          user_code: 'CATS-1234',
+          verification_uri: 'https://github.com/login/device',
+          expires_in: 600,
+          interval: 0.1,
+        };
+      case 'github_poll':
+        state.polls++;
+        if (!state.pending) throw { message: 'Cancelled' };
+        if (state.mode === 'pending') return { status: 'authorization_pending' };
+        state.connected = true;
+        sessionStorage.setItem('fixtureSignedIn', 'true');
+        state.pending = false;
+        return { status: 'connected' };
+      case 'github_cancel':
+        state.pending = false;
+        state.cancelled++;
+        return;
+      case 'github_sign_out':
+        state.connected = false;
+        sessionStorage.removeItem('fixtureSignedIn');
+        state.pending = false;
+        return;
+      case 'open_url':
+        state.openedUrls.push(args.url as string);
+        return;
+      default:
+        throw new Error(`Unexpected desktop command: ${command}`);
+    }
+  },
+  { shouldMockEvents: true },
+);
+
+await import('../../src/main');
