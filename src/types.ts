@@ -80,6 +80,13 @@ export interface Mutation {
 export const isConflicted = (file: FileChange) =>
   ['DD', 'AU', 'UD', 'UA', 'DU', 'AA', 'UU'].includes(file.index + file.worktree);
 
+/** Operations GitKitten can continue or abort; others must be finished in a terminal. */
+export const isResumable = (operation: string | null) =>
+  operation === 'merge' ||
+  operation === 'rebase' ||
+  operation === 'cherry-pick' ||
+  operation === 'revert';
+
 export function errorMessage(error: unknown): string {
   if (typeof error === 'object' && error && 'message' in error) return String(error.message);
   return String(error);

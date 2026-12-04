@@ -33,7 +33,12 @@ Git transport still uses your configured SSH agent or Git credential helper.
 - Unified/split diffs, commit details, binary-file indicators and large-preview limits.
 - Local branch creation/checkout/deletion, tags, fetch, pull, push and stashes.
 - Fast-forward pull by default; explicit merge actions for divergent branches.
-- Conflict list, external merge tool, stage resolutions, continue/abort merge.
+- Cherry-pick a single non-merge commit from the commit inspector.
+- Rebase the current branch onto another branch (non-interactive; merge commits are
+  flattened). GitKitten never force-pushes, so pushing a rebased published branch
+  must be done in a terminal.
+- Conflict list, external merge tool, stage resolutions, and continue/abort for
+  merges, plus continue/skip/abort for rebases, cherry-picks and reverts.
 - GitHub private-repository browsing/cloning, PR browsing and branch checkout.
 - Resizable panels and remembered window size, position and maximized state.
 
@@ -114,7 +119,10 @@ npm run tauri -- build --bundles appimage,deb
 ```
 
 Installers appear under `src-tauri/target[/TARGET]/release/bundle/`.
-The GitHub Actions matrix builds all four desktop targets and uploads artifacts.
+The **Build and test GitKitten** workflow builds all four desktop targets and
+uploads artifacts. It does not run on pushes or pull requests; start it manually
+from the Actions tab. Automatic builds happen only through the tag-triggered
+release workflow.
 Artifacts are unsigned for internal use. macOS signing/notarization and Windows
 signing can be added using Tauri's standard release environment configuration.
 
@@ -203,7 +211,9 @@ Text diff previews are limited to 2 MB. Binary content is not rendered. Non-UTF-
 filenames on Unix are not supported; use Git directly for those paths.
 
 Existing linked worktrees can be opened. Dedicated worktree/submodule/LFS management,
-hunk staging, rebase/cherry-pick UI, embedded conflict editing, GitHub Enterprise,
+hunk staging, interactive rebase, embedded conflict editing, GitHub Enterprise,
 in-app PR reviews/creation/merging and telemetry are deferred.
-Operations started in another tool are detected; unsupported continuation actions
-must be completed in that tool or a terminal.
+Operations started in another tool are detected. Merges, rebases, cherry-picks and
+reverts can be continued or aborted in GitKitten; others, such as `git am`, must be
+completed in that tool or a terminal. Git is run with `GIT_EDITOR=true`, so
+continuing keeps each commit's existing message.

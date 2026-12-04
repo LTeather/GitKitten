@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { Check, FileMinus2, FilePenLine, FilePlus2, Search, Undo2, Wrench } from 'lucide-react';
 import {
   isConflicted,
+  isResumable,
   type FileChange,
   type FileSelection,
   type Mutation,
@@ -47,6 +48,7 @@ export function ChangesPanel({
   const allVisible = selectable.length > 0 && selectable.every((file) => selected.has(file.path));
   const someVisible = selectable.some((file) => selected.has(file.path));
   const conflicts = snapshot.files.some(isConflicted);
+  const resumable = isResumable(snapshot.operation);
   const ready = !busy && !snapshot.operation && !conflicts && selectedCount > 0 && !!summary.trim();
 
   useEffect(() => {
@@ -118,28 +120,45 @@ export function ChangesPanel({
         {filter && <span>{visible.length} shown</span>}
       </label>
       {snapshot.operation && (
-        <div className="operation-notice">
+        <div className="operation-notice" role="status">
           <strong>{snapshot.operation} in progress</strong>
           <p>
-            {snapshot.operation === 'merge'
-              ? 'Resolve conflicts, mark files resolved, then continue.'
+            {resumable
+              ? conflicts
+                ? 'Resolve conflicts and mark each file resolved, then continue.'
+                : `Continue to finish the ${snapshot.operation}.`
               : 'Complete or abort this operation in your terminal.'}
           </p>
-          {snapshot.operation === 'merge' && (
+          {resumable && (
             <div className="button-row">
               <button
                 disabled={busy || conflicts}
-                onClick={() => void onMutate({ action: 'merge_continue' })}
+                onClick={() => void onMutate({ action: 'operation_continue' })}
               >
-                Continue merge
+                Continue {snapshot.operation}
               </button>
+              {snapshot.operation !== 'merge' && (
+                <button
+                  disabled={busy}
+                  title="Leave out the commit that stopped and carry on"
+                  onClick={() =>
+                    onConfirm(
+                      'Skip this commit?',
+                      `Leave out the commit that stopped the ${snapshot.operation} and continue with the rest? Its changes will not be applied.`,
+                      { action: 'operation_skip' },
+                    )
+                  }
+                >
+                  Skip commit
+                </button>
+              )}
               <button
                 disabled={busy}
                 onClick={() =>
                   onConfirm(
-                    'Abort merge?',
-                    'Restore the pre-merge state using git merge --abort?',
-                    { action: 'merge_abort' },
+                    `Abort ${snapshot.operation}?`,
+                    `Return to the state before the ${snapshot.operation} started using git ${snapshot.operation} --abort?`,
+                    { action: 'operation_abort' },
                   )
                 }
               >

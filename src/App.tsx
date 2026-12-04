@@ -90,6 +90,15 @@ export default function App() {
     }
   }, [auth.account, auth.checking, repo.close]);
 
+  // A stopped merge, rebase or cherry-pick is resolved from the changes panel.
+  const operation = snapshot?.operation ?? null;
+  useEffect(() => {
+    if (!operation) return;
+    setSelected(null);
+    setGithubVisible(false);
+    setDialog((current) => (current?.kind === 'confirm' ? null : current));
+  }, [operation]);
+
   function requireAccount() {
     if (auth.account) return true;
     reportError('Sign in with GitHub before opening, cloning or creating a repository.');
@@ -479,6 +488,27 @@ export default function App() {
                 <CommitInspector
                   commit={selectedCommit}
                   details={details}
+                  branch={snapshot.branch}
+                  cherryPickBlocked={
+                    repo.busy || demo
+                      ? 'Unavailable while busy or in the read-only demo'
+                      : snapshot.operation
+                        ? `Finish the ${snapshot.operation} in progress first`
+                        : selectedCommit.parents.length > 1
+                          ? 'Merge commits cannot be cherry-picked'
+                          : snapshot.references.some(
+                                (ref) => ref.current && ref.oid === selectedCommit.oid,
+                              )
+                            ? 'This commit is already the tip of the current branch'
+                            : null
+                  }
+                  onCherryPick={() =>
+                    confirm(
+                      'Cherry-pick commit?',
+                      `Apply ${selectedCommit.oid.slice(0, 8)} “${selectedCommit.subject}” as a new commit on ${snapshot.branch}? If it conflicts, resolve the files and continue, or abort.`,
+                      { action: 'cherry_pick', value: selectedCommit.oid },
+                    )
+                  }
                   onFile={setFile}
                   onClose={() => setSelected(null)}
                 />

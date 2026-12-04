@@ -60,6 +60,8 @@ impl GitService {
             .env("GCM_INTERACTIVE", "never")
             .env("LC_ALL", "C")
             .env("GIT_OPTIONAL_LOCKS", "0")
+            // stdin is closed, so never wait on an editor (GIT_EDITOR beats core.editor).
+            .env("GIT_EDITOR", "true")
             .stdin(Stdio::null());
         if let Some(index) = index {
             command.env("GIT_INDEX_FILE", index);
@@ -173,6 +175,8 @@ impl GitService {
         let git_dir = PathBuf::from(self.text(&root, &["rev-parse", "--absolute-git-dir"])?);
         let operation = if git_dir.join("MERGE_HEAD").exists() {
             Some("merge")
+        } else if git_dir.join("rebase-apply").join("applying").exists() {
+            Some("am")
         } else if git_dir.join("rebase-merge").exists() || git_dir.join("rebase-apply").exists() {
             Some("rebase")
         } else if git_dir.join("CHERRY_PICK_HEAD").exists() {
@@ -423,7 +427,14 @@ impl GitService {
         if snapshot.operation.is_some()
             && !matches!(
                 request.action.as_str(),
-                "stage" | "unstage" | "merge_continue" | "merge_abort" | "mergetool"
+                "stage"
+                    | "unstage"
+                    | "merge_continue"
+                    | "merge_abort"
+                    | "mergetool"
+                    | "operation_continue"
+                    | "operation_abort"
+                    | "operation_skip"
             )
         {
             return Err(AppError::new(
@@ -557,6 +568,61 @@ impl GitService {
                     return Err(AppError::new("invalid_request", "Only merge continuation is supported. Complete other operations in your terminal."));
                 }
                 vec!["-c", "core.editor=true", "commit", "--no-edit"]
+            }
+            "operation_continue" | "operation_abort" | "operation_skip" => {
+                let step = match request.action.as_str() {
+                    "operation_continue" => "--continue",
+                    "operation_abort" => "--abort",
+                    _ => "--skip",
+                };
+                match (snapshot.operation.as_deref(), step) {
+                    (None, _) => {
+                        return Err(AppError::new(
+                            "invalid_request",
+                            "No Git operation is in progress.",
+                        ))
+                    }
+                    (Some("merge"), "--continue") => vec!["commit", "--no-edit"],
+                    (Some("merge"), "--abort") => vec!["merge", "--abort"],
+                    (Some(operation @ ("rebase" | "cherry-pick" | "revert")), step) => {
+                        vec![operation, step]
+                    }
+                    _ => return Err(AppError::new(
+                        "invalid_request",
+                        "GitKitten cannot do that for this operation. Finish it in your terminal.",
+                    )),
+                }
+            }
+            "cherry_pick" => {
+                validate_oid(value)?;
+                let parents = self
+                    .text(&root, &["rev-list", "--parents", "-n", "1", value, "--"])
+                    .map_err(|_| AppError::new("invalid_oid", "That commit no longer exists."))?;
+                if parents.split_whitespace().count() > 2 {
+                    return Err(AppError::new(
+                        "invalid_request",
+                        "Merge commits cannot be cherry-picked in GitKitten.",
+                    ));
+                }
+                vec!["cherry-pick", value]
+            }
+            "rebase" => {
+                validate_ref(value)?;
+                if self
+                    .run(&root, &["symbolic-ref", "--quiet", "HEAD"])
+                    .is_err()
+                {
+                    return Err(AppError::new(
+                        "invalid_request",
+                        "Check out a branch before rebasing.",
+                    ));
+                }
+                let target = format!("{value}^{{commit}}");
+                self.run(&root, &["rev-parse", "--verify", "--quiet", &target])
+                    .map_err(|_| {
+                        AppError::new("invalid_ref", "Choose an existing branch to rebase onto.")
+                    })?;
+                vec!["rebase", value]
             }
             "mergetool" => {
                 if !files.iter().all(|p| {
@@ -955,6 +1021,159 @@ mod tests {
             .unwrap();
         assert!(git.snapshot(path).unwrap().operation.is_none());
         assert_eq!(git.history(path, 10, None).unwrap()[0].parents.len(), 2);
+    }
+    /// feature: base → feature-a (`cat`) → feature-b (`kitten`); main: base → "main" in `main_file`.
+    fn diverged(main_file: &str) -> (tempfile::TempDir, GitService, String, String) {
+        let (dir, git) = repo();
+        let path = dir.path().to_str().unwrap().to_owned();
+        let commit = |file: &str, text: &str| {
+            std::fs::write(dir.path().join(file), text).unwrap();
+            git.mutate(&path, request("stage", None, &[file])).unwrap();
+            git.mutate(&path, request("commit", Some(text), &[]))
+                .unwrap();
+            git.text(dir.path(), &["rev-parse", "HEAD"]).unwrap()
+        };
+        commit("cat", "base");
+        git.mutate(&path, request("branch_create", Some("feature"), &[]))
+            .unwrap();
+        let first = commit("cat", "feature-a");
+        let second = commit("kitten", "feature-b");
+        git.mutate(&path, request("checkout", Some("main"), &[]))
+            .unwrap();
+        commit(main_file, "main");
+        (dir, git, first, second)
+    }
+    #[test]
+    fn cherry_pick_applies_and_conflicts_can_continue_skip_or_abort() {
+        let (dir, git, first, second) = diverged("cat");
+        let path = dir.path().to_str().unwrap();
+        git.mutate(path, request("cherry_pick", Some(&second), &[]))
+            .unwrap();
+        assert!(dir.path().join("kitten").exists());
+        assert_eq!(
+            git.history(path, 10, Some("main")).unwrap()[0].subject,
+            "feature-b"
+        );
+
+        // Conflict, then abort restores the branch tip.
+        let tip = git.text(dir.path(), &["rev-parse", "HEAD"]).unwrap();
+        assert!(git
+            .mutate(path, request("cherry_pick", Some(&first), &[]))
+            .is_err());
+        assert_eq!(
+            git.snapshot(path).unwrap().operation.as_deref(),
+            Some("cherry-pick")
+        );
+        assert!(git
+            .mutate(path, request("cherry_pick", Some(&first), &[]))
+            .is_err());
+        git.mutate(path, request("operation_abort", None, &[]))
+            .unwrap();
+        assert!(git.snapshot(path).unwrap().operation.is_none());
+        assert_eq!(git.text(dir.path(), &["rev-parse", "HEAD"]).unwrap(), tip);
+
+        // Conflict, then skip drops the commit.
+        assert!(git
+            .mutate(path, request("cherry_pick", Some(&first), &[]))
+            .is_err());
+        git.mutate(path, request("operation_skip", None, &[]))
+            .unwrap();
+        assert!(git.snapshot(path).unwrap().operation.is_none());
+        assert_eq!(git.text(dir.path(), &["rev-parse", "HEAD"]).unwrap(), tip);
+
+        // Conflict, resolve, then continue keeps the original message.
+        assert!(git
+            .mutate(path, request("cherry_pick", Some(&first), &[]))
+            .is_err());
+        std::fs::write(dir.path().join("cat"), "resolved").unwrap();
+        git.mutate(path, request("stage", None, &["cat"])).unwrap();
+        git.mutate(path, request("operation_continue", None, &[]))
+            .unwrap();
+        assert!(git.snapshot(path).unwrap().operation.is_none());
+        assert_eq!(
+            git.history(path, 10, Some("main")).unwrap()[0].subject,
+            "feature-a"
+        );
+    }
+    #[test]
+    fn cherry_pick_and_operation_requests_are_validated() {
+        let (dir, git, _, _) = diverged("dog");
+        let path = dir.path().to_str().unwrap();
+        for value in ["main", "--abort", &"0".repeat(40)] {
+            assert!(git
+                .mutate(path, request("cherry_pick", Some(value), &[]))
+                .is_err());
+        }
+        assert!(git
+            .mutate(path, request("operation_continue", None, &[]))
+            .is_err());
+        git.mutate(path, request("merge", Some("feature"), &[]))
+            .unwrap();
+        let merge = git.text(dir.path(), &["rev-parse", "HEAD"]).unwrap();
+        git.run(dir.path(), &["reset", "--hard", "HEAD~1"]).unwrap();
+        let error = git
+            .mutate(path, request("cherry_pick", Some(&merge), &[]))
+            .unwrap_err();
+        assert!(error.message.contains("Merge commits"));
+        assert!(git.snapshot(path).unwrap().operation.is_none());
+    }
+    #[test]
+    fn rebase_replays_branch_and_conflicts_can_continue_or_abort() {
+        let (dir, git, _, _) = diverged("dog");
+        let path = dir.path().to_str().unwrap();
+        git.mutate(path, request("checkout", Some("feature"), &[]))
+            .unwrap();
+        let main = git.text(dir.path(), &["rev-parse", "main"]).unwrap();
+        assert!(git
+            .mutate(path, request("rebase", Some("--root"), &[]))
+            .is_err());
+        assert!(git
+            .mutate(path, request("rebase", Some("missing"), &[]))
+            .is_err());
+        git.mutate(path, request("rebase", Some("main"), &[]))
+            .unwrap();
+        let history = git.history(path, 10, Some("feature")).unwrap();
+        assert_eq!(history[0].subject, "feature-b");
+        assert_eq!(history[2].oid, main);
+        assert_eq!(git.snapshot(path).unwrap().branch, "feature");
+
+        let (dir, git, _, _) = diverged("cat");
+        let path = dir.path().to_str().unwrap();
+        git.mutate(path, request("checkout", Some("feature"), &[]))
+            .unwrap();
+        let tip = git.text(dir.path(), &["rev-parse", "HEAD"]).unwrap();
+        assert!(git
+            .mutate(path, request("rebase", Some("main"), &[]))
+            .is_err());
+        assert_eq!(
+            git.snapshot(path).unwrap().operation.as_deref(),
+            Some("rebase")
+        );
+        git.mutate(path, request("operation_abort", None, &[]))
+            .unwrap();
+        assert!(git.snapshot(path).unwrap().operation.is_none());
+        assert_eq!(git.text(dir.path(), &["rev-parse", "HEAD"]).unwrap(), tip);
+
+        assert!(git
+            .mutate(path, request("rebase", Some("main"), &[]))
+            .is_err());
+        std::fs::write(dir.path().join("cat"), "resolved").unwrap();
+        git.mutate(path, request("stage", None, &["cat"])).unwrap();
+        git.mutate(path, request("operation_continue", None, &[]))
+            .unwrap();
+        let snapshot = git.snapshot(path).unwrap();
+        assert!(snapshot.operation.is_none());
+        assert_eq!(snapshot.branch, "feature");
+        let history = git.history(path, 10, Some("feature")).unwrap();
+        assert_eq!(history[0].subject, "feature-b");
+        assert_eq!(history[1].subject, "feature-a");
+        assert_eq!(history[2].subject, "main");
+
+        git.run(dir.path(), &["switch", "--detach", "HEAD"])
+            .unwrap();
+        assert!(git
+            .mutate(path, request("rebase", Some("main"), &[]))
+            .is_err());
     }
     #[test]
     fn remote_roundtrip() {

@@ -1,12 +1,24 @@
-import { GitCommitHorizontal, X } from 'lucide-react';
+import { Cherry, GitCommitHorizontal, X } from 'lucide-react';
 import type { Commit, CommitDetails, FileSelection } from '../types';
 interface Props {
   commit: Commit;
   details: CommitDetails | null;
+  branch: string;
+  /** Why cherry-picking is unavailable, or null when it can run. */
+  cherryPickBlocked: string | null;
+  onCherryPick: () => void;
   onFile: (file: FileSelection) => void;
   onClose: () => void;
 }
-export function CommitInspector({ commit, details, onFile, onClose }: Props) {
+export function CommitInspector({
+  commit,
+  details,
+  branch,
+  cherryPickBlocked,
+  onCherryPick,
+  onFile,
+  onClose,
+}: Props) {
   return (
     <div className="commit-inspector">
       <div className="inspector-title">
@@ -33,6 +45,15 @@ export function CommitInspector({ commit, details, onFile, onClose }: Props) {
         <p className="muted">
           {commit.parents.length} {commit.parents.length === 1 ? 'parent' : 'parents'}
         </p>
+        <div className="button-row commit-actions">
+          <button
+            disabled={!!cherryPickBlocked}
+            title={cherryPickBlocked ?? `Apply this commit's changes as a new commit on ${branch}`}
+            onClick={onCherryPick}
+          >
+            <Cherry size={13} /> Cherry-pick onto {branch}
+          </button>
+        </div>
       </div>
       <div className="section-heading">
         CHANGED FILES <b>{details?.files.length ?? '…'}</b>

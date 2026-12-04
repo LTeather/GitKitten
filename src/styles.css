@@ -842,6 +842,16 @@ summary::-webkit-details-marker {
   display: block;
   margin-bottom: 8px;
 }
+.commit-actions {
+  margin-top: 14px;
+}
+.commit-actions button {
+  font-size: 11px;
+}
+.commit-actions button:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
 .commit-inspector > .section-heading {
   border-top: 1px solid var(--line);
   padding: 12px 20px;

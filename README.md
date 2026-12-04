@@ -34,6 +34,7 @@ is built with React and TypeScript, backed by Rust and Tauri 2.
 | Colourful commit graph with branch filters and search | Unified and split diffs, commit details and changed files | GitHub repository and pull request browsing          |
 | Local branches, remote references, tags and stashes   | Whole-file staging, unstaging and commits                 | Clone private repositories and check out PR branches |
 | Open, create and clone repositories                   | Merge conflict list and external merge tool support       | Fetch, fast-forward pull, push and explicit merges   |
+| Cherry-pick commits and rebase branches               | Continue, skip or abort stopped rebases and cherry-picks  |                                                      |
 
 Resizable panels, remembered window layout and recent repositories keep your
 workspace close at hand. Updater-enabled builds can check for and install new
@@ -109,7 +110,7 @@ commits, and search covers the loaded history. Text diff previews are limited to
 2 MB; binary content is not rendered. Non-UTF-8 filenames on Unix are not supported.
 
 Existing linked worktrees can be opened. Dedicated worktree, submodule and LFS
-management, hunk staging, rebase/cherry-pick controls, embedded conflict editing,
+management, hunk staging, interactive rebase, embedded conflict editing,
 GitHub Enterprise and in-app PR creation, reviews and merging are not implemented.
 Operations that cannot be continued in GitKitten need to be finished in a terminal
 or the tool that started them.

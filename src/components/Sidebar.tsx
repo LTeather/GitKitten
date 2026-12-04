@@ -10,6 +10,7 @@ import {
   Circle,
   Trash2,
   GitMerge,
+  GitBranchPlus,
 } from 'lucide-react';
 import { shortRef, type Mutation, type Reference, type Snapshot } from '../types';
 
@@ -86,6 +87,23 @@ export function Sidebar({
               }
             >
               <GitMerge size={14} /> Merge into current
+            </button>
+          )}
+          {!ref.current && !ref.name.endsWith('/HEAD') && (
+            <button
+              disabled={busy || !!snapshot.operation || snapshot.branch === 'Detached HEAD'}
+              title={
+                snapshot.branch === 'Detached HEAD' ? 'Check out a branch to rebase it' : undefined
+              }
+              onClick={() =>
+                onConfirm(
+                  'Rebase current branch?',
+                  `Replay ${snapshot.branch}'s commits on top of ${shortRef(ref.name)}? This rewrites ${snapshot.branch}'s history and flattens any merge commits on it. If ${snapshot.branch} was already pushed, the next push will be rejected; GitKitten does not force-push.`,
+                  { action: 'rebase', value: ref.name },
+                )
+              }
+            >
+              <GitBranchPlus size={14} /> Rebase current onto this
             </button>
           )}
           {!isRemote && !ref.current && (

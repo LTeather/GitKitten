@@ -44,6 +44,8 @@ const state = {
   behind: demoSnapshot.behind,
   upstream: demoSnapshot.upstream,
   committedPaths: [] as string[],
+  operation: null as string | null,
+  conflicts: false,
 };
 let finishCredentialOperation: (() => void) | null = null;
 Object.assign(window, { __gitkittenTest: state, isTauri: true });
@@ -86,6 +88,7 @@ mockIPC(
           ahead: state.ahead,
           behind: state.behind,
           upstream: state.upstream,
+          operation: state.operation,
           references: demoSnapshot.references.map((ref) => ({
             ...ref,
             current: ref.name === `refs/heads/${state.branch}`,
@@ -102,7 +105,13 @@ mockIPC(
                   { path: 'unknown.dat', originalPath: null, index: '?', worktree: '?' },
                 ]
               : demoSnapshot.files
-          ).filter((file) => !state.committedPaths.includes(file.path)),
+          )
+            .concat(
+              state.conflicts
+                ? [{ path: 'src/Gate.tsx', originalPath: null, index: 'U', worktree: 'U' }]
+                : [],
+            )
+            .filter((file) => !state.committedPaths.includes(file.path)),
         };
       case 'file_diff':
         if (args.file === 'unknown.dat')
@@ -140,6 +149,20 @@ mockIPC(
           state.branch = (args.request as Mutation).value!;
         if ((args.request as Mutation).action === 'push') state.ahead = 0;
         if ((args.request as Mutation).action === 'pull') state.behind = 0;
+        if (
+          ['operation_continue', 'operation_abort', 'operation_skip'].includes(
+            (args.request as Mutation).action,
+          )
+        ) {
+          state.operation = null;
+          state.conflicts = false;
+        }
+        if ((args.request as Mutation).action === 'stage') state.conflicts = false;
+        if (state.mode === 'conflict' && (args.request as Mutation).action === 'cherry_pick') {
+          state.operation = 'cherry-pick';
+          state.conflicts = true;
+          throw { code: 'git_failed', message: 'error: could not apply 0000061... CONFLICT' };
+        }
         if (state.mode === 'credential') {
           const complete = new Promise<void>((resolve) => {
             finishCredentialOperation = resolve;
