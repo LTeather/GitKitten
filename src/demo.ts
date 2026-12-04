@@ -46,6 +46,8 @@ export const demoSnapshot: Snapshot = {
   upstream: 'origin/main',
   operation: null,
   remotes: ['origin'],
+  // main is two commits ahead of origin/main: the merge and the commit it brought in.
+  unpushed: [demoCommits[0].oid, demoCommits[1].oid],
   files: [
     {
       path: 'src/components/FlightBoard.tsx',

@@ -657,6 +657,17 @@ summary::-webkit-details-marker {
   font-weight: 700;
   letter-spacing: 0.2px;
 }
+/* A local commit no remote has yet: dashed ring in the graph, arrow by the message. */
+.unpushed-mark {
+  flex-shrink: 0;
+  display: inline-grid;
+  place-items: center;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  border: 1px dashed var(--lane, var(--accent));
+  color: var(--lane, var(--accent));
+}
 .ref-connector {
   stroke-width: 1.5;
   opacity: 0.55;
@@ -1026,6 +1037,24 @@ summary::-webkit-details-marker {
   overflow-wrap: anywhere;
   color: var(--tone-d6dce8);
   font-size: 11px;
+  line-height: 1.5;
+}
+/* Long descriptions show their first lines until expanded. */
+.commit-body.collapsed {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 6;
+  line-clamp: 6;
+  overflow: hidden;
+}
+.description-toggle {
+  margin-top: 6px;
+  padding: 2px 0;
+  color: var(--accent);
+  font-size: 11px;
+}
+.description-toggle:hover {
+  text-decoration: underline;
 }
 .commit-inspector > .section-heading {
   border-top: 1px solid var(--line);

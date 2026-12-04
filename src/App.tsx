@@ -733,6 +733,7 @@ export default function App() {
                   avatarFor={avatarFor}
                   commits={commits}
                   references={snapshot.references}
+                  unpushed={snapshot.unpushed}
                   selected={selected}
                   onSelect={(oid) => {
                     setSelected(oid);

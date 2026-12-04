@@ -54,6 +54,8 @@ export interface Snapshot {
   ahead: number;
   behind: number;
   remotes: string[];
+  /** Commits no remote branch contains yet, newest first; empty without remotes. */
+  unpushed: string[];
 }
 export interface Commit {
   oid: string;

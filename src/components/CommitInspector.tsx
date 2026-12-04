@@ -5,6 +5,7 @@ import { FileStatusIcon } from './FileStatusIcon';
 import { LineCounts, totalLines } from './LineCounts';
 import { type Commit, type CommitDetails, type FileSelection } from '../types';
 import { FileIcon } from './FileIcon';
+import { CommitDescription } from './CommitDescription';
 const avatars = new Map<string, Promise<string | null>>();
 
 interface Props {
@@ -85,12 +86,7 @@ export function CommitInspector({ path, commit, details, onFile, onClose }: Prop
             <small>{new Date(commit.date).toLocaleString()}</small>
           </div>
         </div>
-        {description && (
-          <section className="commit-description" aria-label="Commit description">
-            <h3>Description</h3>
-            <p className="commit-body">{description}</p>
-          </section>
-        )}
+        {description && <CommitDescription text={description} />}
       </div>
       <div className="section-heading">
         <span>

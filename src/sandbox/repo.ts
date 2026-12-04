@@ -273,7 +273,27 @@ export class SandboxRepo {
       ahead: upstreamOid ? count(headOid, upstreamOid) : 0,
       behind: upstreamOid ? count(upstreamOid, headOid) : 0,
       remotes: this.remote ? ['origin'] : [],
+      unpushed: this.unpushed(),
     };
+  }
+
+  /** Commits on local branches or HEAD that no remote branch has, newest first. */
+  private unpushed(): string[] {
+    if (!this.remote) return [];
+    const pushed = new Set<string>();
+    const local = new Set<string>();
+    for (const [name, oid] of this.refs) {
+      if (name.startsWith('refs/remotes/'))
+        for (const ancestor of this.store.ancestors(oid)) pushed.add(ancestor);
+      else if (name.startsWith('refs/heads/'))
+        for (const ancestor of this.store.ancestors(oid)) local.add(ancestor);
+    }
+    const head = this.headOid();
+    if (head) for (const ancestor of this.store.ancestors(head)) local.add(ancestor);
+    return [...local]
+      .filter((oid) => !pushed.has(oid))
+      .sort((a, b) => this.store.get(b).date - this.store.get(a).date)
+      .slice(0, 500);
   }
 
   history(limit: number, reference?: string | null): Commit[] {

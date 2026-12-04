@@ -53,3 +53,18 @@ test('changed files are listed in path order, like GitHub Desktop', async ({ pag
   expect(paths.length).toBeGreaterThan(2);
   expect(paths).toEqual([...paths].sort((a, b) => (a < b ? -1 : a > b ? 1 : 0)));
 });
+
+test('unpushed commits are marked, and hovering a node names its author', async ({ page }) => {
+  await openWorkspace(page);
+  const graph = page.getByLabel('Commit history', { exact: true });
+  // main is two commits ahead of origin: the merge and the commit it brought in.
+  await expect(graph.getByRole('img', { name: 'Not pushed yet' })).toHaveCount(2);
+  const pushed = page.getByRole('button', { name: /Polish the airport overview/ });
+  await expect(pushed.getByRole('img', { name: 'Not pushed yet' })).toHaveCount(0);
+  const local = page.getByRole('button', { name: /Add live departure status/ });
+  await expect(local.locator('.graph-node circle[stroke-dasharray]')).toHaveCount(1);
+
+  await local.locator('.graph-node').hover();
+  await expect(page.getByRole('tooltip')).toHaveText('Jamie Parker');
+  await page.screenshot({ path: 'test-results/unpushed-commits.png' });
+});

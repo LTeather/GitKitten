@@ -240,11 +240,30 @@ impl GitService {
             .map(|s| s.parse::<u32>().unwrap_or(0));
         let ahead = counts.next().unwrap_or(0);
         let behind = counts.next().unwrap_or(0);
-        let remotes = self
+        let remotes: Vec<String> = self
             .text(&root, &["remote"])?
             .lines()
             .map(str::to_owned)
             .collect();
+        // Commits on local branches or a detached HEAD that no remote branch has.
+        // Without a remote there is nowhere to push, so nothing is flagged.
+        let unpushed = if remotes.is_empty() {
+            Vec::new()
+        } else {
+            self.text(
+                &root,
+                &[
+                    "rev-list",
+                    "--max-count=500",
+                    "--branches",
+                    "HEAD",
+                    "--not",
+                    "--remotes",
+                ],
+            )
+            .map(|text| text.lines().map(str::to_owned).collect())
+            .unwrap_or_default()
+        };
         Ok(Snapshot {
             root: root.to_string_lossy().into(),
             branch,
@@ -260,6 +279,7 @@ impl GitService {
             ahead,
             behind,
             remotes,
+            unpushed,
         })
     }
     /// Fills in lines added and removed relative to HEAD. New files (untracked, or any
@@ -1139,6 +1159,8 @@ pub struct Snapshot {
     pub ahead: u32,
     pub behind: u32,
     pub remotes: Vec<String>,
+    /// Commits no remote branch contains yet, newest first (at most 500).
+    pub unpushed: Vec<String>,
 }
 #[derive(Debug, Serialize)]
 pub struct Commit {
@@ -2095,13 +2117,14 @@ b
         git.mutate(path, request("stage", None, &["cat"])).unwrap();
         git.mutate(path, request("commit", Some("hello"), &[]))
             .unwrap();
+        let head = git.text(dir.path(), &["rev-parse", "HEAD"]).unwrap();
+        assert_eq!(git.snapshot(path).unwrap().unpushed, [head.clone()]);
         git.mutate(path, request("push", Some("origin"), &[]))
             .unwrap();
         git.mutate(path, request("fetch", None, &[])).unwrap();
-        assert_eq!(
-            git.snapshot(path).unwrap().upstream.as_deref(),
-            Some("origin/main")
-        );
+        let snapshot = git.snapshot(path).unwrap();
+        assert_eq!(snapshot.upstream.as_deref(), Some("origin/main"));
+        assert!(snapshot.unpushed.is_empty());
     }
 
     #[test]

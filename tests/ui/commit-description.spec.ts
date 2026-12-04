@@ -53,3 +53,47 @@ for (const colorScheme of ['dark', 'light'] as const) {
     await expect(page.getByRole('region', { name: 'File diff' })).toBeVisible();
   });
 }
+
+test('long descriptions are clamped until expanded, with hard wraps joined', async ({ page }) => {
+  const wrapped = Array.from(
+    { length: 6 },
+    (_, i) =>
+      `Paragraph ${i + 1} explains a change in enough detail that\nGit wrapped it at about seventy-two characters\nacross several short lines.`,
+  ).join('\n\n');
+  await openWorkspace(page, {
+    commitMessage: `Fixture commit\n\n${wrapped}\n\n- first item\n- second item`,
+  });
+  await page.getByRole('button', { name: /Add live departure status/ }).click();
+  const description = page.getByRole('region', { name: 'Commit description' });
+  const body = description.locator('.commit-body');
+  // Hard-wrapped lines become one flowing paragraph; list items keep their lines.
+  await expect(body).toContainText(
+    'detail that Git wrapped it at about seventy-two characters across',
+  );
+  expect(await body.evaluate((element) => element.textContent)).toContain(
+    '- first item\n- second item',
+  );
+
+  const toggle = description.getByRole('button', { name: 'Show more' });
+  await expect(toggle).toHaveAttribute('aria-expanded', 'false');
+  const collapsed = (await body.boundingBox())!.height;
+  await toggle.click();
+  await expect(description.getByRole('button', { name: 'Show less' })).toHaveAttribute(
+    'aria-expanded',
+    'true',
+  );
+  expect((await body.boundingBox())!.height).toBeGreaterThan(collapsed * 2);
+  await page
+    .locator('.commit-inspector')
+    .screenshot({ path: 'test-results/description-expanded.png' });
+  await description.getByRole('button', { name: 'Show less' }).click();
+  expect((await body.boundingBox())!.height).toBeCloseTo(collapsed, 0);
+});
+
+test('short descriptions have no expand toggle', async ({ page }) => {
+  await openWorkspace(page, { commitMessage: 'Fixture commit\n\nOne short line.' });
+  await page.getByRole('button', { name: /Add live departure status/ }).click();
+  const description = page.getByRole('region', { name: 'Commit description' });
+  await expect(description).toContainText('One short line.');
+  await expect(description.getByRole('button')).toHaveCount(0);
+});

@@ -1,5 +1,5 @@
 import { useMemo, useRef, useState, type CSSProperties, type MouseEvent } from 'react';
-import { Cloud, GitCommitHorizontal, Laptop, Tag } from 'lucide-react';
+import { ArrowUp, Cloud, GitCommitHorizontal, Laptop, Tag } from 'lucide-react';
 import { laneColors, layoutGraph, type GraphEdge } from '../graph';
 import { shortRef, type Commit, type Reference } from '../types';
 
@@ -93,6 +93,8 @@ interface Props {
   avatarFor?: (commit: Commit) => string | null;
   commits: Commit[];
   references: Reference[];
+  /** Commits not on any remote yet; drawn with a dashed ring and an up arrow. */
+  unpushed?: string[];
   selected: string | null;
   onSelect: (oid: string) => void;
   hasMore: boolean;
@@ -109,6 +111,7 @@ export function CommitGraph({
   avatarFor,
   commits,
   references,
+  unpushed = [],
   selected,
   onSelect,
   hasMore,
@@ -119,6 +122,7 @@ export function CommitGraph({
   onRefMenu,
 }: Props) {
   const rows = useMemo(() => layoutGraph(commits), [commits]);
+  const local = useMemo(() => new Set(unpushed), [unpushed]);
   const scroll = useRef<HTMLDivElement>(null);
   const [scrollTop, setScrollTop] = useState(0);
   const start = Math.max(0, Math.floor(scrollTop / ROW_HEIGHT) - 8);
@@ -283,6 +287,7 @@ export function CommitGraph({
             const isSelected = selected === commit.oid;
             const avatar = avatarFor?.(commit);
             const showAvatar = !!avatar && !brokenAvatars.has(avatar);
+            const isUnpushed = local.has(commit.oid);
             return (
               <button
                 key={commit.oid}
@@ -359,9 +364,18 @@ export function CommitGraph({
                     <circle cx={x(row.lane)} cy={MID} r={NODE + 4} fill={lane} opacity="0.25" />
                   )}
                   {merge ? (
-                    <circle cx={x(row.lane)} cy={MID} r={4.5} fill={lane} />
+                    <circle
+                      className="graph-node"
+                      data-tooltip={commit.author}
+                      cx={x(row.lane)}
+                      cy={MID}
+                      r={4.5}
+                      fill={isUnpushed ? 'var(--surface)' : lane}
+                      stroke={lane}
+                      strokeWidth="2"
+                    />
                   ) : (
-                    <g className="graph-node">
+                    <g className="graph-node" data-tooltip={commit.author}>
                       <circle cx={x(row.lane)} cy={MID} r={NODE} fill="var(--surface)" />
                       {showAvatar ? (
                         <>
@@ -400,11 +414,22 @@ export function CommitGraph({
                         fill="none"
                         stroke={lane}
                         strokeWidth="2.5"
+                        strokeDasharray={isUnpushed ? '3.2 2.2' : undefined}
                       />
                     </g>
                   )}
                 </svg>
                 <span className="commit-summary">
+                  {isUnpushed && (
+                    <span
+                      className="unpushed-mark"
+                      role="img"
+                      aria-label="Not pushed yet"
+                      data-tooltip="Committed locally, not pushed yet"
+                    >
+                      <ArrowUp size={11} aria-hidden="true" />
+                    </span>
+                  )}
                   <span className="commit-subject">{commit.subject}</span>
                 </span>
                 <span className="commit-author">{commit.author}</span>
