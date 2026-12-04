@@ -2,6 +2,7 @@ import { invoke, isTauri } from '@tauri-apps/api/core';
 import type {
   Commit,
   CommitDetails,
+  ConflictFile,
   Diff,
   Environment,
   Mutation,
@@ -21,6 +22,8 @@ export const api = {
   details: (path: string, oid: string) => invoke<CommitDetails>('commit_details', { path, oid }),
   diff: (path: string, file: string, source: string, oid?: string) =>
     invoke<Diff>('file_diff', { path, file, source, oid: oid || null }),
+  conflictFile: (path: string, file: string) =>
+    invoke<ConflictFile>('conflict_file', { path, file }),
   mutate: (path: string, request: Mutation) => invoke<string>('mutate', { path, request }),
   watch: (path: string) => invoke<void>('watch_repository', { path }),
   create: (destination: string, remote?: string) =>

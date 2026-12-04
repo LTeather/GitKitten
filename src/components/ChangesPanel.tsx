@@ -57,7 +57,10 @@ export function ChangesPanel({
   }, [someVisible, allVisible]);
 
   function preview(file: FileChange) {
-    onFile({ file, source: file.index === '?' ? 'untracked' : 'working' });
+    onFile({
+      file,
+      source: isConflicted(file) ? 'conflict' : file.index === '?' ? 'untracked' : 'working',
+    });
   }
 
   return (

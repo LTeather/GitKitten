@@ -37,6 +37,11 @@ Git transport still uses your configured SSH agent or Git credential helper.
 - Unified/split diffs, commit details, binary-file indicators and large-preview limits.
 - Local branch creation/checkout/deletion, tags, fetch, pull, push and stashes.
 - Fast-forward pull by default; explicit merge actions for divergent branches.
+- Conflict editor: choose current, incoming or both for each conflict, edit by
+  hand, or keep a whole version (including accepting a deletion). Saving writes
+  the file and stages it, and is refused if the file changed on disk after it was
+  opened. Binary, symlinked and over-2 MB files use whole-version choices or an
+  external merge tool.
 - Cherry-pick a single non-merge commit from the commit inspector.
 - Rebase the current branch onto another branch (non-interactive; merge commits are
   flattened). GitKitten never force-pushes, so pushing a rebased published branch
@@ -215,7 +220,7 @@ Text diff previews are limited to 2 MB. Binary content is not rendered. Non-UTF-
 filenames on Unix are not supported; use Git directly for those paths.
 
 Existing linked worktrees can be opened. Dedicated worktree/submodule/LFS management,
-line-by-line staging, interactive rebase, embedded conflict editing, GitHub Enterprise,
+line-by-line staging, interactive rebase, GitHub Enterprise,
 in-app PR reviews/creation/merging and telemetry are deferred.
 Operations started in another tool are detected. Merges, rebases, cherry-picks and
 reverts can be continued or aborted in GitKitten; others, such as `git am`, must be

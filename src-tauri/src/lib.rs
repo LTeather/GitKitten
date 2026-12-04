@@ -1,3 +1,4 @@
+mod conflicts;
 mod credentials;
 mod git;
 mod github;
@@ -111,6 +112,15 @@ async fn file_diff(
 ) -> Result<git::Diff> {
     let git = state.git.clone();
     blocking(move || git.diff(&path, &file, &source, oid.as_deref())).await
+}
+#[tauri::command]
+async fn conflict_file(
+    state: State<'_, AppState>,
+    path: String,
+    file: String,
+) -> Result<conflicts::ConflictFile> {
+    let git = state.git.clone();
+    blocking(move || conflicts::read(&git, &path, &file)).await
 }
 #[tauri::command]
 async fn mutate(
@@ -410,6 +420,7 @@ pub fn run() {
             history,
             commit_details,
             file_diff,
+            conflict_file,
             mutate,
             create_repository,
             watch_repository,

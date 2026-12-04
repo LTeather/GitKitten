@@ -29,10 +29,12 @@ import { CommitGraph } from './components/CommitGraph';
 import { Sidebar } from './components/Sidebar';
 import { ChangesPanel } from './components/ChangesPanel';
 import { DiffViewer } from './components/DiffViewer';
+import { ConflictEditor } from './components/ConflictEditor';
 import { GitHubPanel } from './components/GitHubPanel';
 import { demoCommits, demoSnapshot } from './demo';
 import {
   errorMessage,
+  isConflicted,
   type CommitDetails,
   type Diff,
   type Environment,
@@ -118,6 +120,16 @@ export default function App() {
     setGithubVisible(false);
     setDialog((current) => (current?.kind === 'confirm' ? null : current));
   }, [operation]);
+
+  // Close the conflict editor once its file is resolved by any route.
+  useEffect(() => {
+    if (
+      file?.source === 'conflict' &&
+      snapshot &&
+      !snapshot.files.some((change) => change.path === file.file.path && isConflicted(change))
+    )
+      setFile(null);
+  }, [file, snapshot]);
 
   function requireAccount() {
     if (auth.account) return true;
@@ -228,7 +240,7 @@ export default function App() {
   useEffect(() => {
     const request = ++diffRequest.current;
     setDiff(null);
-    if (!file) return;
+    if (!file || file.source === 'conflict') return;
     if (demo) {
       setDiff({
         text: 'diff --git a/README.md b/README.md\n--- a/README.md\n+++ b/README.md\n@@ -1,3 +1,4 @@\n # Idle Airways\n-A little airport simulator.\n+A little airport simulator, with room to grow.\n+Watch your next adventure take off.\n ',
@@ -474,23 +486,39 @@ export default function App() {
                 loading={repo.loading}
                 query={query}
               />
-              {file && (
-                <DiffViewer
-                  selection={file}
-                  diff={diff}
-                  hunkChoice={
-                    workingHunks && {
-                      hunks: workingHunks,
-                      isIncluded: (hunk) =>
-                        commitSelection.selected.has(file.file.path) &&
-                        !commitSelection.excluded[file.file.path]?.includes(hunk),
-                      onToggle: (hunk) =>
-                        commitSelection.toggleHunk(file.file.path, hunk, workingHunks),
-                      disabled: !!repo.busy || demo || !!snapshot.operation,
-                    }
+              {file?.source === 'conflict' ? (
+                <ConflictEditor
+                  key={file.file.path}
+                  path={file.file.path}
+                  busy={!!repo.busy || demo}
+                  load={() =>
+                    demo
+                      ? Promise.reject(new Error('Conflicts are not part of the read-only demo.'))
+                      : api.conflictFile(repo.path, file.file.path)
                   }
+                  onMutate={mutate}
+                  onConfirm={confirm}
                   onClose={() => setFile(null)}
                 />
+              ) : (
+                file && (
+                  <DiffViewer
+                    selection={file}
+                    diff={diff}
+                    hunkChoice={
+                      workingHunks && {
+                        hunks: workingHunks,
+                        isIncluded: (hunk) =>
+                          commitSelection.selected.has(file.file.path) &&
+                          !commitSelection.excluded[file.file.path]?.includes(hunk),
+                        onToggle: (hunk) =>
+                          commitSelection.toggleHunk(file.file.path, hunk, workingHunks),
+                        disabled: !!repo.busy || demo || !!snapshot.operation,
+                      }
+                    }
+                    onClose={() => setFile(null)}
+                  />
+                )
               )}
             </section>
             <div

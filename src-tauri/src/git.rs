@@ -435,6 +435,8 @@ impl GitService {
                     | "operation_continue"
                     | "operation_abort"
                     | "operation_skip"
+                    | "conflict_resolve"
+                    | "conflict_take"
             )
         {
             return Err(AppError::new(
@@ -443,6 +445,12 @@ impl GitService {
             ));
         }
         let value = request.value.as_deref().unwrap_or("");
+        if matches!(
+            request.action.as_str(),
+            "conflict_resolve" | "conflict_take"
+        ) {
+            return crate::conflicts::resolve(self, &root, &snapshot, &request);
+        }
         if request.action == "commit_selected" {
             return crate::selected_commit::commit(
                 self,
@@ -820,6 +828,9 @@ pub struct Mutation {
     /// Hunks to leave out of a `commit_selected`, keyed by file.
     #[serde(default)]
     pub hunks: Vec<crate::selected_commit::HunkExclusion>,
+    /// For `conflict_resolve`: the file contents the editor loaded.
+    #[serde(default)]
+    pub expected: Option<String>,
 }
 
 fn decode_path(bytes: &[u8]) -> Result<String> {
@@ -889,6 +900,7 @@ mod tests {
             paths: paths.iter().map(|p| p.to_string()).collect(),
             force: false,
             hunks: vec![],
+            expected: None,
         }
     }
     #[test]

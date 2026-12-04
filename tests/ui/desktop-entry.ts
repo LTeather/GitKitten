@@ -58,6 +58,27 @@ const state = {
   committedPaths: [] as string[],
   operation: null as string | null,
   conflicts: false,
+  conflictFile: {
+    text: [
+      'export const gates = [',
+      '<<<<<<< HEAD',
+      "  'A1',",
+      '=======',
+      "  'B1',",
+      '>>>>>>> feature/flight-board',
+      '];',
+      '<<<<<<< HEAD',
+      'export const open = true;',
+      '=======',
+      'export const open = false;',
+      '>>>>>>> feature/flight-board',
+      '',
+    ].join('\n'),
+    binary: false,
+    tooLarge: false,
+    ours: true,
+    theirs: true,
+  } as Record<string, unknown>,
 };
 let finishCredentialOperation: (() => void) | null = null;
 Object.assign(window, { __gitkittenTest: state, isTauri: true });
@@ -146,6 +167,8 @@ mockIPC(
           binary: false,
           truncated: false,
         };
+      case 'conflict_file':
+        return state.conflictFile;
       case 'commit_details':
         return {
           message: 'Fixture commit',
@@ -171,7 +194,10 @@ mockIPC(
           state.operation = null;
           state.conflicts = false;
         }
-        if ((args.request as Mutation).action === 'stage') state.conflicts = false;
+        if (
+          ['stage', 'conflict_resolve', 'conflict_take'].includes((args.request as Mutation).action)
+        )
+          state.conflicts = false;
         if (state.mode === 'conflict' && (args.request as Mutation).action === 'cherry_pick') {
           state.operation = 'cherry-pick';
           state.conflicts = true;

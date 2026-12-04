@@ -64,7 +64,7 @@ export interface Diff {
   truncated: boolean;
   image?: { before: string | null; after: string | null };
 }
-export type DiffSource = 'staged' | 'unstaged' | 'untracked' | 'working' | 'commit';
+export type DiffSource = 'staged' | 'unstaged' | 'untracked' | 'working' | 'commit' | 'conflict';
 export interface FileSelection {
   file: FileChange;
   source: DiffSource;
@@ -77,6 +77,17 @@ export interface Mutation {
   force?: boolean;
   /** For commit_selected: hunks (exact text) to leave out of each partly selected file. */
   hunks?: { path: string; exclude: string[] }[];
+  /** For conflict_resolve: the file contents the editor loaded. */
+  expected?: string;
+}
+export interface ConflictFile {
+  /** Worktree text with markers; null when missing, binary or too large. */
+  text: string | null;
+  binary: boolean;
+  tooLarge: boolean;
+  /** Whether the current and incoming versions exist (a missing side deleted the file). */
+  ours: boolean;
+  theirs: boolean;
 }
 
 export const isConflicted = (file: FileChange) =>
