@@ -13,8 +13,13 @@ test('TSX preview has syntax colours on a neutral background and treats markup a
   await expect(preview.locator('.hljs-tag').first()).toBeVisible();
   await expect(preview.locator('.untracked-preview')).toHaveCSS(
     'background-color',
-    'rgba(0, 0, 0, 0)',
+    'rgb(15, 20, 28)',
   );
+  await expect(preview.locator('.source-code')).toHaveCSS('background-color', 'rgb(19, 25, 35)');
+  const contentBox = (await preview.locator('.untracked-preview').boundingBox())!;
+  const sourceBox = (await preview.locator('.source-code').boundingBox())!;
+  expect(sourceBox.height).toBeLessThan(contentBox.height - 100);
+  expect(sourceBox.x).toBe(contentBox.x);
   await expect(preview.locator('.untracked-preview')).toContainText(
     '<img src=x onerror="doNotExecute()">',
   );
@@ -46,4 +51,33 @@ test('added and changed images render while unsupported binary files stay readab
   await expect(page.getByRole('img', { name: 'After: modified.png' })).toBeVisible();
   await page.getByRole('button', { name: 'unknown.dat', exact: true }).click();
   await expect(page.getByText('Binary file — no text preview available.')).toBeVisible();
+});
+
+test('added and deleted files end above the darker area in unified and split views', async ({
+  page,
+}) => {
+  await openWorkspace(page, { mode: 'file-status-preview' });
+  const preview = page.getByRole('region', { name: 'File diff' });
+  for (const [path, kind] of [
+    ['added.ts', 'add'],
+    ['deleted.ts', 'remove'],
+  ] as const) {
+    await page.getByRole('button', { name: path, exact: true }).click();
+    // A split setting persists when moving between files.
+    const unified = preview.getByRole('button', { name: 'Unified diff', exact: true });
+    if (await unified.isVisible()) await unified.click();
+    await expect(preview.locator(`.diff-line.${kind}`)).toHaveCount(2);
+    await expect(preview.locator('.diff-content')).toHaveCSS('background-color', 'rgb(15, 20, 28)');
+    await expect(preview.locator('.diff-code')).toHaveCSS('background-color', 'rgb(19, 25, 35)');
+    const code = (await preview.locator('.diff-code').boundingBox())!;
+    const content = (await preview.locator('.diff-content').boundingBox())!;
+    expect(code.height).toBeLessThan(content.height - 100);
+    await page.screenshot({ path: `test-results/${path}-unified-ending.png` });
+    await preview.getByRole('button', { name: 'Split diff', exact: true }).click();
+    await expect(preview.locator(`.diff-cell.${kind}`)).toHaveCount(2);
+    expect((await preview.locator('.diff-code').boundingBox())!.height).toBeLessThan(
+      content.height - 100,
+    );
+    await page.screenshot({ path: `test-results/${path}-split-ending.png` });
+  }
 });

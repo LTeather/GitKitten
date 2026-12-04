@@ -133,18 +133,23 @@ mockIPC(
             ...ref,
             current: ref.name === `refs/heads/${state.branch}`,
           })),
-          files: (state.mode === 'syntax-preview'
+          files: (state.mode === 'file-status-preview'
             ? [
-                { path: 'src/Panel.tsx', originalPath: null, index: '?', worktree: '?' },
-                { path: 'src/Settings.tsx', originalPath: null, index: 'M', worktree: 'M' },
+                { path: 'added.ts', originalPath: null, index: 'A', worktree: ' ' },
+                { path: 'deleted.ts', originalPath: null, index: ' ', worktree: 'D' },
               ]
-            : state.mode === 'image-preview'
+            : state.mode === 'syntax-preview'
               ? [
-                  { path: 'added.png', originalPath: null, index: '?', worktree: '?' },
-                  { path: 'modified.png', originalPath: null, index: 'M', worktree: 'M' },
-                  { path: 'unknown.dat', originalPath: null, index: '?', worktree: '?' },
+                  { path: 'src/Panel.tsx', originalPath: null, index: '?', worktree: '?' },
+                  { path: 'src/Settings.tsx', originalPath: null, index: 'M', worktree: 'M' },
                 ]
-              : demoSnapshot.files
+              : state.mode === 'image-preview'
+                ? [
+                    { path: 'added.png', originalPath: null, index: '?', worktree: '?' },
+                    { path: 'modified.png', originalPath: null, index: 'M', worktree: 'M' },
+                    { path: 'unknown.dat', originalPath: null, index: '?', worktree: '?' },
+                  ]
+                : demoSnapshot.files
           )
             .concat(
               state.conflicts
@@ -154,6 +159,17 @@ mockIPC(
             .filter((file) => !state.committedPaths.includes(file.path)),
         };
       case 'file_diff':
+        if (state.mode === 'file-status-preview') {
+          const deleted = args.file === 'deleted.ts';
+          return {
+            text: deleted
+              ? 'diff --git a/deleted.ts b/deleted.ts\ndeleted file mode 100644\n--- a/deleted.ts\n+++ /dev/null\n@@ -1,2 +0,0 @@\n-export const deleted = true;\n-export const count = 1;\n'
+              : 'diff --git a/added.ts b/added.ts\nnew file mode 100644\n--- /dev/null\n+++ b/added.ts\n@@ -0,0 +1,2 @@\n+export const added = true;\n+export const count = 1;\n',
+            binary: false,
+            truncated: false,
+          };
+        }
+
         if (args.source === 'stash' && args.file === 'src/Settings.tsx' && state.stashDiffDelay)
           await new Promise((resolve) => setTimeout(resolve, state.stashDiffDelay));
         if (args.source === 'stash' && args.file === 'saved-new.txt')

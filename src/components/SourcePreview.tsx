@@ -38,24 +38,26 @@ export function SourcePreview({ text, tokens }: { text: string; tokens: SyntaxTo
         setViewport((current) => ({ ...current, top: event.currentTarget.scrollTop }))
       }
     >
-      <div
-        className="source-lines"
-        style={{ height: lines.length * LINE_HEIGHT, minWidth: `calc(${columns}ch + 78px)` }}
-      >
-        {lines.slice(first, first + count).map((line, offset) => (
-          <div
-            className="source-line"
-            key={first + offset}
-            style={{ top: (first + offset) * LINE_HEIGHT }}
-          >
-            <span className="line-number" aria-hidden="true">
-              {first + offset + 1}
-            </span>
-            <code className="syntax-code">
-              <SyntaxTokens tokens={line} />
-            </code>
-          </div>
-        ))}
+      <div className="source-code">
+        <div
+          className="source-lines"
+          style={{ height: lines.length * LINE_HEIGHT, minWidth: `calc(${columns}ch + 78px)` }}
+        >
+          {lines.slice(first, first + count).map((line, offset) => (
+            <div
+              className="source-line"
+              key={first + offset}
+              style={{ top: (first + offset) * LINE_HEIGHT }}
+            >
+              <span className="line-number" aria-hidden="true">
+                {first + offset + 1}
+              </span>
+              <code className="syntax-code">
+                <SyntaxTokens tokens={line} />
+              </code>
+            </div>
+          ))}
+        </div>
       </div>
     </div>
   );

@@ -1969,13 +1969,20 @@ input[type='checkbox']:disabled {
 }
 .numbered-source {
   height: 100%;
-  padding: 12px 0;
+  padding: 0;
+  background: #0f141c;
   overflow: auto;
   font-family: 'Cascadia Code', 'SFMono-Regular', Consolas, monospace;
 }
+.source-code {
+  padding: 12px 0;
+  background: #131923;
+  min-width: 100%;
+  width: max-content;
+  border-bottom: 1px solid #273140;
+}
 .source-lines {
   position: relative;
-  min-height: 100%;
 }
 .source-line {
   position: absolute;
