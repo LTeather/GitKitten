@@ -139,3 +139,35 @@ test('footer branch and sync counts space icons from text and centre them vertic
   }
   await page.locator('.status-bar').screenshot({ path: 'test-results/footer-spacing.png' });
 });
+
+test('status stays beneath the history footer in the content column and remains visible for diffs', async ({
+  page,
+}) => {
+  await openWorkspace(page, { mode: 'syntax-preview' });
+  const footer = page.locator('.status-bar');
+  const content = page.locator('.center-panel');
+  const historyFooter = page.locator('.panel-footer');
+  const verify = async () => {
+    await expect(footer).toBeVisible();
+    await expect(footer).toHaveCount(1);
+    const bar = (await footer.boundingBox())!;
+    const column = (await content.boundingBox())!;
+    expect(bar.x).toBe(column.x);
+    expect(bar.width).toBe(column.width);
+    expect(Math.abs(bar.y + bar.height - column.y - column.height)).toBeLessThan(1);
+    expect(bar.y + bar.height).toBeLessThanOrEqual(page.viewportSize()!.height);
+  };
+  await verify();
+  const history = (await historyFooter.boundingBox())!;
+  expect((await footer.boundingBox())!.y).toBe(history.y + history.height);
+  await page.screenshot({ path: 'test-results/content-footer-history.png' });
+  await page.getByRole('button', { name: 'src/Settings.tsx', exact: true }).click();
+  await expect(historyFooter).toBeHidden();
+  await verify();
+  await page.setViewportSize({ width: 1060, height: 680 });
+  await verify();
+  await page.screenshot({ path: 'test-results/content-footer-diff.png' });
+  await page.getByRole('button', { name: 'Close diff' }).click();
+  await expect(historyFooter).toBeVisible();
+  await verify();
+});

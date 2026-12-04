@@ -2,6 +2,7 @@ import { expect, test } from '@playwright/test';
 import { openWorkspace } from './workspace';
 
 test('working changes fill the main section and closing restores history', async ({ page }) => {
+  await page.emulateMedia({ colorScheme: 'dark' });
   await openWorkspace(page, { mode: 'syntax-preview' });
   await page.evaluate(() => localStorage.setItem('gitkitten.diff', '170'));
   await page.getByRole('button', { name: 'src/Settings.tsx', exact: true }).click();
@@ -12,7 +13,9 @@ test('working changes fill the main section and closing restores history', async
   const content = (await page.locator('.center-panel').boundingBox())!;
   const box = (await diff.boundingBox())!;
   expect(Math.abs(content.y - box.y)).toBeLessThan(2);
-  expect(Math.abs(content.height - box.height)).toBeLessThan(2);
+  const status = (await page.locator('.center-panel > .status-bar').boundingBox())!;
+  expect(Math.abs(content.height - box.height - status.height)).toBeLessThan(2);
+  expect(Math.abs(box.y + box.height - status.y)).toBeLessThan(2);
   await expect(diff.locator('.diff-content')).toHaveCSS('background-color', 'rgb(15, 20, 28)');
   await expect(diff.locator('.diff-code')).toHaveCSS('background-color', 'rgb(19, 25, 35)');
   const code = (await diff.locator('.diff-code').boundingBox())!;

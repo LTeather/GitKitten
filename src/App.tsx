@@ -1,4 +1,5 @@
-import { UpdateBanner, UpdateFooter } from './components/AppUpdates';
+import { UpdateBanner } from './components/AppUpdates';
+import { StatusBar } from './components/StatusBar';
 import { StashDialog } from './components/StashDialog';
 import { Modal } from './components/Modal';
 import { AccountMenu } from './components/AccountMenu';
@@ -17,12 +18,8 @@ import { SettingsStore } from './settingsStore';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { open, save } from '@tauri-apps/plugin-dialog';
 import {
-  ArrowDown,
-  ArrowUp,
-  GitBranch,
   GitCommitHorizontal,
   Github,
-  LoaderCircle,
   RefreshCw,
   Search,
   Settings as SettingsIcon,
@@ -470,6 +467,9 @@ export default function App() {
     }
   }
 
+  const statusBar = (
+    <StatusBar snapshot={snapshot} busy={repo.busy || (dialogBusy ? 'Working' : '')} />
+  );
   return (
     <div
       className="app-shell"
@@ -764,6 +764,7 @@ export default function App() {
                   />
                 )
               )}
+              {statusBar}
             </section>
           </main>
         </>
@@ -798,51 +799,7 @@ export default function App() {
           />
         </Modal>
       )}
-      <footer className="status-bar">
-        <span>
-          {repo.busy || dialogBusy ? (
-            <>
-              <LoaderCircle className="spinning" size={12} />
-              {repo.busy || 'Working'}…
-            </>
-          ) : null}
-        </span>
-        <span>
-          {snapshot && (
-            <>
-              <span
-                className="status-item"
-                tabIndex={0}
-                data-tooltip={`Current branch: ${snapshot.branch}${snapshot.upstream ? ` · Tracking ${snapshot.upstream}` : ' · No upstream branch'}`}
-              >
-                <GitBranch size={12} />
-                {snapshot.branch}
-              </span>
-              <span className="status-separator">|</span>
-              <span
-                className="status-item status-counts"
-                tabIndex={0}
-                aria-label={`${snapshot.ahead} commits ahead, ${snapshot.behind} commits behind`}
-                data-tooltip={`${snapshot.ahead} commits ahead and ${snapshot.behind} commits behind the upstream branch`}
-              >
-                <span className="status-count">
-                  <ArrowUp size={11} aria-hidden="true" />
-                  {snapshot.ahead}
-                </span>
-                <span className="status-count">
-                  <ArrowDown size={11} aria-hidden="true" />
-                  {snapshot.behind}
-                </span>
-              </span>
-            </>
-          )}
-          <UpdateFooter busy={!!repo.busy || dialogBusy} />
-          <span className="status-separator">|</span>
-          <span tabIndex={0} data-tooltip="GitKitten version 0.1.0">
-            GitKitten 0.1.0
-          </span>
-        </span>
-      </footer>
+      {!snapshot && statusBar}
       {selectedStash && snapshot && (
         <StashDialog
           key={snapshot.root}
