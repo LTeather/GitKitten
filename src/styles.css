@@ -397,22 +397,58 @@ summary::-webkit-details-marker {
 .branch-row:hover > button {
   opacity: 1;
 }
-.row-menu {
-  position: relative;
-}
-.row-menu > summary {
-  padding: 5px;
+.row-menu-button {
+  padding: 2px 6px;
   opacity: 0.45;
   font-size: 15px;
+  line-height: 1;
 }
-.row-menu[open] > summary,
-.branch-row:hover .row-menu > summary {
+.row-menu-button:focus-visible,
+.branch-row:hover .row-menu-button {
   opacity: 1;
 }
-.row-menu .menu-popover {
+/* Right-click and row menus share this look with the toolbar popovers. */
+.context-menu {
   position: fixed;
-  left: 35px;
-  top: auto;
+  z-index: 900;
+  display: flex;
+  flex-direction: column;
+  min-width: 220px;
+  max-width: 340px;
+  padding: 5px;
+  background: #222a37;
+  border: 1px solid #3a4558;
+  border-radius: 7px;
+  box-shadow: 0 12px 35px #0008;
+  font-size: 12px;
+}
+.context-menu button {
+  justify-content: flex-start;
+  padding: 7px 12px;
+  border-radius: 5px;
+  text-align: left;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  color: #dde3ee;
+}
+.context-menu button:hover:not(:disabled),
+.context-menu button:focus-visible {
+  background: #ad98ff26;
+  color: #fff;
+  outline: none;
+}
+.context-menu button:disabled {
+  color: #6c788d;
+  cursor: default;
+}
+.context-menu .danger-text:not(:disabled) {
+  color: #f0a3ab;
+}
+.context-separator {
+  height: 1px;
+  margin: 5px 2px;
+  background: #3a4558;
 }
 .stash-row summary {
   display: flex;
@@ -863,16 +899,6 @@ summary::-webkit-details-marker {
   display: block;
   margin-bottom: 8px;
 }
-.commit-actions {
-  margin-top: 14px;
-}
-.commit-actions button {
-  font-size: 11px;
-}
-.commit-actions button:disabled {
-  opacity: 0.5;
-  cursor: not-allowed;
-}
 .commit-inspector > .section-heading {
   border-top: 1px solid var(--line);
   padding: 12px 20px;
@@ -947,15 +973,26 @@ summary::-webkit-details-marker {
   user-select: none;
   border-right: 1px solid #ffffff05;
 }
+/* Added and removed lines get tinted rows, with a stronger tint in the gutter. */
 .diff-line.add,
 .diff-cell.add {
-  background: transparent;
+  background: #2ea04324;
   border-left: 2px solid #66bfa1;
 }
 .diff-line.remove,
 .diff-cell.remove {
-  background: transparent;
+  background: #f8514924;
   border-left: 2px solid #d68b97;
+}
+.diff-line.add .line-number,
+.diff-cell.add .line-number {
+  background: #2ea04333;
+  color: #8fcfae;
+}
+.diff-line.remove .line-number,
+.diff-cell.remove .line-number {
+  background: #f8514933;
+  color: #e3a3aa;
 }
 .diff-line.context,
 .diff-cell.context,
@@ -1121,16 +1158,24 @@ summary::-webkit-details-marker {
   height: 70px;
   object-fit: contain;
 }
+.welcome-heading > div {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
 .welcome h1 {
   color: #edf0f6;
   font-size: 28px;
   font-weight: 550;
   letter-spacing: -0.8px;
-  margin-bottom: 9px;
+  line-height: 1.15;
+  margin: 0;
 }
 .welcome-heading p {
   color: #8d9ab1;
   font-size: 13px;
+  line-height: 1.4;
+  margin: 0;
 }
 .welcome-card > .github-connection {
   margin-bottom: 28px;

@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState } from 'react';
+import { useMemo, useRef, useState, type MouseEvent } from 'react';
 import { GitCommitHorizontal } from 'lucide-react';
 import { laneColors, layoutGraph } from '../graph';
 import { shortRef, type Commit, type Reference } from '../types';
@@ -15,6 +15,10 @@ interface Props {
   onLoadMore: () => void;
   loading: boolean;
   query: string;
+  /** Right-click on a commit row. */
+  onCommitMenu: (commit: Commit, event: MouseEvent<HTMLElement>) => void;
+  /** Right-click on a branch or tag label within a row. */
+  onRefMenu: (ref: Reference, event: MouseEvent<HTMLElement>) => void;
 }
 
 export function CommitGraph({
@@ -26,6 +30,8 @@ export function CommitGraph({
   onLoadMore,
   loading,
   query,
+  onCommitMenu,
+  onRefMenu,
 }: Props) {
   const rows = useMemo(() => layoutGraph(commits), [commits]);
   const scroll = useRef<HTMLDivElement>(null);
@@ -96,7 +102,9 @@ export function CommitGraph({
                 className={`commit-row ${selected === commit.oid ? 'selected' : ''} ${query && !matching(commit) ? 'dimmed' : ''}`}
                 style={{ top: index * ROW_HEIGHT, height: ROW_HEIGHT }}
                 onClick={() => onSelect(commit.oid)}
+                onContextMenu={(event) => onCommitMenu(commit, event)}
                 aria-pressed={selected === commit.oid}
+                aria-haspopup="menu"
               >
                 <svg
                   className="graph-art"
@@ -137,7 +145,11 @@ export function CommitGraph({
                 <span className="commit-summary">
                   <span className="ref-labels">
                     {labels.map((ref) => (
-                      <span className={`ref-label ${ref.current ? 'current' : ''}`} key={ref.name}>
+                      <span
+                        className={`ref-label ${ref.current ? 'current' : ''}`}
+                        key={ref.name}
+                        onContextMenu={(event) => onRefMenu(ref, event)}
+                      >
                         {shortRef(ref.name)}
                       </span>
                     ))}

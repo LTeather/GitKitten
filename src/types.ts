@@ -82,6 +82,8 @@ export interface Mutation {
   hunks?: { path: string; exclude: string[] }[];
   /** For conflict_resolve: the file contents the editor loaded. */
   expected?: string;
+  /** For branch_create and tag_create: the commit to start from instead of HEAD. */
+  base?: string;
 }
 export interface ConflictFile {
   /** Worktree text with markers; null when missing, binary or too large. */

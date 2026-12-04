@@ -8,10 +8,8 @@ import {
   FolderGit2,
   Github,
   Trash2,
-  GitMerge,
-  GitBranchPlus,
 } from 'lucide-react';
-import { useState, type ReactNode } from 'react';
+import { useState, type MouseEvent, type ReactNode } from 'react';
 import { shortRef, type Mutation, type Reference, type Snapshot } from '../types';
 
 interface Props {
@@ -19,6 +17,8 @@ interface Props {
   reference: string;
   busy: boolean;
   onReference: (reference: string) => void;
+  /** Opens the branch or tag menu, from a right-click or the row's menu button. */
+  onRefMenu: (ref: Reference, event: MouseEvent<HTMLElement>) => void;
   onMutate: (request: Mutation) => Promise<boolean>;
   onInput: (action: string, title: string, placeholder: string) => void;
   onConfirm: (title: string, message: string, request: Mutation) => void;
@@ -82,6 +82,7 @@ export function Sidebar({
   reference,
   busy,
   onReference,
+  onRefMenu,
   onMutate,
   onInput,
   onConfirm,
@@ -107,14 +108,11 @@ export function Sidebar({
     onToggle: toggle,
   });
 
-  const branchRow = (ref: Reference, isRemote: boolean) => (
+  const branchRow = (ref: Reference) => (
     <div
       className={`branch-row ${reference === ref.name ? 'active' : ''}`}
       key={ref.name}
-      onContextMenu={(event) => {
-        event.preventDefault();
-        onReference(ref.name);
-      }}
+      onContextMenu={(event) => onRefMenu(ref, event)}
     >
       <button
         className="branch-name"
@@ -125,86 +123,14 @@ export function Sidebar({
         <span>{shortRef(ref.name)}</span>
         {ref.current && <i className="status-dot" />}
       </button>
-      <details className="row-menu">
-        <summary aria-label={`Actions for ${shortRef(ref.name)}`}>···</summary>
-        <div className="menu-popover">
-          {!isRemote && !ref.current && (
-            <button
-              disabled={busy || !!snapshot.operation}
-              onClick={() => void onMutate({ action: 'checkout', value: shortRef(ref.name) })}
-            >
-              Check out branch
-            </button>
-          )}
-          {isRemote && !ref.name.endsWith('/HEAD') && (
-            <button
-              disabled={busy || !!snapshot.operation}
-              onClick={() => void onMutate({ action: 'checkout_remote', value: ref.name })}
-            >
-              Check out tracking branch
-            </button>
-          )}
-          {!ref.current && (
-            <button
-              disabled={busy || !!snapshot.operation}
-              onClick={() =>
-                onConfirm('Merge branch?', `Merge ${shortRef(ref.name)} into ${snapshot.branch}?`, {
-                  action: 'merge',
-                  value: ref.name,
-                })
-              }
-            >
-              <GitMerge size={14} /> Merge into current
-            </button>
-          )}
-          {!ref.current && !ref.name.endsWith('/HEAD') && (
-            <button
-              disabled={busy || !!snapshot.operation || snapshot.branch === 'Detached HEAD'}
-              title={
-                snapshot.branch === 'Detached HEAD' ? 'Check out a branch to rebase it' : undefined
-              }
-              onClick={() =>
-                onConfirm(
-                  'Rebase current branch?',
-                  `Replay ${snapshot.branch}'s commits on top of ${shortRef(ref.name)}? This rewrites ${snapshot.branch}'s history and flattens any merge commits on it. If ${snapshot.branch} was already pushed, the next push will be rejected; GitKitten does not force-push.`,
-                  { action: 'rebase', value: ref.name },
-                )
-              }
-            >
-              <GitBranchPlus size={14} /> Rebase current onto this
-            </button>
-          )}
-          {!isRemote && !ref.current && (
-            <>
-              <button
-                disabled={busy}
-                onClick={() =>
-                  onConfirm(
-                    'Delete branch?',
-                    `Delete local branch ${shortRef(ref.name)}? Git will refuse if it contains unmerged commits.`,
-                    { action: 'branch_delete', value: shortRef(ref.name) },
-                  )
-                }
-              >
-                Delete branch
-              </button>
-              <button
-                className="danger-text"
-                disabled={busy}
-                onClick={() =>
-                  onConfirm(
-                    'Delete unmerged branch?',
-                    `Force-delete ${shortRef(ref.name)} including its reference to unmerged commits?`,
-                    { action: 'branch_delete', value: shortRef(ref.name), force: true },
-                  )
-                }
-              >
-                Force-delete branch…
-              </button>
-            </>
-          )}
-        </div>
-      </details>
+      <button
+        className="row-menu-button"
+        aria-label={`Actions for ${shortRef(ref.name)}`}
+        aria-haspopup="menu"
+        onClick={(event) => onRefMenu(ref, event)}
+      >
+        ···
+      </button>
     </div>
   );
 
@@ -234,11 +160,11 @@ export function Sidebar({
           </button>
         }
       >
-        {local.map((ref) => branchRow(ref, false))}
+        {local.map((ref) => branchRow(ref))}
       </Section>
       <Section {...section('remotes')} label="REMOTES" count={remote.length}>
         {remote.length ? (
-          remote.map((ref) => branchRow(ref, true))
+          remote.map((ref) => branchRow(ref))
         ) : (
           <p className="subtle-empty">No remote branches</p>
         )}
@@ -258,7 +184,11 @@ export function Sidebar({
         }
       >
         {tags.map((ref) => (
-          <div className="branch-row" key={ref.name}>
+          <div
+            className="branch-row"
+            key={ref.name}
+            onContextMenu={(event) => onRefMenu(ref, event)}
+          >
             <button className="branch-name" onClick={() => onReference(ref.name)}>
               <Tag size={13} />
               <span>{shortRef(ref.name)}</span>

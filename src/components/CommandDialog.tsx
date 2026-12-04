@@ -6,7 +6,14 @@ import type { GitHubAuth } from '../hooks/useGitHubAuth';
 export type Dialog =
   | { kind: 'settings' }
   | { kind: 'clone'; remote: string }
-  | { kind: 'input'; action: string; title: string; placeholder: string }
+  | {
+      kind: 'input';
+      action: string;
+      title: string;
+      placeholder: string;
+      /** Commit to start a new branch or tag from, instead of HEAD. */
+      base?: string;
+    }
   | { kind: 'confirm'; title: string; message: string; request: Mutation }
   | null;
 

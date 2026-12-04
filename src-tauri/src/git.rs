@@ -495,6 +495,11 @@ impl GitService {
             ));
         }
         let value = request.value.as_deref().unwrap_or("");
+        // An optional start point for new branches and tags; only full commit IDs.
+        let start = request.base.as_deref();
+        if let Some(start) = start {
+            validate_oid(start)?;
+        }
         if matches!(
             request.action.as_str(),
             "conflict_resolve" | "conflict_take"
@@ -553,11 +558,18 @@ impl GitService {
             }
             "branch_create" => {
                 self.check_branch(&root, value)?;
-                vec!["switch", "-c", value]
+                match start {
+                    Some(start) => vec!["switch", "-c", value, start],
+                    None => vec!["switch", "-c", value],
+                }
             }
             "checkout" => {
                 validate_ref(value)?;
                 vec!["switch", value]
+            }
+            "checkout_detached" => {
+                validate_oid(value)?;
+                vec!["switch", "--detach", value]
             }
             "checkout_remote" => {
                 if !value.starts_with("refs/remotes/")
@@ -584,7 +596,10 @@ impl GitService {
             }
             "tag_create" => {
                 validate_ref(value)?;
-                vec!["tag", value]
+                match start {
+                    Some(start) => vec!["tag", value, start],
+                    None => vec!["tag", value],
+                }
             }
             "tag_delete" => {
                 validate_ref(value)?;
@@ -658,18 +673,27 @@ impl GitService {
                     )),
                 }
             }
-            "cherry_pick" => {
+            "cherry_pick" | "revert" => {
                 validate_oid(value)?;
                 let parents = self
                     .text(&root, &["rev-list", "--parents", "-n", "1", value, "--"])
                     .map_err(|_| AppError::new("invalid_oid", "That commit no longer exists."))?;
+                let cherry_pick = request.action == "cherry_pick";
                 if parents.split_whitespace().count() > 2 {
                     return Err(AppError::new(
                         "invalid_request",
-                        "Merge commits cannot be cherry-picked in GitKitten.",
+                        if cherry_pick {
+                            "Merge commits cannot be cherry-picked in GitKitten."
+                        } else {
+                            "Merge commits cannot be reverted in GitKitten."
+                        },
                     ));
                 }
-                vec!["cherry-pick", value]
+                if cherry_pick {
+                    vec!["cherry-pick", value]
+                } else {
+                    vec!["revert", "--no-edit", value]
+                }
             }
             "rebase" => {
                 validate_ref(value)?;
@@ -886,6 +910,9 @@ pub struct Mutation {
     /// For `conflict_resolve`: the file contents the editor loaded.
     #[serde(default)]
     pub expected: Option<String>,
+    /// For `branch_create` and `tag_create`: the commit to start from instead of HEAD.
+    #[serde(default)]
+    pub base: Option<String>,
 }
 
 fn decode_path(bytes: &[u8]) -> Result<String> {
@@ -1014,6 +1041,7 @@ mod tests {
             force: false,
             hunks: vec![],
             expected: None,
+            base: None,
         }
     }
     #[test]
@@ -1472,6 +1500,68 @@ b
                 "@@ -9 +9 @@\n-c\n+d\n\\ No newline at end of file"
             ]
         );
+    }
+    #[test]
+    fn branches_and_tags_start_at_a_chosen_commit_and_commits_can_be_checked_out() {
+        let (dir, git, first, second) = diverged("dog");
+        let path = dir.path().to_str().unwrap();
+        let at = |base: &str, action: &str, value: &str| {
+            let mut request = request(action, Some(value), &[]);
+            request.base = Some(base.into());
+            request
+        };
+        git.mutate(path, at(&first, "branch_create", "from-first"))
+            .unwrap();
+        let snapshot = git.snapshot(path).unwrap();
+        assert_eq!(snapshot.branch, "from-first");
+        assert_eq!(git.text(dir.path(), &["rev-parse", "HEAD"]).unwrap(), first);
+        git.mutate(path, at(&second, "tag_create", "v-second"))
+            .unwrap();
+        assert_eq!(
+            git.text(dir.path(), &["rev-parse", "v-second^{commit}"])
+                .unwrap(),
+            second
+        );
+        for bad in ["main", "--orphan", ""] {
+            assert!(git.mutate(path, at(bad, "branch_create", "x")).is_err());
+        }
+        git.mutate(path, request("checkout_detached", Some(&second), &[]))
+            .unwrap();
+        assert_eq!(git.snapshot(path).unwrap().branch, "Detached HEAD");
+        assert!(git
+            .mutate(path, request("checkout_detached", Some("main"), &[]))
+            .is_err());
+    }
+    #[test]
+    fn reverts_commits_and_stops_on_conflicts() {
+        let (dir, git, _, _) = diverged("dog");
+        let path = dir.path().to_str().unwrap();
+        let head = git.text(dir.path(), &["rev-parse", "HEAD"]).unwrap();
+        git.mutate(path, request("revert", Some(&head), &[]))
+            .unwrap();
+        assert!(!dir.path().join("dog").exists());
+        assert!(git.history(path, 1, None).unwrap()[0]
+            .subject
+            .starts_with("Revert"));
+
+        // Reverting an older edit of `cat` conflicts with a later edit of the same line.
+        let (dir, git, _, _) = diverged("cat");
+        let path = dir.path().to_str().unwrap();
+        let earlier = git.text(dir.path(), &["rev-parse", "HEAD"]).unwrap();
+        std::fs::write(dir.path().join("cat"), "later").unwrap();
+        git.mutate(path, request("stage", None, &["cat"])).unwrap();
+        git.mutate(path, request("commit", Some("later"), &[]))
+            .unwrap();
+        assert!(git
+            .mutate(path, request("revert", Some(&earlier), &[]))
+            .is_err());
+        assert_eq!(
+            git.snapshot(path).unwrap().operation.as_deref(),
+            Some("revert")
+        );
+        git.mutate(path, request("operation_abort", None, &[]))
+            .unwrap();
+        assert!(git.snapshot(path).unwrap().operation.is_none());
     }
     #[test]
     fn remote_roundtrip() {

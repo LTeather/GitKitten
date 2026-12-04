@@ -126,7 +126,11 @@ interface Stages {
 type Operation =
   | { kind: 'merge'; other: string; label: string }
   | { kind: 'cherry-pick'; oid: string }
+  | { kind: 'revert'; oid: string }
   | { kind: 'rebase'; branch: string; orig: string; todo: string[]; stopped: string };
+
+const revertMessage = (commit: StoredCommit) =>
+  `Revert "${subject(commit.message)}"\n\nThis reverts commit ${commit.oid}.`;
 
 /** The simulated server side of a remote, owned by the GitHub simulation. */
 export interface RemoteServer {
@@ -543,6 +547,13 @@ export class SandboxRepo {
       this.status().some((file) => file.path === path) ||
       fail('The selected file is no longer in the change list.', 'invalid_request');
     const head = () => this.headOid() ?? fail('fatal: You have no commits yet.');
+    /** Optional start point for new branches and tags: a full, known commit ID. */
+    const start = () => {
+      if (request.base === undefined || request.base === null) return null;
+      if (!/^[0-9a-f]{40}$/.test(request.base) || !this.store.commits.has(request.base))
+        fail('Expected a full commit object ID', 'invalid_oid');
+      return request.base;
+    };
 
     switch (request.action) {
       case 'stage':
@@ -626,12 +637,20 @@ export class SandboxRepo {
           fail(`fatal: '${value}' is not a valid branch name`, 'invalid_ref');
         if (this.refs.has(`refs/heads/${value}`))
           fail(`fatal: a branch named '${value}' already exists`);
-        this.refs.set(`refs/heads/${value}`, head());
+        const from = start() ?? head();
+        if (from !== this.headOid()) this.checkoutTree(this.store.get(from).tree);
+        this.refs.set(`refs/heads/${value}`, from);
         this.head = { branch: value };
         return '';
       }
       case 'checkout':
         return this.switchTo(value.replace(/^refs\/heads\//, ''));
+      case 'checkout_detached': {
+        if (!/^[0-9a-f]{40}$/.test(value)) fail('Expected a full commit object ID', 'invalid_oid');
+        this.checkoutTree(this.store.get(value).tree);
+        this.head = { detached: value };
+        return `HEAD is now at ${short(value)}`;
+      }
       case 'checkout_remote': {
         if (!value.startsWith('refs/remotes/origin/') || !this.refs.has(value))
           fail('Choose an existing remote branch.', 'invalid_ref');
@@ -656,7 +675,7 @@ export class SandboxRepo {
       }
       case 'tag_create':
         if (this.refs.has(`refs/tags/${value}`)) fail(`fatal: tag '${value}' already exists`);
-        this.refs.set(`refs/tags/${value}`, head());
+        this.refs.set(`refs/tags/${value}`, start() ?? head());
         return '';
       case 'tag_delete':
         if (!this.refs.delete(`refs/tags/${value}`)) fail(`error: tag '${value}' not found.`);
@@ -720,6 +739,30 @@ export class SandboxRepo {
         });
         return '';
       }
+      case 'revert': {
+        if (!/^[0-9a-f]{40}$/.test(value)) fail('Expected a full commit object ID', 'invalid_oid');
+        const commit = this.store.get(value);
+        if (commit.parents.length > 1)
+          fail('Merge commits cannot be reverted in GitKitten.', 'invalid_request');
+        this.requireClean('revert');
+        const parent = commit.parents[0] ? this.store.get(commit.parents[0]).tree : {};
+        // A revert merges the parent's version against the commit's own.
+        const result = mergeTrees(commit.tree, this.headTree(), parent, {
+          ours: 'HEAD',
+          theirs: `parent of ${short(value)} (${subject(commit.message)})`,
+        });
+        const conflict = this.applyMerge(
+          result,
+          `error: could not revert ${short(value)}... ${subject(commit.message)}`,
+        );
+        if (conflict) {
+          this.operation = { kind: 'revert', oid: value };
+          fail(conflict);
+        }
+        if (sameTree(result.tree, this.headTree())) fail('nothing to commit, working tree clean');
+        this.commit(result.tree, revertMessage(commit), [head()]);
+        return '';
+      }
       case 'rebase': {
         const branch =
           this.branch() ?? fail('Check out a branch before rebasing.', 'invalid_request');
@@ -769,6 +812,13 @@ export class SandboxRepo {
           fail('error: Committing is not possible because you have unmerged files.');
         if (op.kind === 'merge') {
           this.commit(this.index, `Merge branch '${op.label}'`, [head(), op.other]);
+          this.operation = null;
+          return '';
+        }
+        if (op.kind === 'revert') {
+          if (sameTree(this.index, this.headTree()))
+            fail('The revert is now empty. Skip it to continue.');
+          this.commit(this.index, revertMessage(this.store.get(op.oid)), [head()]);
           this.operation = null;
           return '';
         }

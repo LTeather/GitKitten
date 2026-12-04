@@ -21,11 +21,13 @@ test('TSX preview has syntax colours on a neutral background and treats markup a
   await expect(preview.locator('.syntax-code img')).toHaveCount(0);
   await page.screenshot({ path: 'test-results/gitkitten-syntax-preview.png' });
   await page.getByRole('button', { name: 'src/Settings.tsx', exact: true }).click();
-  await expect(preview.locator('.diff-line.add')).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
+  // Added lines get a light green tint, keeping syntax colours readable on top.
+  const addedTint = /^rgba\(46, 160, 67, 0\.1\d*\)$/;
+  await expect(preview.locator('.diff-line.add')).toHaveCSS('background-color', addedTint);
   await expect(preview.locator('.diff-line.add .hljs-keyword')).toBeVisible();
   await page.getByRole('button', { name: 'Split diff' }).click();
   await expect(preview.locator('.diff-cell.add .hljs-keyword')).toBeVisible();
-  await expect(preview.locator('.diff-cell.add')).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
+  await expect(preview.locator('.diff-cell.add')).toHaveCSS('background-color', addedTint);
 });
 
 test('added and changed images render while unsupported binary files stay readable', async ({

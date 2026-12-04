@@ -36,14 +36,18 @@ import { DiffViewer } from './components/DiffViewer';
 import { ConflictEditor } from './components/ConflictEditor';
 import { GitHubPanel } from './components/GitHubPanel';
 import { inSandbox } from './sandbox/flag';
+import { ContextMenu, useContextMenu } from './components/ContextMenu';
+import { commitMenu, refMenu, type MenuActions } from './menus';
 import {
   errorMessage,
   isConflicted,
+  shortRef,
   type CommitDetails,
   type Diff,
   type Environment,
   type FileSelection,
   type Mutation,
+  type Reference,
   type Settings,
 } from './types';
 
@@ -58,6 +62,7 @@ export default function App() {
   const [environment, setEnvironment] = useState(initialEnvironment);
   const [environmentLoaded, setEnvironmentLoaded] = useState(false);
   const toast = useToast();
+  const menus = useContextMenu();
   // Errors show as toasts; dialogs also show the latest one inline.
   const [error, setError] = useState('');
   const reportError = useCallback(
@@ -261,12 +266,41 @@ export default function App() {
     return done;
   };
 
-  function input(action: string, title: string, placeholder: string) {
+  function input(action: string, title: string, placeholder: string, base?: string) {
     setDialogValue('');
-    setDialog({ kind: 'input', action, title, placeholder });
+    setDialog({ kind: 'input', action, title, placeholder, base });
   }
   function confirm(title: string, message: string, request: Mutation) {
     setDialog({ kind: 'confirm', title, message, request });
+  }
+
+  const menuActions: MenuActions = {
+    mutate: (request) => void mutate(request),
+    confirm,
+    input,
+    showHistory: repo.setReference,
+    copy: (text, what) =>
+      void navigator.clipboard
+        .writeText(text)
+        .then(() => toast.success(`Copied the ${what}.`))
+        .catch(() => reportError('Could not copy to the clipboard.')),
+    viewOnGitHub: (oid) =>
+      void api
+        .githubRemote(repo.path)
+        .then((remote) =>
+          remote
+            ? api.openUrl(`https://github.com/${remote.owner}/${remote.repo}/commit/${oid}`)
+            : reportError('This repository has no GitHub.com remote.'),
+        )
+        .catch((error) => reportError(errorMessage(error))),
+  };
+  function openRefMenu(ref: Reference, event: React.MouseEvent<HTMLElement>) {
+    if (!snapshot) return;
+    menus.open(
+      event,
+      `Actions for ${shortRef(ref.name)}`,
+      refMenu(ref, snapshot, !!repo.busy, menuActions),
+    );
   }
   function clone(remote = '') {
     if (!requireAccount()) return;
@@ -379,7 +413,13 @@ export default function App() {
         setDialog(null);
       } else if (dialog.kind === 'input' || dialog.kind === 'confirm') {
         const success = await mutate(
-          dialog.kind === 'input' ? { action: dialog.action, value: dialogValue } : dialog.request,
+          dialog.kind === 'input'
+            ? {
+                action: dialog.action,
+                value: dialogValue,
+                ...(dialog.base ? { base: dialog.base } : {}),
+              }
+            : dialog.request,
         );
         if (success) setDialog(null);
       }
@@ -460,6 +500,7 @@ export default function App() {
               reference={repo.reference}
               busy={!!repo.busy}
               onReference={repo.setReference}
+              onRefMenu={openRefMenu}
               onMutate={mutate}
               onInput={input}
               onConfirm={confirm}
@@ -532,6 +573,16 @@ export default function App() {
                 onLoadMore={repo.loadMore}
                 loading={repo.loading}
                 query={query}
+                onCommitMenu={(commit, event) => {
+                  setSelected(commit.oid);
+                  setGithubVisible(false);
+                  menus.open(
+                    event,
+                    `Actions for commit ${commit.oid.slice(0, 7)}`,
+                    commitMenu(commit, snapshot, !!repo.busy, menuActions),
+                  );
+                }}
+                onRefMenu={openRefMenu}
               />
               {file?.source === 'conflict' ? (
                 <ConflictEditor
@@ -605,27 +656,6 @@ export default function App() {
                 <CommitInspector
                   commit={selectedCommit}
                   details={details}
-                  branch={snapshot.branch}
-                  cherryPickBlocked={
-                    repo.busy
-                      ? 'Unavailable while busy'
-                      : snapshot.operation
-                        ? `Finish the ${snapshot.operation} in progress first`
-                        : selectedCommit.parents.length > 1
-                          ? 'Merge commits cannot be cherry-picked'
-                          : snapshot.references.some(
-                                (ref) => ref.current && ref.oid === selectedCommit.oid,
-                              )
-                            ? 'This commit is already the tip of the current branch'
-                            : null
-                  }
-                  onCherryPick={() =>
-                    confirm(
-                      'Cherry-pick commit?',
-                      `Apply ${selectedCommit.oid.slice(0, 8)} “${selectedCommit.subject}” as a new commit on ${snapshot.branch}? If it conflicts, resolve the files and continue, or abort.`,
-                      { action: 'cherry_pick', value: selectedCommit.oid },
-                    )
-                  }
                   onFile={setFile}
                   onClose={() => setSelected(null)}
                 />
@@ -713,6 +743,7 @@ export default function App() {
         />
       )}
       <CredentialPrompt onError={reportError} />
+      <ContextMenu menu={menus.menu} onClose={menus.close} />
       <TooltipLayer />
     </div>
   );

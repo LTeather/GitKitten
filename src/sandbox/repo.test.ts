@@ -228,3 +228,36 @@ describe('sandbox repository', () => {
     expect(r.worktree['x.txt']).toBe('x\n');
   });
 });
+
+describe('sandbox commit actions', () => {
+  it('starts branches and tags at a chosen commit and checks out commits', () => {
+    const r = repo();
+    const base = r.headOid()!;
+    commit(r, 'dog.txt', 'later\n');
+    r.mutate({ action: 'branch_create', value: 'from-base', base });
+    expect([r.branch(), r.headOid(), r.worktree['dog.txt']]).toEqual(['from-base', base, 'woof\n']);
+    r.mutate({ action: 'tag_create', value: 'v1', base });
+    expect(r.refs.get('refs/tags/v1')).toBe(base);
+    expect(() => r.mutate({ action: 'tag_create', value: 'v2', base: 'main' })).toThrow();
+    run(r, 'checkout', 'main');
+    run(r, 'checkout_detached', base);
+    expect(r.snapshot().branch).toBe('Detached HEAD');
+  });
+
+  it('reverts a commit, or stops on a conflict that can be aborted', () => {
+    const r = repo();
+    commit(r, 'dog.txt', 'bark\n', 'Bark');
+    const bark = r.headOid()!;
+    run(r, 'revert', bark);
+    expect(r.history(1)[0].subject).toBe('Revert "Bark"');
+    expect(r.worktree['dog.txt']).toBe('woof\n');
+
+    commit(r, 'dog.txt', 'growl\n', 'Growl');
+    commit(r, 'dog.txt', 'howl\n', 'Howl');
+    const growl = r.history(2)[1].oid;
+    expect(() => run(r, 'revert', growl)).toThrow(/could not revert/);
+    expect(r.snapshot().operation).toBe('revert');
+    run(r, 'operation_abort');
+    expect([r.snapshot().operation, r.worktree['dog.txt']]).toEqual([null, 'howl\n']);
+  });
+});

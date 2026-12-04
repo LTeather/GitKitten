@@ -41,8 +41,11 @@ test('stashes work, then resolves a merge conflict in the editor', async ({ page
   await page.getByRole('button', { name: 'Continue' }).click();
   await expect(page.getByText('On main: Before merging')).toBeVisible();
 
-  await page.getByLabel('Actions for feature/flight-board').click();
-  await page.getByRole('button', { name: /Merge into current/ }).click();
+  await page
+    .locator('.branch-row', { hasText: 'feature/flight-board' })
+    .first()
+    .click({ button: 'right' });
+  await page.getByRole('menuitem', { name: 'Merge feature/flight-board into main…' }).click();
   await page.getByRole('button', { name: 'Confirm' }).click();
   const notice = page.locator('.operation-notice');
   await expect(notice).toContainText('merge in progress');
@@ -96,4 +99,22 @@ test('search preserves topology and keyboard selection', async ({ page }) => {
   await page.getByLabel('Commit history', { exact: true }).focus();
   await page.keyboard.press('ArrowDown');
   await expect(page.getByRole('heading', { name: 'Keep gate assignments in sync' })).toBeVisible();
+});
+
+test('commit menu actions change the simulated repository', async ({ page }) => {
+  await openSample(page);
+  await page.getByTitle('Stash changes including untracked files').click();
+  await page.getByRole('button', { name: 'Continue' }).click();
+  await expect(page.getByText('No local changes.')).toBeVisible();
+
+  await page.getByRole('button', { name: /Add an arrivals board/ }).click({ button: 'right' });
+  await page.getByRole('menuitem', { name: 'Revert changes in commit…' }).click();
+  await page.getByRole('button', { name: 'Confirm' }).click();
+  await expect(page.getByRole('button', { name: /Revert "Add an arrivals board"/ })).toBeVisible();
+
+  await page.getByRole('button', { name: /Tune runway spacing/ }).click({ button: 'right' });
+  await page.getByRole('menuitem', { name: 'Create branch from commit…' }).click();
+  await page.getByRole('dialog').getByRole('textbox').fill('hotfix/runway');
+  await page.getByRole('button', { name: 'Continue' }).click();
+  await expect(page.getByLabel('Current branch', { exact: true })).toContainText('hotfix/runway');
 });

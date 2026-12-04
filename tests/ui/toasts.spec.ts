@@ -4,8 +4,8 @@ import { openWorkspace } from './workspace';
 const region = (page: Page) => page.getByRole('region', { name: 'Notifications' });
 
 async function cherryPick(page: Page) {
-  await page.getByRole('button', { name: /Add live departure status/ }).click();
-  await page.getByRole('button', { name: 'Cherry-pick onto main' }).click();
+  await page.getByRole('button', { name: /Add live departure status/ }).click({ button: 'right' });
+  await page.getByRole('menuitem', { name: 'Cherry-pick commit…' }).click();
   await page.getByRole('button', { name: 'Confirm' }).click();
 }
 

@@ -5,10 +5,16 @@ const mutations = (page: import('@playwright/test').Page) =>
   page.evaluate(() => (window as any).__gitkittenTest.mutations);
 const oid = (value: number) => value.toString(16).padStart(40, '0');
 
-test('cherry-picks a selected commit after confirmation', async ({ page }) => {
+const commitMenu = async (page: import('@playwright/test').Page, subject: RegExp) => {
+  await page.getByRole('button', { name: subject }).click({ button: 'right' });
+  return page.getByRole('menu');
+};
+
+test('cherry-picks a commit from its right-click menu after confirmation', async ({ page }) => {
   await openWorkspace(page);
-  await page.getByRole('button', { name: /Add live departure status/ }).click();
-  await page.getByRole('button', { name: 'Cherry-pick onto main' }).click();
+  const menu = await commitMenu(page, /Add live departure status/);
+  await menu.getByRole('menuitem', { name: 'Cherry-pick commit…' }).click();
+  await expect(menu).toBeHidden();
   await expect(page.getByRole('dialog')).toContainText('as a new commit on main');
   await page.getByRole('button', { name: 'Confirm' }).click();
   await expect(page.getByRole('dialog')).toBeHidden();
@@ -17,16 +23,21 @@ test('cherry-picks a selected commit after confirmation', async ({ page }) => {
 
 test('cherry-pick is unavailable for merge commits and the branch tip', async ({ page }) => {
   await openWorkspace(page);
-  await page.getByRole('button', { name: /Merge branch ‘fix\/passenger-routing’/ }).click();
-  await expect(page.getByRole('button', { name: 'Cherry-pick onto main' })).toBeDisabled();
-  await page.getByRole('button', { name: /Merge branch ‘feature\/flight-board’/ }).click();
-  await expect(page.getByRole('button', { name: 'Cherry-pick onto main' })).toBeDisabled();
+  for (const subject of [
+    /Merge branch ‘fix\/passenger-routing’/,
+    /Merge branch ‘feature\/flight-board’/,
+  ]) {
+    const menu = await commitMenu(page, subject);
+    await expect(menu.getByRole('menuitem', { name: 'Cherry-pick commit…' })).toBeDisabled();
+    await page.keyboard.press('Escape');
+    await expect(menu).toBeHidden();
+  }
 });
 
 test('a conflicting cherry-pick opens the resolution panel and can continue', async ({ page }) => {
   await openWorkspace(page, { mode: 'conflict' });
-  await page.getByRole('button', { name: /Add live departure status/ }).click();
-  await page.getByRole('button', { name: 'Cherry-pick onto main' }).click();
+  const menu = await commitMenu(page, /Add live departure status/);
+  await menu.getByRole('menuitem', { name: 'Cherry-pick commit…' }).click();
   await page.getByRole('button', { name: 'Confirm' }).click();
   await expect(page.getByRole('dialog')).toBeHidden();
   await expect(page.getByRole('alert')).toContainText('CONFLICT');
@@ -49,7 +60,7 @@ test('a conflicting cherry-pick opens the resolution panel and can continue', as
 test('rebases the current branch onto another branch after a history warning', async ({ page }) => {
   await openWorkspace(page);
   await page.getByLabel('Actions for feature/flight-board').click();
-  await page.getByRole('button', { name: 'Rebase current onto this' }).click();
+  await page.getByRole('menuitem', { name: 'Rebase main onto feature/flight-board…' }).click();
   await expect(page.getByRole('dialog')).toContainText('does not force-push');
   await page.getByRole('button', { name: 'Confirm' }).click();
   expect(await mutations(page)).toEqual([

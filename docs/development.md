@@ -49,7 +49,12 @@ Git transport still uses your configured SSH agent or Git credential helper.
   the file and stages it, and is refused if the file changed on disk after it was
   opened. Binary, symlinked and over-2 MB files use whole-version choices or an
   external merge tool.
-- Cherry-pick a single non-merge commit from the commit inspector.
+- Right-click menus. Commits: create a branch or tag there, cherry-pick, revert,
+  check out (detached), copy the SHA or a tag, view on GitHub. Branches and tags
+  (sidebar rows, their `···` button, or labels in the graph): check out, merge,
+  rebase, show history, create a branch from them, copy the name, delete. Items
+  that cannot run are disabled with the reason as their tooltip. Menu rules live in
+  `src/menus.ts`.
 - Rebase the current branch onto another branch (non-interactive; merge commits are
   flattened). GitKitten never force-pushes, so pushing a rebased published branch
   must be done in a terminal.

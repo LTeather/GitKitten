@@ -1,4 +1,4 @@
-import { Cherry, GitCommitHorizontal, X } from 'lucide-react';
+import { GitCommitHorizontal, X } from 'lucide-react';
 import { FileStatusIcon } from './FileStatusIcon';
 import { LineCounts, totalLines } from './LineCounts';
 import { type Commit, type CommitDetails, type FileSelection } from '../types';
@@ -6,22 +6,10 @@ import { FileIcon } from './FileIcon';
 interface Props {
   commit: Commit;
   details: CommitDetails | null;
-  branch: string;
-  /** Why cherry-picking is unavailable, or null when it can run. */
-  cherryPickBlocked: string | null;
-  onCherryPick: () => void;
   onFile: (file: FileSelection) => void;
   onClose: () => void;
 }
-export function CommitInspector({
-  commit,
-  details,
-  branch,
-  cherryPickBlocked,
-  onCherryPick,
-  onFile,
-  onClose,
-}: Props) {
+export function CommitInspector({ commit, details, onFile, onClose }: Props) {
   return (
     <div className="commit-inspector">
       <div className="inspector-title">
@@ -48,15 +36,6 @@ export function CommitInspector({
         <p className="muted">
           {commit.parents.length} {commit.parents.length === 1 ? 'parent' : 'parents'}
         </p>
-        <div className="button-row commit-actions">
-          <button
-            disabled={!!cherryPickBlocked}
-            title={cherryPickBlocked ?? `Apply this commit's changes as a new commit on ${branch}`}
-            onClick={onCherryPick}
-          >
-            <Cherry size={13} /> Cherry-pick onto {branch}
-          </button>
-        </div>
       </div>
       <div className="section-heading">
         <span>

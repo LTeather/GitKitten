@@ -41,6 +41,10 @@ export function mutationSuccess(request: Mutation): string | null {
       return 'Branch published.';
     case 'merge':
       return value ? `Merged ${value}.` : 'Merge complete.';
+    case 'revert':
+      return value ? `Reverted ${value}.` : 'Revert complete.';
+    case 'checkout_detached':
+      return `Checked out ${value} without a branch.`;
     case 'cherry_pick':
       return value ? `Cherry-picked ${value}.` : 'Cherry-pick complete.';
     case 'rebase':

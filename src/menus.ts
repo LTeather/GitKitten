@@ -1,0 +1,206 @@
+// Right-click menus for branches, tags and commits. Items are plain data so
+// the rules (what is offered, and why something is unavailable) are testable.
+import type { MenuItem } from './components/ContextMenu';
+import { shortRef, type Commit, type Mutation, type Reference, type Snapshot } from './types';
+
+export interface MenuActions {
+  mutate: (request: Mutation) => void;
+  confirm: (title: string, message: string, request: Mutation) => void;
+  input: (action: string, title: string, placeholder: string, base?: string) => void;
+  showHistory: (reference: string) => void;
+  copy: (text: string, what: string) => void;
+  viewOnGitHub: (oid: string) => void;
+}
+
+const DETACHED = 'Detached HEAD';
+
+function blocked(snapshot: Snapshot, busy: boolean): string | false {
+  if (busy) return 'Wait for the current action to finish.';
+  if (snapshot.operation) return `Finish or abort the ${snapshot.operation} first.`;
+  return false;
+}
+
+export function refMenu(
+  ref: Reference,
+  snapshot: Snapshot,
+  busy: boolean,
+  actions: MenuActions,
+): MenuItem[] {
+  const name = shortRef(ref.name);
+  const kind = ref.name.startsWith('refs/tags/')
+    ? 'tag'
+    : ref.name.startsWith('refs/remotes/')
+      ? 'remote'
+      : 'local';
+  const current = snapshot.branch;
+  const detached = current === DETACHED;
+  const unavailable = blocked(snapshot, busy);
+  const symbolic = ref.name.endsWith('/HEAD');
+  const items: MenuItem[] = [];
+
+  if (kind === 'local' && !ref.current)
+    items.push({
+      label: `Check out ${name}`,
+      disabled: unavailable,
+      onSelect: () => actions.mutate({ action: 'checkout', value: name }),
+    });
+  if (kind === 'remote' && !symbolic)
+    items.push({
+      label: 'Check out as a local branch',
+      disabled:
+        unavailable ||
+        (snapshot.references.some(
+          (item) => item.name === `refs/heads/${name.split('/').slice(1).join('/')}`,
+        ) &&
+          'A local branch with this name already exists. Check that out instead.'),
+      onSelect: () => actions.mutate({ action: 'checkout_remote', value: ref.name }),
+    });
+  if (!ref.current && !symbolic) {
+    items.push({
+      label: `Merge ${name} into ${current}…`,
+      disabled: unavailable,
+      onSelect: () =>
+        actions.confirm('Merge branch?', `Merge ${name} into ${current}?`, {
+          action: 'merge',
+          value: ref.name,
+        }),
+    });
+    items.push({
+      label: detached ? 'Rebase current branch onto this…' : `Rebase ${current} onto ${name}…`,
+      disabled: unavailable || (detached && 'Check out a branch to rebase it.'),
+      onSelect: () =>
+        actions.confirm(
+          'Rebase current branch?',
+          `Replay ${current}'s commits on top of ${name}? This rewrites ${current}'s history and flattens any merge commits on it. If ${current} was already pushed, the next push will be rejected; GitKitten does not force-push.`,
+          { action: 'rebase', value: ref.name },
+        ),
+    });
+  }
+  if (items.length) items.push('separator');
+  items.push(
+    { label: 'Show history', onSelect: () => actions.showHistory(ref.name) },
+    {
+      label: `Create branch from ${name}…`,
+      disabled: unavailable,
+      onSelect: () =>
+        actions.input('branch_create', `Create branch from ${name}`, 'feature/my-branch', ref.oid),
+    },
+    {
+      label: kind === 'tag' ? 'Copy tag name' : 'Copy branch name',
+      onSelect: () => actions.copy(name, kind === 'tag' ? 'tag name' : 'branch name'),
+    },
+  );
+  if (kind === 'local' && !ref.current)
+    items.push(
+      'separator',
+      {
+        label: 'Delete branch…',
+        disabled: busy && 'Wait for the current action to finish.',
+        onSelect: () =>
+          actions.confirm(
+            'Delete branch?',
+            `Delete local branch ${name}? Git will refuse if it contains unmerged commits.`,
+            { action: 'branch_delete', value: name },
+          ),
+      },
+      {
+        label: 'Force-delete branch…',
+        danger: true,
+        disabled: busy && 'Wait for the current action to finish.',
+        onSelect: () =>
+          actions.confirm(
+            'Delete unmerged branch?',
+            `Force-delete ${name} including its reference to unmerged commits?`,
+            { action: 'branch_delete', value: name, force: true },
+          ),
+      },
+    );
+  if (kind === 'tag')
+    items.push('separator', {
+      label: 'Delete tag…',
+      danger: true,
+      disabled: busy && 'Wait for the current action to finish.',
+      onSelect: () =>
+        actions.confirm('Delete tag?', `Delete the local tag ${name}?`, {
+          action: 'tag_delete',
+          value: name,
+        }),
+    });
+  return items;
+}
+
+export function commitMenu(
+  commit: Commit,
+  snapshot: Snapshot,
+  busy: boolean,
+  actions: MenuActions,
+): MenuItem[] {
+  const short = commit.oid.slice(0, 7);
+  const label = `${short} “${commit.subject}”`;
+  const merge = commit.parents.length > 1;
+  const tip = snapshot.references.some((ref) => ref.current && ref.oid === commit.oid);
+  const tags = snapshot.references
+    .filter((ref) => ref.name.startsWith('refs/tags/') && ref.oid === commit.oid)
+    .map((ref) => shortRef(ref.name));
+  const unavailable = blocked(snapshot, busy);
+  const branch = snapshot.branch;
+  return [
+    {
+      label: 'Create branch from commit…',
+      disabled: unavailable,
+      onSelect: () =>
+        actions.input(
+          'branch_create',
+          `Create branch from ${short}`,
+          'feature/my-branch',
+          commit.oid,
+        ),
+    },
+    {
+      label: 'Create tag…',
+      disabled: busy && 'Wait for the current action to finish.',
+      onSelect: () => actions.input('tag_create', `Create tag at ${short}`, 'v1.0.0', commit.oid),
+    },
+    {
+      label: 'Cherry-pick commit…',
+      disabled:
+        unavailable ||
+        (merge && 'Merge commits cannot be cherry-picked.') ||
+        (tip && 'This commit is already the tip of the current branch.'),
+      onSelect: () =>
+        actions.confirm(
+          'Cherry-pick commit?',
+          `Apply ${label} as a new commit on ${branch}? If it conflicts, resolve the files and continue, or abort.`,
+          { action: 'cherry_pick', value: commit.oid },
+        ),
+    },
+    {
+      label: 'Revert changes in commit…',
+      disabled: unavailable || (merge && 'Merge commits cannot be reverted.'),
+      onSelect: () =>
+        actions.confirm(
+          'Revert commit?',
+          `Create a new commit on ${branch} that undoes ${label}? If it conflicts, resolve the files and continue, or abort.`,
+          { action: 'revert', value: commit.oid },
+        ),
+    },
+    {
+      label: 'Check out commit…',
+      disabled: unavailable,
+      onSelect: () =>
+        actions.confirm(
+          'Check out commit?',
+          `Check out ${label} without a branch (detached HEAD)? New commits made there will not belong to any branch until you create one.`,
+          { action: 'checkout_detached', value: commit.oid },
+        ),
+    },
+    'separator',
+    { label: 'Copy SHA', onSelect: () => actions.copy(commit.oid, 'commit SHA') },
+    {
+      label: tags.length ? `Copy tag ${tags[0]}` : 'Copy tag',
+      disabled: !tags.length && 'This commit has no tags.',
+      onSelect: () => actions.copy(tags[0], 'tag name'),
+    },
+    { label: 'View on GitHub', onSelect: () => actions.viewOnGitHub(commit.oid) },
+  ];
+}
