@@ -12,6 +12,7 @@ import {
   errorMessage,
   isConflicted,
   isResumable,
+  type Commit,
   type FileChange,
   type FileSelection,
   type Mutation,
@@ -29,6 +30,22 @@ interface Props {
   onFile: (selection: FileSelection) => void;
   onMutate: (request: Mutation) => Promise<boolean>;
   onConfirm: (title: string, message: string, request: Mutation) => void;
+  /** A message to put back in the composer, such as an undone commit's. */
+  restoredMessage?: string | null;
+  onRestored?: () => void;
+  /** The latest commit, when it can still be undone (unpushed, single parent). */
+  lastCommit?: Commit | null;
+  onUndo?: () => void;
+}
+
+/** "just now", "5 minutes ago", "3 hours ago", then a date. */
+function committedAgo(date: string, now = Date.now()) {
+  const minutes = Math.floor((now - new Date(date).getTime()) / 60000);
+  if (minutes < 1) return 'just now';
+  if (minutes < 60) return `${minutes} minute${minutes === 1 ? '' : 's'} ago`;
+  const hours = Math.floor(minutes / 60);
+  if (hours < 24) return `${hours} hour${hours === 1 ? '' : 's'} ago`;
+  return `on ${new Date(date).toLocaleDateString()}`;
 }
 
 export function ChangesPanel({
@@ -42,10 +59,25 @@ export function ChangesPanel({
   onFile,
   onMutate,
   onConfirm,
+  restoredMessage,
+  onRestored,
+  lastCommit,
+  onUndo,
 }: Props) {
   const menus = useContextMenu();
   const [summary, setSummary] = useState('');
   const [description, setDescription] = useState('');
+  // Fill an empty composer only; never overwrite a message being written.
+  useEffect(() => {
+    if (restoredMessage == null) return;
+    if (!summary.trim() && !description.trim()) {
+      const [first, ...rest] = restoredMessage.split('\n');
+      setSummary(first);
+      setDescription(rest.join('\n').trim());
+    }
+    onRestored?.();
+    // Runs only when a new message arrives, not as the draft changes.
+  }, [restoredMessage]);
   const [failedAvatar, setFailedAvatar] = useState<string | null>(null);
   const [filter, setFilter] = useState('');
   const [highlighted, setHighlighted] = useState<Set<string>>(
@@ -425,6 +457,21 @@ export function ChangesPanel({
           <strong>Stashed changes</strong>
           <span className="badge">{snapshot.stashes.length}</span>
         </button>
+      )}
+      {lastCommit && onUndo && (
+        <div className="last-commit" role="group" aria-label="Last commit">
+          <div>
+            <small>Committed {committedAgo(lastCommit.date)}</small>
+            <strong data-tooltip={lastCommit.subject}>{lastCommit.subject}</strong>
+          </div>
+          <button
+            disabled={busy || !!snapshot.operation}
+            data-tooltip="Undo this commit and keep its changes"
+            onClick={onUndo}
+          >
+            Undo
+          </button>
+        </div>
       )}
       <form
         className="commit-composer"

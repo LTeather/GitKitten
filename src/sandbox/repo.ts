@@ -749,6 +749,25 @@ export class SandboxRepo {
       }
       case 'checkout':
         return this.switchTo(value.replace(/^refs\/heads\//, ''));
+      case 'commit_undo': {
+        if (!/^[0-9a-f]{40}$/.test(value)) fail('Expected a full commit object ID', 'invalid_oid');
+        if (this.headOid() !== value)
+          fail('This is no longer the latest commit. Refresh and try again.', 'stale_request');
+        const parents = this.store.get(value).parents;
+        if (!parents.length)
+          fail('The first commit in a repository cannot be undone.', 'invalid_request');
+        if (parents.length > 1)
+          fail('Merge commits cannot be undone. Revert the merge instead.', 'invalid_request');
+        for (const [name, oid] of this.refs)
+          if (name.startsWith('refs/remotes/') && this.store.isAncestor(value, oid))
+            fail(
+              'This commit has already been pushed. Revert it instead, so everyone keeps the same history.',
+              'already_pushed',
+            );
+        // Soft reset: the index keeps the commit's changes, so they show as staged.
+        this.setHead(parents[0]);
+        return '';
+      }
       case 'checkout_detached': {
         if (!/^[0-9a-f]{40}$/.test(value)) fail('Expected a full commit object ID', 'invalid_oid');
         this.checkoutTree(this.store.get(value).tree);

@@ -39,7 +39,7 @@ import { ConflictEditor } from './components/ConflictEditor';
 import { GitHubPanel } from './components/GitHubPanel';
 import { inSandbox } from './sandbox/flag';
 import { ContextMenu, useContextMenu } from './components/ContextMenu';
-import { commitMenu, refMenu, type MenuActions } from './menus';
+import { commitMenu, refMenu, undoBlocker, type MenuActions } from './menus';
 import {
   errorMessage,
   isConflicted,
@@ -105,6 +105,8 @@ export default function App() {
   const pendingCommit = useRef<string | null>(null);
   const restored = useRef(false);
   const [sidebarTab, setSidebarTab] = useState<'changes' | 'branches'>('changes');
+  // An undone commit's message, waiting to be put back in the commit box.
+  const [restoredMessage, setRestoredMessage] = useState<string | null>(null);
   const [switchRequest, setSwitchRequest] = useState<Mutation | null>(null);
   const [switchMode, setSwitchMode] = useState<'stash' | 'move'>('stash');
   const [sidebarWidth, setSidebarWidth] = useState(() =>
@@ -314,8 +316,26 @@ export default function App() {
     setDialog({ kind: 'confirm', title, message, request });
   }
 
+  // The branch tip, offered for undo under the changes while it is unpushed.
+  const headCommit = snapshot
+    ? commits.find((commit) =>
+        snapshot.references.some((ref) => ref.current && ref.oid === commit.oid),
+      )
+    : undefined;
+  const undoable = snapshot && headCommit && !undoBlocker(headCommit, snapshot) ? headCommit : null;
   const menuActions: MenuActions = {
     mutate: (request) => void mutate(request),
+    undoCommit: (commit) =>
+      void (async () => {
+        const message = await api
+          .details(repo.path, commit.oid)
+          .then((details) => details.message)
+          .catch(() => commit.subject);
+        if (!(await mutate({ action: 'commit_undo', value: commit.oid }))) return;
+        setSelected(null);
+        setSidebarTab('changes');
+        setRestoredMessage(message);
+      })(),
     confirm,
     input,
     showHistory: (reference) => {
@@ -662,6 +682,10 @@ export default function App() {
                     onFile={setFile}
                     onMutate={mutate}
                     onConfirm={confirm}
+                    restoredMessage={restoredMessage}
+                    onRestored={() => setRestoredMessage(null)}
+                    lastCommit={undoable}
+                    onUndo={() => undoable && menuActions.undoCommit(undoable)}
                   />
                 )}
               </div>

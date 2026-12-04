@@ -43,6 +43,8 @@ export function mutationSuccess(request: Mutation): string | null {
       return 'Branch published.';
     case 'merge':
       return value ? `Merged ${value}.` : 'Merge complete.';
+    case 'commit_undo':
+      return 'Undid the commit. Its changes are back in your working changes.';
     case 'revert':
       return value ? `Reverted ${value}.` : 'Revert complete.';
     case 'checkout_detached':

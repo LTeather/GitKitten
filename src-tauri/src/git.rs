@@ -706,6 +706,11 @@ impl GitService {
                 validate_oid(value)?;
                 vec!["switch", "--detach", value]
             }
+            "commit_undo" => {
+                self.check_undoable(&root, value)?;
+                // Keeps the commit's changes staged; nothing in the worktree is lost.
+                vec!["reset", "--soft", "HEAD~1"]
+            }
             "checkout_remote" => {
                 if !value.starts_with("refs/remotes/")
                     || value.ends_with("/HEAD")
@@ -962,6 +967,51 @@ impl GitService {
             }
         }
         self.text(&root, &args)
+    }
+    /// Only the current tip, with exactly one parent, that no remote branch
+    /// contains: undoing anything else would rewrite history others may have.
+    fn check_undoable(&self, root: &Path, value: &str) -> Result<()> {
+        validate_oid(value)?;
+        let head = self.text(root, &["rev-parse", "--verify", "HEAD"])?;
+        if head != value {
+            return Err(AppError::new(
+                "stale_request",
+                "This is no longer the latest commit. Refresh and try again.",
+            ));
+        }
+        let parents = self.text(root, &["rev-list", "--parents", "-n", "1", value])?;
+        match parents.split_whitespace().count() {
+            2 => {}
+            1 => {
+                return Err(AppError::new(
+                    "invalid_request",
+                    "The first commit in a repository cannot be undone.",
+                ))
+            }
+            _ => {
+                return Err(AppError::new(
+                    "invalid_request",
+                    "Merge commits cannot be undone. Revert the merge instead.",
+                ))
+            }
+        }
+        let remote = self.text(
+            root,
+            &[
+                "for-each-ref",
+                "--contains",
+                value,
+                "--format=%(refname)",
+                "refs/remotes",
+            ],
+        )?;
+        if !remote.is_empty() {
+            return Err(AppError::new(
+                "already_pushed",
+                "This commit has already been pushed. Revert it instead, so everyone keeps the same history.",
+            ));
+        }
+        Ok(())
     }
     fn check_branch(&self, root: &Path, value: &str) -> Result<()> {
         validate_ref(value)?;
@@ -2052,6 +2102,55 @@ b
             git.snapshot(path).unwrap().upstream.as_deref(),
             Some("origin/main")
         );
+    }
+
+    #[test]
+    fn undoes_only_the_unpushed_tip_and_keeps_its_changes_staged() {
+        let (dir, git) = repo();
+        let path = dir.path().to_str().unwrap();
+        let commit = |name: &str, text: &str| {
+            std::fs::write(dir.path().join(name), text).unwrap();
+            git.mutate(path, request("stage", None, &[name])).unwrap();
+            git.mutate(path, request("commit", Some(text), &[]))
+                .unwrap();
+            git.text(dir.path(), &["rev-parse", "HEAD"]).unwrap()
+        };
+        let undo = |oid: &str| git.mutate(path, request("commit_undo", Some(oid), &[]));
+        let first = commit("cat", "one");
+        assert_eq!(undo(&first).unwrap_err().code, "invalid_request");
+        let second = commit("cat", "two");
+        let third = commit("dog", "woof");
+        // Only the current tip can be undone.
+        assert_eq!(undo(&second).unwrap_err().code, "stale_request");
+        undo(&third).unwrap();
+        assert_eq!(
+            git.text(dir.path(), &["rev-parse", "HEAD"]).unwrap(),
+            second
+        );
+        let staged = git.snapshot(path).unwrap().files;
+        assert_eq!(
+            staged
+                .iter()
+                .map(|f| (f.path.as_str(), f.index.as_str()))
+                .collect::<Vec<_>>(),
+            [("dog", "A")]
+        );
+        assert_eq!(
+            std::fs::read_to_string(dir.path().join("dog")).unwrap(),
+            "woof"
+        );
+
+        // Once a remote branch contains the commit it must be reverted instead.
+        let remote = tempfile::tempdir().unwrap();
+        git.run(remote.path(), &["init", "--bare"]).unwrap();
+        git.run(
+            dir.path(),
+            &["remote", "add", "origin", remote.path().to_str().unwrap()],
+        )
+        .unwrap();
+        git.run(dir.path(), &["push", "origin", "main"]).unwrap();
+        git.mutate(path, request("fetch", None, &[])).unwrap();
+        assert_eq!(undo(&second).unwrap_err().code, "already_pushed");
     }
 
     #[test]

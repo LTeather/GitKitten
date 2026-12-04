@@ -10,6 +10,7 @@ export interface MenuActions {
   showHistory: (reference: string) => void;
   copy: (text: string, what: string) => void;
   viewOnGitHub: (oid: string) => void;
+  undoCommit: (commit: Commit) => void;
 }
 
 const DETACHED = 'Detached HEAD';
@@ -149,6 +150,24 @@ export function refMenu(
   return items;
 }
 
+/**
+ * Why a commit cannot be undone, or false if it can. The backend makes the
+ * final check; this catches what the snapshot can show.
+ */
+export function undoBlocker(commit: Commit, snapshot: Snapshot): string | false {
+  const tip = snapshot.references.some((ref) => ref.current && ref.oid === commit.oid);
+  const pushed =
+    (!!snapshot.upstream && snapshot.ahead === 0) ||
+    snapshot.references.some(
+      (ref) => ref.name.startsWith('refs/remotes/') && ref.oid === commit.oid,
+    );
+  if (!tip) return 'Only the latest commit on the current branch can be undone.';
+  if (commit.parents.length > 1) return 'Merge commits cannot be undone. Revert the merge instead.';
+  if (!commit.parents.length) return 'The first commit in a repository cannot be undone.';
+  if (pushed) return 'This commit has already been pushed. Revert it instead.';
+  return false;
+}
+
 export function commitMenu(
   commit: Commit,
   snapshot: Snapshot,
@@ -165,6 +184,12 @@ export function commitMenu(
   const unavailable = blocked(snapshot, busy);
   const branch = snapshot.branch;
   return [
+    {
+      label: 'Undo commit',
+      disabled: unavailable || undoBlocker(commit, snapshot),
+      onSelect: () => actions.undoCommit(commit),
+    },
+    'separator',
     {
       label: 'Create branch from commit…',
       disabled: unavailable,

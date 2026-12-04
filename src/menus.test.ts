@@ -11,6 +11,7 @@ const actions = (): MenuActions => ({
   showHistory: vi.fn(),
   copy: vi.fn(),
   viewOnGitHub: vi.fn(),
+  undoCommit: vi.fn(),
 });
 const labels = (items: MenuItem[]) =>
   items.map((item) => (item === 'separator' ? '—' : item.label));
@@ -117,6 +118,8 @@ describe('commit menu', () => {
     const a = actions();
     const items = commitMenu(commit(1), demoSnapshot, false, a);
     expect(labels(items)).toEqual([
+      'Undo commit',
+      '—',
       'Create branch from commit…',
       'Create tag…',
       'Cherry-pick commit…',
@@ -137,6 +140,31 @@ describe('commit menu', () => {
     find(items, 'Copy SHA').onSelect();
     expect(a.copy).toHaveBeenCalledWith(commit(1).oid, 'commit SHA');
     expect(find(items, 'Copy tag').disabled).toMatch(/no tags/);
+  });
+
+  it('undoes only an unpushed, non-merge tip of the current branch', () => {
+    const tip = commit(1);
+    // Point the current branch at a single-parent commit, with nothing remote on it.
+    const atTip = (changes: Partial<Snapshot> = {}): Snapshot => ({
+      ...demoSnapshot,
+      references: demoSnapshot.references
+        .filter((ref) => ref.oid !== tip.oid || !ref.name.startsWith('refs/remotes/'))
+        .map((ref) => (ref.current ? { ...ref, oid: tip.oid } : ref)),
+      ...changes,
+    });
+    const a = actions();
+    const undo = find(commitMenu(tip, atTip(), false, a), 'Undo commit');
+    expect(undo.disabled).toBeFalsy();
+    undo.onSelect();
+    expect(a.undoCommit).toHaveBeenCalledWith(tip);
+    expect(a.mutate).not.toHaveBeenCalled();
+
+    const reason = (snapshot: Snapshot, target = tip, busy = false) =>
+      find(commitMenu(target, snapshot, busy, actions()), 'Undo commit').disabled;
+    expect(reason(atTip({ ahead: 0 }))).toMatch(/already been pushed/);
+    expect(reason(atTip(), commit(2))).toMatch(/Only the latest commit/);
+    expect(reason(demoSnapshot, commit(0))).toMatch(/Merge commits/);
+    expect(reason(atTip(), tip, true)).toMatch(/Wait/);
   });
 
   it('disables cherry-pick and revert for merges, and cherry-pick for the branch tip', () => {

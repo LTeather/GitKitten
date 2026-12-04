@@ -127,3 +127,43 @@ test('commit menu actions change the simulated repository', async ({ page }) => 
   await page.getByRole('button', { name: 'Continue' }).click();
   await expect(page.getByLabel('Current branch', { exact: true })).toContainText('hotfix/runway');
 });
+
+test('undoes an unpushed commit and puts its message back in the commit box', async ({ page }) => {
+  await openSample(page);
+  // A pushed commit can only be reverted.
+  await page.getByRole('button', { name: /Tune runway spacing/ }).click({ button: 'right' });
+  await expect(page.getByRole('menuitem', { name: 'Undo commit' })).toBeDisabled();
+  await page.keyboard.press('Escape');
+
+  await page.getByRole('button', { name: /Add an arrivals board/ }).click({ button: 'right' });
+  await page.getByRole('menuitem', { name: 'Undo commit' }).click();
+  await expect(toast(page, 'Undid the commit.')).toBeVisible();
+  await expect(page.getByRole('button', { name: /Add an arrivals board/ })).toHaveCount(0);
+  await expect(page.getByRole('textbox', { name: 'Commit summary' })).toHaveValue(
+    'Add an arrivals board',
+  );
+  await expect(
+    page.getByRole('button', { name: 'src/components/ArrivalsBoard.tsx', exact: true }),
+  ).toBeVisible();
+  await page.screenshot({ path: 'test-results/undo-commit.png' });
+});
+
+test('the last unpushed commit can be undone from under the changes', async ({ page }) => {
+  await openSample(page);
+  const bar = page.getByRole('group', { name: 'Last commit' });
+  await expect(bar).toContainText('Add an arrivals board');
+  await expect(bar).toContainText(/Committed \d+ (hour|minute)s? ago|Committed on /);
+  await page.screenshot({ path: 'test-results/last-commit-bar.png' });
+  await bar.getByRole('button', { name: 'Undo' }).click();
+  await expect(toast(page, 'Undid the commit.')).toBeVisible();
+  await expect(page.getByRole('textbox', { name: 'Commit summary' })).toHaveValue(
+    'Add an arrivals board',
+  );
+  // The new tip is already on origin, so there is nothing left to undo.
+  await expect(bar).toBeHidden();
+
+  // A fresh commit offers its own undo straight away.
+  await page.getByRole('button', { name: /^Commit \d+ files? to / }).click();
+  await expect(bar).toContainText('Committed just now');
+  await expect(bar).toContainText('Add an arrivals board');
+});

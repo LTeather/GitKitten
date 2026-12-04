@@ -341,3 +341,22 @@ it('previews saved files against their stash base and guards actions after the l
   expect(r.stashes).toHaveLength(1);
   expect(r.worktree['cat.txt']).toBe('saved\n');
 });
+
+it('undoes an unpushed commit, keeping its changes staged', () => {
+  const r = repo();
+  const base = r.headOid()!;
+  expect(error(() => run(r, 'commit_undo', base))).toMatch(/first commit/);
+  commit(r, 'dog.txt', 'howl\n');
+  const tip = r.headOid()!;
+  expect(error(() => run(r, 'commit_undo', base))).toMatch(/no longer the latest/);
+  run(r, 'commit_undo', tip);
+  expect(r.headOid()).toBe(base);
+  expect(r.snapshot().files).toEqual([
+    expect.objectContaining({ path: 'dog.txt', index: 'M', worktree: ' ' }),
+  ]);
+
+  r.remote = { url: 'https://github.com/kitten/cat.git', refs: new Map() };
+  commit(r, 'dog.txt', 'yip\n');
+  run(r, 'push', 'origin');
+  expect(error(() => run(r, 'commit_undo', r.headOid()!))).toMatch(/already been pushed/);
+});
