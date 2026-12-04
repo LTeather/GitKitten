@@ -70,7 +70,8 @@ and release instructions.
 Run checks appropriate to the change. Frontend logic changes should pass
 `npm run check` and `npm run build`; UI interaction changes should also pass the
 relevant Playwright tests. Rust changes should pass formatting, Rust tests and
-Clippy. CI runs the full suite on the supported desktop targets.
+Clippy. CI does not run on pushes or pull requests, so run these checks locally;
+the manually triggered build workflow runs the full suite on every desktop target.
 
 Add focused regression coverage for changed behavior using the existing test
 patterns. Git tests must use disposable temporary repositories. Browser tests must
