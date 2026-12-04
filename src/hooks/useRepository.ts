@@ -18,26 +18,45 @@ export function useRepository(reportError: (message: string) => void) {
   const opening = useRef(false);
   const navigation = useRef(0);
 
-  const refresh = useCallback(async () => {
-    const current = active.current;
-    if (!current.path || !desktop || opening.current) return;
-    const request = ++generation.current;
-    setLoading(true);
-    try {
-      const [next, history] = await Promise.all([
-        api.repository(current.path),
-        api.history(current.path, current.limit, current.reference),
-      ]);
-      if (request === generation.current && current.path === active.current.path) {
-        setSnapshot(next);
-        setCommits(history);
+  const refreshTask = useRef<Promise<void> | null>(null);
+  const refreshPending = useRef(false);
+  const refresh = useCallback((): Promise<void> => {
+    if (!active.current.path || !desktop || opening.current) return Promise.resolve();
+    refreshPending.current = true;
+    if (refreshTask.current) return refreshTask.current;
+    const run = async () => {
+      setLoading(true);
+      try {
+        do {
+          refreshPending.current = false;
+          const current = active.current;
+          if (!current.path || opening.current) break;
+          const request = ++generation.current;
+          const isCurrent = () =>
+            request === generation.current &&
+            current.path === active.current.path &&
+            current.reference === active.current.reference &&
+            current.limit === active.current.limit;
+          try {
+            const [next, history] = await Promise.all([
+              api.repository(current.path),
+              api.history(current.path, current.limit, current.reference),
+            ]);
+            if (isCurrent()) {
+              setSnapshot(next);
+              setCommits(history);
+            }
+          } catch (error) {
+            if (isCurrent()) reportError(errorMessage(error));
+          }
+        } while (refreshPending.current);
+      } finally {
+        refreshTask.current = null;
+        if (!opening.current) setLoading(false);
       }
-    } catch (error) {
-      if (request === generation.current && current.path === active.current.path)
-        reportError(errorMessage(error));
-    } finally {
-      if (request === generation.current) setLoading(false);
-    }
+    };
+    refreshTask.current = run();
+    return refreshTask.current;
   }, [reportError]);
 
   useEffect(() => {
@@ -116,6 +135,7 @@ export function useRepository(reportError: (message: string) => void) {
     ++generation.current;
     ++navigation.current;
     opening.current = false;
+    refreshPending.current = false;
     active.current = { path: '', reference: '', limit: 250 };
     setPath('');
     setSnapshot(null);

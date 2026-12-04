@@ -2,6 +2,7 @@ import { expect, test } from '@playwright/test';
 import { openWorkspace } from './workspace';
 
 test('changed files, commit details and the diff header show lines changed', async ({ page }) => {
+  await page.emulateMedia({ colorScheme: 'dark' });
   await openWorkspace(page);
   const row = page.locator('.change-item', { hasText: 'FlightBoard.tsx' });
   await expect(row.locator('.line-counts')).toHaveText('+24−6');

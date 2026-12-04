@@ -12,9 +12,13 @@ import { TooltipLayer } from './components/TooltipLayer';
 import { useToast } from './components/Toasts';
 import { mutationSuccess } from './notifications';
 import { loadView, saveView } from './session';
+import { normalizeAppearance, useAppearance } from './appearance';
+import { SettingsStore } from './settingsStore';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { open, save } from '@tauri-apps/plugin-dialog';
 import {
+  ArrowDown,
+  ArrowUp,
   GitBranch,
   GitCommitHorizontal,
   Github,
@@ -43,6 +47,7 @@ import {
   errorMessage,
   isConflicted,
   shortRef,
+  type Appearance,
   type CommitDetails,
   type Diff,
   type Environment,
@@ -53,7 +58,12 @@ import {
 } from './types';
 
 const initialEnvironment: Environment = {
-  settings: { gitExecutable: 'git', githubClientId: '', recentRepositories: [] },
+  settings: {
+    gitExecutable: 'git',
+    githubClientId: '',
+    recentRepositories: [],
+    ...normalizeAppearance({}),
+  },
   gitVersion: null,
   gitError: null,
 };
@@ -61,6 +71,14 @@ const initialEnvironment: Environment = {
 export default function App() {
   useDismissMenus();
   const [environment, setEnvironment] = useState(initialEnvironment);
+  const settingsStore = useRef<SettingsStore | null>(null);
+  settingsStore.current ??= new SettingsStore(
+    initialEnvironment.settings,
+    api.saveSettings,
+    (settings) => setEnvironment((current) => ({ ...current, settings })),
+  );
+  const [appearancePreview, setAppearancePreview] = useState<Appearance | null>(null);
+  useAppearance(appearancePreview ?? environment.settings);
   const [environmentLoaded, setEnvironmentLoaded] = useState(false);
   const toast = useToast();
   const menus = useContextMenu();
@@ -124,6 +142,8 @@ export default function App() {
     void api
       .environment()
       .then((next) => {
+        next.settings = { ...next.settings, ...normalizeAppearance(next.settings) };
+        settingsStore.current!.load(next.settings);
         setEnvironment(next);
         setEnvironmentLoaded(true);
       })
@@ -200,9 +220,16 @@ export default function App() {
     return false;
   }
 
-  async function persistSettings(settings: Settings) {
-    await api.saveSettings(settings);
-    setEnvironment(await api.environment());
+  async function persistSettings(settings: Partial<Settings>) {
+    await settingsStore.current!.update(settings);
+    if (settings.gitExecutable !== undefined) {
+      const next = await api.environment();
+      setEnvironment((current) =>
+        current.settings.gitExecutable === next.settings.gitExecutable
+          ? { ...current, gitVersion: next.gitVersion, gitError: next.gitError }
+          : current,
+      );
+    }
   }
 
   async function openRepository(path: string) {
@@ -225,7 +252,6 @@ export default function App() {
       }
       if (root)
         await persistSettings({
-          ...environment.settings,
           recentRepositories: [
             root,
             ...environment.settings.recentRepositories.filter((item) => item !== root),
@@ -785,6 +811,7 @@ export default function App() {
           {snapshot && (
             <>
               <span
+                className="status-item"
                 tabIndex={0}
                 data-tooltip={`Current branch: ${snapshot.branch}${snapshot.upstream ? ` · Tracking ${snapshot.upstream}` : ' · No upstream branch'}`}
               >
@@ -793,10 +820,19 @@ export default function App() {
               </span>
               <span className="status-separator">|</span>
               <span
+                className="status-item status-counts"
                 tabIndex={0}
+                aria-label={`${snapshot.ahead} commits ahead, ${snapshot.behind} commits behind`}
                 data-tooltip={`${snapshot.ahead} commits ahead and ${snapshot.behind} commits behind the upstream branch`}
               >
-                ↑{snapshot.ahead} ↓{snapshot.behind}
+                <span className="status-count">
+                  <ArrowUp size={11} aria-hidden="true" />
+                  {snapshot.ahead}
+                </span>
+                <span className="status-count">
+                  <ArrowDown size={11} aria-hidden="true" />
+                  {snapshot.behind}
+                </span>
               </span>
             </>
           )}
@@ -911,7 +947,20 @@ export default function App() {
           operationBusy={!!repo.busy}
           remotes={snapshot?.remotes}
           error={error}
-          onSaveSettings={persistSettings}
+          onSaveSettings={(settings) =>
+            persistSettings({
+              gitExecutable: settings.gitExecutable,
+              githubClientId: settings.githubClientId,
+            })
+          }
+          onSaveAppearance={async (appearance) => {
+            setAppearancePreview(appearance);
+            try {
+              await settingsStore.current!.update(appearance);
+            } finally {
+              setAppearancePreview(null);
+            }
+          }}
           onError={reportError}
           onClose={closeDialog}
           onSubmit={submitDialog}

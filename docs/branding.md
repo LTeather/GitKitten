@@ -19,5 +19,5 @@ and the following prompt (the active purple refinement supersedes this teal conc
 
 > Use case: logo-brand. Create an original app logo for GitKitten, a visual Git desktop client. One centered bold geometric kitten head silhouette cleverly integrated with three Git commit dots and branching connection lines. Friendly clever character, minimal flat graphic, crisp clean edges, strong recognizable silhouette readable at 16px. Teal and mint mark with a restrained coral accent, designed for a dark charcoal interface. Transparent background, square canvas, generous safe padding. No text, no watermark, no mockup, no gradients or shadows, no resemblance to GitHub Octocat or GitKraken. This is a production application icon source, single symbol only.
 
-The interface uses lavender `#ad98ff` as its main accent to match the selected icon.
+The interface defaults to lavender `#ad98ff` as its main accent to match the selected icon.
 Semantic diff colours and secondary graph lanes remain distinct.

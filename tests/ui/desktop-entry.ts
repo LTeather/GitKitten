@@ -2,7 +2,7 @@
 import { mockIPC } from '@tauri-apps/api/mocks';
 import { emit } from '@tauri-apps/api/event';
 import { demoCommits, demoSnapshot } from '../../src/demo';
-import type { Mutation } from '../../src/types';
+import type { Mutation, Settings } from '../../src/types';
 
 const previewSource = `import React from 'react';
 interface Props { title: string }
@@ -38,6 +38,13 @@ const imageData =
   );
 
 const state = {
+  settings: JSON.parse(sessionStorage.getItem('fixtureSettings') || 'null') as Settings | null,
+  saveSettingsError: false,
+  saveSettingsDelay: 0,
+  refreshDelay: 0,
+  activeRefreshReads: 0,
+  maxRefreshReads: 0,
+  emitRepositoryChange: () => emit('repository-changed', '/projects/cat'),
   fetchDelay: 0,
   stashRemoved: false,
   stashDiffDelay: 0,
@@ -92,6 +99,12 @@ Object.assign(window, { __gitkittenTest: state, isTauri: true });
 mockIPC(
   async (command, args: Record<string, unknown> = {}) => {
     state.commands.push(command);
+    if (['repository', 'history'].includes(command) && state.refreshDelay) {
+      state.activeRefreshReads++;
+      state.maxRefreshReads = Math.max(state.maxRefreshReads, state.activeRefreshReads);
+      await new Promise((resolve) => setTimeout(resolve, state.refreshDelay));
+      state.activeRefreshReads--;
+    }
     switch (command) {
       case 'updater_configured':
         return state.updateMode !== 'disabled';
@@ -111,7 +124,7 @@ mockIPC(
         return;
       case 'environment':
         return {
-          settings: {
+          settings: state.settings ?? {
             gitExecutable: 'git',
             githubClientId: '',
             recentRepositories: ['/projects/cat'],
@@ -299,7 +312,13 @@ mockIPC(
         finishCredentialOperation?.();
         return;
       case 'watch_repository':
+        return;
       case 'save_settings':
+        if (state.saveSettingsDelay)
+          await new Promise((resolve) => setTimeout(resolve, state.saveSettingsDelay));
+        if (state.saveSettingsError) throw { code: 'io', message: 'Settings write failed.' };
+        state.settings = args.settings as Settings;
+        sessionStorage.setItem('fixtureSettings', JSON.stringify(state.settings));
         return;
       case 'github_get':
         if (args.resource === 'user') {

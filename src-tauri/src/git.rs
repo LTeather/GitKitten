@@ -50,6 +50,23 @@ impl GitService {
         args: &[&str],
         index: Option<&Path>,
     ) -> Result<Vec<u8>> {
+        self.run_with_input_and_index(cwd, args, index, None)
+    }
+    pub(crate) fn run_with_input(
+        &self,
+        cwd: &Path,
+        args: &[&str],
+        input: &[u8],
+    ) -> Result<Vec<u8>> {
+        self.run_with_input_and_index(cwd, args, None, Some(input))
+    }
+    fn run_with_input_and_index(
+        &self,
+        cwd: &Path,
+        args: &[&str],
+        index: Option<&Path>,
+        input: Option<&[u8]>,
+    ) -> Result<Vec<u8>> {
         let executable = self.executable.lock().map_err(io_error)?.clone();
         let mut command = Command::new(executable);
         command
@@ -62,7 +79,13 @@ impl GitService {
             .env("GIT_OPTIONAL_LOCKS", "0")
             // stdin is closed, so never wait on an editor (GIT_EDITOR beats core.editor).
             .env("GIT_EDITOR", "true")
-            .stdin(Stdio::null());
+            .stdin(if input.is_some() {
+                Stdio::piped()
+            } else {
+                Stdio::null()
+            })
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped());
         if let Some(index) = index {
             command.env("GIT_INDEX_FILE", index);
         }
@@ -81,7 +104,23 @@ impl GitService {
             use std::os::windows::process::CommandExt;
             command.creation_flags(0x08000000);
         }
-        let output = command.output().map_err(|e| {
+        let mut execute = || -> std::io::Result<std::process::Output> {
+            let mut child = command.spawn()?;
+            std::thread::scope(|scope| {
+                let writer = input.map(|input| {
+                    let mut stdin = child.stdin.take().expect("piped stdin");
+                    scope.spawn(move || std::io::Write::write_all(&mut stdin, input))
+                });
+                let output = child.wait_with_output();
+                if let Some(writer) = writer {
+                    writer
+                        .join()
+                        .map_err(|_| std::io::Error::other("Git input writer failed"))??;
+                }
+                output
+            })
+        };
+        let output = execute().map_err(|e| {
             AppError::new(
                 "git_unavailable",
                 format!(
@@ -89,7 +128,8 @@ impl GitService {
                 ),
             )
         })?;
-        let expected_diff_status = args.contains(&"--no-index") && output.status.code() == Some(1);
+        let expected_diff_status = output.status.code() == Some(1)
+            && (args.contains(&"--no-index") || args.first() == Some(&"check-ignore"));
         if !output.status.success() && !expected_diff_status {
             let stderr = String::from_utf8_lossy(&output.stderr);
             let stdout = String::from_utf8_lossy(&output.stdout);

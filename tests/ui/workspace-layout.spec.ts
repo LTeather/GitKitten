@@ -110,3 +110,32 @@ test('settings buttons align and commit authors use GitHub avatars with fallback
   await expect(avatar).toHaveCount(0);
   await expect(page.locator('.author-card .avatar')).toBeVisible();
 });
+
+test('footer branch and sync counts space icons from text and centre them vertically', async ({
+  page,
+}) => {
+  await openWorkspace(page);
+  const measurements = await page
+    .locator('.status-bar .status-item:not(.status-counts), .status-bar .status-count')
+    .evaluateAll((items) =>
+      items.map((item) => {
+        const icon = item.querySelector('svg')!.getBoundingClientRect();
+        const text = [...item.childNodes].find(
+          (node) => node.nodeType === Node.TEXT_NODE && node.textContent?.trim(),
+        )!;
+        const range = document.createRange();
+        range.selectNode(text);
+        const label = range.getBoundingClientRect();
+        return {
+          gap: label.left - icon.right,
+          offset: Math.abs(label.top + label.height / 2 - icon.top - icon.height / 2),
+        };
+      }),
+    );
+  expect(measurements).toHaveLength(3);
+  for (const item of measurements) {
+    expect(item.gap).toBeGreaterThanOrEqual(6);
+    expect(item.offset).toBeLessThanOrEqual(2);
+  }
+  await page.locator('.status-bar').screenshot({ path: 'test-results/footer-spacing.png' });
+});

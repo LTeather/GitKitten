@@ -14,6 +14,8 @@ export function installSandbox() {
   let signedIn = false;
   let pendingLogin = false;
   let settings: Settings = {
+    theme: 'system',
+    accentColor: '#ad98ff',
     gitExecutable: 'git',
     githubClientId: '',
     recentRepositories: [SAMPLE_PATH],

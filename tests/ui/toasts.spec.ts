@@ -18,10 +18,10 @@ test('a finished action shows a success toast that pauses on hover and then dism
   await expect(toast).toContainText('Cherry-picked');
   await expect(toast.locator('.toast-progress')).toBeAttached();
   await page.waitForTimeout(1500);
-  await page.screenshot({
-    path: 'test-results/toast-success.png',
-    clip: { x: 0, y: 700, width: 520, height: 220 },
-  });
+  const bounds = (await region(page).boundingBox())!;
+  expect(bounds.y).toBe(72);
+  expect(bounds.x + bounds.width).toBe(page.viewportSize()!.width - 16);
+  await page.screenshot({ path: 'test-results/toast-success.png' });
 
   await toast.hover();
   await page.waitForTimeout(4500);
@@ -41,10 +41,7 @@ test('errors show as alert toasts that can be dismissed, and repeats are grouped
   await expect(alert).toContainText('CONFLICT');
   await expect(page.locator('.error-banner')).toHaveCount(0);
   await page.waitForTimeout(300);
-  await page.screenshot({
-    path: 'test-results/toast-error.png',
-    clip: { x: 0, y: 700, width: 520, height: 220 },
-  });
+  await region(page).screenshot({ path: 'test-results/toast-error.png' });
   await alert.getByRole('button', { name: 'Dismiss notification' }).click();
   await expect(alert).toBeHidden();
 });

@@ -2,6 +2,7 @@ import React from 'react';
 import ReactDOM from 'react-dom/client';
 import { isTauri } from '@tauri-apps/api/core';
 import './styles.css';
+import './theme.css';
 
 // Outside the desktop app, run against the in-memory sandbox. It must be in
 // place before the app's modules load, because they read the bridge once.

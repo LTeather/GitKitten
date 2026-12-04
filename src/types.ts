@@ -1,4 +1,10 @@
-export interface Settings {
+export type ThemeMode = 'system' | 'light' | 'dark';
+export interface Appearance {
+  theme: ThemeMode;
+  accentColor: string;
+}
+
+export interface Settings extends Appearance {
   gitExecutable: string;
   githubClientId: string;
   recentRepositories: string[];

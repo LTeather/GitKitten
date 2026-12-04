@@ -1,7 +1,6 @@
-import fs from 'node:fs';
 import { expect, it } from 'vitest';
 import { fileIconId as lookup, fileTypeLabel } from './components/FileIcon';
-import icons from './generated/file-icons.json';
+import icons from 'virtual:gitkitten-file-icons';
 
 const fileIconId = (path: string) => lookup(icons, path);
 
@@ -28,9 +27,9 @@ it('ships every icon the mapping can return', () => {
     ...Object.values(icons.fileNames),
     ...Object.values(icons.fileExtensions),
   ]);
-  const missing = [...ids].filter((id) => !fs.existsSync(`public/file-icons/${id}.svg`));
+  const missing = [...ids].filter((id) => !icons.urls[id]);
   expect(missing).toEqual([]);
-  expect(fs.existsSync('public/file-icons/LICENSE')).toBe(true);
+  for (const id of Object.values(icons.light.fileExtensions)) expect(icons.urls[id]).toBeTruthy();
 });
 
 it('names file types for icon tooltips', () => {

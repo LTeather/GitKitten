@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useState, useSyncExternalStore } from 'react';
 
 export interface FileIconMap {
   file: string;
@@ -9,7 +9,7 @@ export interface FileIconMap {
 /**
  * The Material Icon Theme icon for a path, matched the way the VS Code theme
  * does: the exact file name, then the longest matching extension, then the
- * generic file icon. Icons and the map come from `npm run icons`.
+ * generic file icon. Icons and the map are bundled directly from the npm package.
  */
 export function fileIconId(map: FileIconMap, path: string): string {
   const name = (path.split(/[\\/]/).pop() || path).toLowerCase();
@@ -91,17 +91,26 @@ export function fileTypeLabel(id: string): string {
 }
 
 // The map is large, so it loads as its own chunk the first time an icon renders.
-let loaded: FileIconMap | null = null;
-let loading: Promise<FileIconMap> | null = null;
+type IconBundle = FileIconMap & { urls: Record<string, string>; light: FileIconMap };
+let loaded: IconBundle | null = null;
+let loading: Promise<IconBundle> | null = null;
 function loadMap() {
-  loading ??= import('../generated/file-icons.json').then((module) => {
+  loading ??= import('virtual:gitkitten-file-icons').then((module) => {
     loaded = module.default;
     return loaded;
   });
   return loading;
 }
 
+function subscribeTheme(callback: () => void) {
+  window.addEventListener('gitkitten-theme-change', callback);
+  return () => window.removeEventListener('gitkitten-theme-change', callback);
+}
+function currentTheme() {
+  return document.documentElement.dataset.theme;
+}
 export function FileIcon({ path }: { path: string }) {
+  const theme = useSyncExternalStore(subscribeTheme, currentTheme);
   const [map, setMap] = useState(loaded);
   useEffect(() => {
     if (map) return;
@@ -111,14 +120,15 @@ export function FileIcon({ path }: { path: string }) {
       active = false;
     };
   }, [map]);
-  const id = map && fileIconId(map, path);
+  const id = map && fileIconId(theme === 'light' ? map.light : map, path);
+  const typeId = map && fileIconId(map, path);
   return (
     <span
       className="file-icon"
       aria-hidden="true"
-      data-tooltip={id ? fileTypeLabel(id) : undefined}
+      data-tooltip={typeId ? fileTypeLabel(typeId) : undefined}
     >
-      {id && <img src={`/file-icons/${id}.svg`} alt="" width={16} height={16} />}
+      {id && map && <img src={map.urls[id]} alt="" width={16} height={16} />}
     </span>
   );
 }

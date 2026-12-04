@@ -35,13 +35,21 @@ export function GitHubConnection({ auth }: { auth: GitHubAuth }) {
               <span>Enter this code in your browser</span>
               <strong>{auth.login.user_code}</strong>
               <div className="button-row">
-                <button onClick={() => void auth.reopenBrowser()}>Open authorization page</button>
-                <button onClick={auth.cancel}>Cancel sign-in</button>
+                <button className="primary" onClick={() => void auth.reopenBrowser()}>
+                  Open authorization page
+                </button>
+                <button className="auth-cancel" onClick={auth.cancel}>
+                  Cancel sign-in
+                </button>
               </div>
               <small>Waiting for GitHub authorization…</small>
             </div>
           )}
-          {auth.starting && !auth.login && <button onClick={auth.cancel}>Cancel sign-in</button>}
+          {auth.starting && !auth.login && (
+            <button className="auth-cancel" onClick={auth.cancel}>
+              Cancel sign-in
+            </button>
+          )}
         </>
       )}
     </div>

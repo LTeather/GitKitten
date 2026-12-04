@@ -1,5 +1,5 @@
 import type { FormEvent } from 'react';
-import type { Mutation, Settings } from '../types';
+import type { Appearance, Mutation, Settings } from '../types';
 import { Modal } from './Modal';
 import { SettingsPanel } from './SettingsPanel';
 import type { GitHubAuth } from '../hooks/useGitHubAuth';
@@ -28,6 +28,7 @@ interface Props {
   remotes?: string[];
   error: string;
   onSaveSettings: (settings: Settings) => Promise<void>;
+  onSaveAppearance: (appearance: Appearance) => Promise<void>;
   onError: (message: string) => void;
   onClose: () => void;
   onSubmit: (event: FormEvent) => Promise<void>;
@@ -44,6 +45,7 @@ export function CommandDialog({
   remotes,
   error,
   onSaveSettings,
+  onSaveAppearance,
   onError,
   onClose,
   onSubmit,
@@ -71,6 +73,7 @@ export function CommandDialog({
           auth={auth}
           gitVersion={gitVersion}
           onSave={onSaveSettings}
+          onSaveAppearance={onSaveAppearance}
           onError={onError}
         />
       ) : (

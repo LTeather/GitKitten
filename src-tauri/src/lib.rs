@@ -4,10 +4,10 @@ mod file_actions;
 mod git;
 mod github;
 mod image_preview;
+mod repository_watch;
 mod selected_commit;
 
 use git::{AppError, GitService, Result};
-use notify::Watcher;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::{
@@ -25,6 +25,31 @@ pub struct Settings {
     github_client_id: String,
     #[serde(default)]
     recent_repositories: Vec<String>,
+    #[serde(default)]
+    theme: ThemeMode,
+    #[serde(default = "default_accent")]
+    accent_color: String,
+}
+#[derive(Clone, Default, Serialize, Deserialize, Debug, PartialEq)]
+#[serde(rename_all = "lowercase")]
+enum ThemeMode {
+    #[default]
+    System,
+    Light,
+    Dark,
+}
+fn default_accent() -> String {
+    "#ad98ff".into()
+}
+fn normalize_accent(value: &str) -> String {
+    if value.len() == 7
+        && value.starts_with('#')
+        && value[1..].bytes().all(|b| b.is_ascii_hexdigit())
+    {
+        value.to_ascii_lowercase()
+    } else {
+        default_accent()
+    }
 }
 fn default_git() -> String {
     "git".into()
@@ -62,6 +87,7 @@ fn save_settings(
     if settings.git_executable.trim().is_empty() {
         settings.git_executable = default_git();
     }
+    settings.accent_color = normalize_accent(&settings.accent_color);
     settings.recent_repositories.truncate(20);
     let directory = app.path().app_config_dir().map_err(git::io_error)?;
     std::fs::create_dir_all(&directory).map_err(git::io_error)?;
@@ -203,32 +229,18 @@ async fn create_repository(
 #[tauri::command]
 fn watch_repository(app: tauri::AppHandle, state: State<'_, AppState>, path: String) -> Result<()> {
     let root = state.git.root(&path)?;
-    let event_path = path.clone();
-    let mut watcher = notify::recommended_watcher(move |event: notify::Result<notify::Event>| {
-        if let Ok(event) = event {
-            // Ignore object writes and locks; status/reference changes still invalidate the UI.
-            if event.paths.iter().all(|path| {
-                path.components().any(|p| p.as_os_str() == "objects")
-                    || path.extension().is_some_and(|e| e == "lock")
-            }) {
-                return;
-            }
-            let _ = app.emit("repository-changed", &event_path);
-        }
-    })
-    .map_err(git::io_error)?;
-    watcher
-        .watch(&root, notify::RecursiveMode::Recursive)
-        .map_err(git::io_error)?;
-    let common = state.git.text(
-        &root,
-        &["rev-parse", "--path-format=absolute", "--git-common-dir"],
-    )?;
-    if !Path::new(&common).starts_with(&root) {
-        watcher
-            .watch(Path::new(&common), notify::RecursiveMode::Recursive)
-            .map_err(git::io_error)?;
-    }
+    let git_dirs = ["--absolute-git-dir", "--git-common-dir"]
+        .iter()
+        .map(|kind| {
+            let dir = state
+                .git
+                .text(&root, &["rev-parse", "--path-format=absolute", kind])?;
+            std::fs::canonicalize(dir).map_err(git::io_error)
+        })
+        .collect::<Result<Vec<_>>>()?;
+    let watcher = repository_watch::watch(state.git.clone(), root, git_dirs, move || {
+        let _ = app.emit("repository-changed", &path);
+    })?;
     *state.watcher.lock().map_err(git::io_error)? = Some(watcher);
     Ok(())
 }
@@ -430,13 +442,14 @@ pub fn run() {
         )
         .setup(|app| {
             let settings_path = app.path().app_config_dir()?.join("settings.json");
-            let settings: Settings = std::fs::read(settings_path)
+            let mut settings: Settings = std::fs::read(settings_path)
                 .ok()
                 .and_then(|s| serde_json::from_slice(&s).ok())
                 .unwrap_or_else(|| Settings {
                     git_executable: default_git(),
                     ..Default::default()
                 });
+            settings.accent_color = normalize_accent(&settings.accent_color);
             let git = Arc::new(GitService::new(settings.git_executable.clone()));
             let prompts = Arc::new(credentials::CredentialPrompts::default());
             // If the credential bridge cannot start, normal credential helpers still work.
@@ -480,4 +493,30 @@ pub fn run() {
         ])
         .run(tauri::generate_context!())
         .expect("Unable to start GitKitten");
+}
+
+#[cfg(test)]
+mod appearance_tests {
+    use super::*;
+    #[test]
+    fn legacy_settings_keep_values_and_receive_appearance_defaults() {
+        let settings: Settings = serde_json::from_str(
+            r#"{"gitExecutable":"custom-git","recentRepositories":["/repo"]}"#,
+        )
+        .unwrap();
+        assert_eq!(settings.git_executable, "custom-git");
+        assert_eq!(settings.theme, ThemeMode::System);
+        assert_eq!(settings.accent_color, default_accent());
+        assert_eq!(settings.recent_repositories, vec!["/repo"]);
+    }
+    #[test]
+    fn appearance_round_trips_and_validates_accent() {
+        let settings: Settings =
+            serde_json::from_str(r##"{"theme":"light","accentColor":"#ABCDEF"}"##).unwrap();
+        let json = serde_json::to_value(&settings).unwrap();
+        assert_eq!(json["theme"], "light");
+        assert_eq!(normalize_accent(&settings.accent_color), "#abcdef");
+        assert_eq!(normalize_accent("invalid"), default_accent());
+        assert_eq!(normalize_accent("#é1234"), default_accent());
+    }
 }

@@ -233,11 +233,11 @@ wordmark lockups and native icons. Preview sheets are written to the ignored
 ## File icons
 
 File lists use [Material Icon Theme](https://github.com/material-extensions/vscode-material-icon-theme)
-icons (MIT), pinned as the `material-icon-theme` dev dependency. `npm run icons` copies
-the file icons the theme's name/extension mapping can return into `public/file-icons/`
-(with its `LICENSE`) and writes the trimmed mapping to `src/generated/file-icons.json`.
-Folder icons and light-theme variants are skipped. Run it after upgrading the
-dependency and commit both outputs; do not edit them by hand.
+icons (MIT), pinned as the `material-icon-theme` dev dependency. Vite reads the
+package manifest and bundles SVG URLs directly from npm, including light variants.
+There are no copied SVGs or generated mappings to update or commit. Upgrade the
+package and run the frontend checks/build; the build includes its MIT licence in
+`dist/licenses/`. Interface controls retain their existing Lucide icons, imported from `lucide-react`.
 
 ## Initial-release boundaries
 

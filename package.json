@@ -13,7 +13,6 @@
     "test:ui": "playwright test",
     "check": "tsc -b && vitest run",
     "brand": "node scripts/brand.mjs",
-    "icons": "node scripts/file-icons.mjs",
     "format": "prettier --write src tests scripts *.json *.ts .github",
     "format:check": "prettier --check src tests scripts *.json *.ts .github"
   },

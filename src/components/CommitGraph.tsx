@@ -138,7 +138,7 @@ export function CommitGraph({
                     cy="23"
                     r={selected === commit.oid ? 6 : 4.5}
                     fill={laneColors[row.color % laneColors.length]}
-                    stroke="#171c26"
+                    stroke="var(--surface)"
                     strokeWidth="2"
                   />
                 </svg>

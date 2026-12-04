@@ -186,3 +186,28 @@ test('repository without a first commit still opens working changes', async ({ p
   await expect(page.getByLabel('Commit summary')).toBeVisible();
   await expect(page.getByRole('alert')).toHaveCount(0);
 });
+
+for (const colorScheme of ['dark', 'light'] as const) {
+  test(`pending sign-in actions remain prominent in ${colorScheme} mode`, async ({ page }) => {
+    await page.emulateMedia({ colorScheme });
+    await desktop(page);
+    await page.evaluate(() => {
+      (window as any).__gitkittenTest.mode = 'pending';
+    });
+    for (const settings of [false, true]) {
+      if (settings) await page.getByRole('button', { name: 'Settings', exact: true }).click();
+      const container = settings ? page.getByRole('dialog') : page.locator('.welcome-card');
+      await container.getByRole('button', { name: 'Sign in with GitHub', exact: true }).click();
+      const open = container.getByRole('button', { name: 'Open authorization page' });
+      const cancel = container.getByRole('button', { name: 'Cancel sign-in' });
+      await expect(open).toHaveClass('primary');
+      await expect(open).toHaveCSS('background-color', 'rgb(173, 152, 255)');
+      await expect(cancel).toHaveCSS('border-top-width', '1px');
+      await page.screenshot({
+        path: `test-results/sign-in-${colorScheme}-${settings ? 'settings' : 'home'}.png`,
+      });
+      await cancel.click();
+      await expect(open).toHaveCount(0);
+    }
+  });
+}
