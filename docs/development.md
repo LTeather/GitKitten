@@ -49,6 +49,11 @@ Git transport still uses your configured SSH agent or Git credential helper.
 - Conflict list, external merge tool, stage resolutions, and continue/abort for
   merges, plus continue/skip/abort for rebases, cherry-picks and reverts.
 - GitHub private-repository browsing/cloning, PR browsing and branch checkout.
+- Pull requests: create one from the current pushed branch, review its changed
+  files, approve/comment/request changes, and merge with the methods the repository
+  allows. Merges send the reviewed head SHA, so GitHub refuses them if the branch
+  moved. Writes go through a fixed `github_pull` command (create, review, merge),
+  never a general API proxy.
 - Resizable panels and remembered window size, position and maximized state.
 
 GitKitten uses installed Git, SSH agents and credential helpers. Git's interactive
@@ -101,7 +106,7 @@ local token; revoke server-side access in GitHub's authorized-app settings if ne
 
 GitHub API tokens and Git transport credentials are separate. For cloning/pushing,
 use an existing SSH setup or Git credential helper. OAuth requests `repo read:user`
-to support private repositories; GitKitten's initial GitHub UI only reads repo/PR data.
+to support private repositories and pull request writes (create, review, merge).
 
 ## Build and validate
 
@@ -213,6 +218,15 @@ regenerate transparent light/dark
 wordmark lockups and native icons. Preview sheets are written to the ignored
 `test-results/` directory. The script preserves the original source artwork.
 
+## File icons
+
+File lists use [Material Icon Theme](https://github.com/material-extensions/vscode-material-icon-theme)
+icons (MIT), pinned as the `material-icon-theme` dev dependency. `npm run icons` copies
+the file icons the theme's name/extension mapping can return into `public/file-icons/`
+(with its `LICENSE`) and writes the trimmed mapping to `src/generated/file-icons.json`.
+Folder icons and light-theme variants are skipped. Run it after upgrading the
+dependency and commit both outputs; do not edit them by hand.
+
 ## Initial-release boundaries
 
 History loads in batches of 250, up to 50,000 commits; search covers the loaded prefix.
@@ -220,8 +234,8 @@ Text diff previews are limited to 2 MB. Binary content is not rendered. Non-UTF-
 filenames on Unix are not supported; use Git directly for those paths.
 
 Existing linked worktrees can be opened. Dedicated worktree/submodule/LFS management,
-line-by-line staging, interactive rebase, GitHub Enterprise,
-in-app PR reviews/creation/merging and telemetry are deferred.
+line-by-line staging, interactive rebase, inline PR review comments, GitHub
+Enterprise and telemetry are deferred.
 Operations started in another tool are detected. Merges, rebases, cherry-picks and
 reverts can be continued or aborted in GitKitten; others, such as `git am`, must be
 completed in that tool or a terminal. Git is run with `GIT_EDITOR=true`, so

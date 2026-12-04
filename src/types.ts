@@ -24,6 +24,9 @@ export interface FileChange {
   originalPath: string | null;
   index: string;
   worktree: string;
+  /** Lines added and removed; absent for binary or very large files. */
+  additions?: number;
+  deletions?: number;
 }
 export interface Reference {
   name: string;

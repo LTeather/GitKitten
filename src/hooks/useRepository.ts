@@ -64,19 +64,23 @@ export function useRepository(reportError: (message: string) => void) {
     };
   }, [path, refresh, reportError]);
 
-  const open = useCallback(async (nextPath: string) => {
+  /** Opens a repository, optionally filtered to a reference that still exists. */
+  const open = useCallback(async (nextPath: string, initialReference = '') => {
     const request = ++navigation.current;
     ++generation.current;
     opening.current = true;
     setLoading(true);
     try {
       const next = await api.repository(nextPath);
-      const history = await api.history(next.root, 250);
+      const filter = next.references.some((ref) => ref.name === initialReference)
+        ? initialReference
+        : '';
+      const history = await api.history(next.root, 250, filter);
       if (request !== navigation.current) return;
-      active.current = { path: next.root, reference: '', limit: 250 };
+      active.current = { path: next.root, reference: filter, limit: 250 };
       setSnapshot(next);
       setCommits(history);
-      setReference('');
+      setReference(filter);
       setLimit(250);
       setPath(next.root);
       return next.root;

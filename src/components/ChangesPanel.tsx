@@ -1,6 +1,9 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { CommitSelection } from '../hooks/useCommitSelection';
-import { Check, FileMinus2, FilePenLine, FilePlus2, Search, Undo2, Wrench } from 'lucide-react';
+import { FileIcon } from './FileIcon';
+import { Check, Search, Undo2, Wrench } from 'lucide-react';
+import { FileStatusIcon } from './FileStatusIcon';
+import { LineCounts } from './LineCounts';
 import {
   isConflicted,
   isResumable,
@@ -154,8 +157,6 @@ export function ChangesPanel({
         )}
         {visible.map((file) => {
           const conflict = isConflicted(file);
-          const added = file.index === '?' || file.index === 'A';
-          const removed = file.index === 'D' || file.worktree === 'D';
           return (
             <div
               className={`change-item ${selectedPath === file.path ? 'active' : ''}`}
@@ -177,8 +178,10 @@ export function ChangesPanel({
                 title={file.originalPath ? `${file.originalPath} → ${file.path}` : file.path}
                 onClick={() => preview(file)}
               >
-                <span>{file.path}</span>
+                <FileIcon path={file.path} />
+                <span className="change-file-name">{file.path}</span>
               </button>
+              <LineCounts additions={file.additions} deletions={file.deletions} />
               {conflict && (
                 <>
                   <button
@@ -213,20 +216,7 @@ export function ChangesPanel({
                   <Undo2 size={13} />
                 </button>
               )}
-              <span
-                className="change-status"
-                title={conflict ? 'Conflicted' : added ? 'Added' : removed ? 'Deleted' : 'Modified'}
-              >
-                {conflict ? (
-                  <span className="file-status conflict">!</span>
-                ) : added ? (
-                  <FilePlus2 className="file-added" size={14} />
-                ) : removed ? (
-                  <FileMinus2 className="file-removed" size={14} />
-                ) : (
-                  <FilePenLine className="file-modified" size={14} />
-                )}
-              </span>
+              <FileStatusIcon file={file} />
             </div>
           );
         })}

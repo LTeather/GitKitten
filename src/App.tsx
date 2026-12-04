@@ -7,6 +7,10 @@ import { RepositoryToolbar } from './components/RepositoryToolbar';
 import { Welcome } from './components/Welcome';
 import { CommitInspector } from './components/CommitInspector';
 import { CredentialPrompt } from './components/CredentialPrompt';
+import { TooltipLayer } from './components/TooltipLayer';
+import { useToast } from './components/Toasts';
+import { mutationSuccess } from './notifications';
+import { loadView, saveView } from './session';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { open, save } from '@tauri-apps/plugin-dialog';
 import {
@@ -52,8 +56,17 @@ const initialEnvironment: Environment = {
 export default function App() {
   useDismissMenus();
   const [environment, setEnvironment] = useState(initialEnvironment);
+  const [environmentLoaded, setEnvironmentLoaded] = useState(false);
+  const toast = useToast();
+  // Errors show as toasts; dialogs also show the latest one inline.
   const [error, setError] = useState('');
-  const reportError = useCallback((message: string) => setError(message), []);
+  const reportError = useCallback(
+    (message: string) => {
+      toast.error(message);
+      setError(message);
+    },
+    [toast],
+  );
   const repo = useRepository(reportError);
   const auth = useGitHubAuth();
   const [demo, setDemo] = useState(false);
@@ -66,6 +79,10 @@ export default function App() {
   const [dialogValue, setDialogValue] = useState('');
   const [dialogBusy, setDialogBusy] = useState(false);
   const [githubVisible, setGithubVisible] = useState(false);
+  const [pullRequest, setPullRequest] = useState<number | null>(null);
+  // A remembered commit to select once its history has loaded.
+  const pendingCommit = useRef<string | null>(null);
+  const restored = useRef(false);
   const [sidebarWidth, setSidebarWidth] = useState(
     () => Number(localStorage.getItem('gitkitten.sidebar')) || 236,
   );
@@ -100,7 +117,10 @@ export default function App() {
     if (!desktop) return;
     void api
       .environment()
-      .then(setEnvironment)
+      .then((next) => {
+        setEnvironment(next);
+        setEnvironmentLoaded(true);
+      })
       .catch((error) => reportError(errorMessage(error)));
   }, [reportError]);
 
@@ -131,9 +151,44 @@ export default function App() {
       setFile(null);
   }, [file, snapshot]);
 
+  // On launch with a remembered GitHub session, reopen the last repository and its view.
+  // A sign-in during this run leaves the welcome screen in place.
+  useEffect(() => {
+    if (!desktop || restored.current || auth.checking) return;
+    if (!auth.account || demo || repo.path) {
+      restored.current = true;
+      return;
+    }
+    if (!environmentLoaded) return;
+    restored.current = true;
+    const last = environment.settings.recentRepositories[0];
+    if (last) void openRepository(last);
+    // openRepository reads current state; this runs once per session.
+  }, [environmentLoaded, auth.checking, auth.account, demo, repo.path]);
+
+  useEffect(() => {
+    const oid = pendingCommit.current;
+    if (!oid || !repo.commits.length) return;
+    pendingCommit.current = null;
+    if (repo.commits.some((commit) => commit.oid === oid)) setSelected(oid);
+  }, [repo.commits]);
+
+  useEffect(() => {
+    if (!repo.path || demo || !auth.account) return;
+    saveView(repo.path, {
+      reference: repo.reference,
+      panel: githubVisible ? 'github' : 'changes',
+      commit: selected ?? pendingCommit.current,
+      pullRequest,
+    });
+  }, [repo.path, repo.reference, githubVisible, selected, pullRequest, demo, auth.account]);
+
+  // A dialog only shows errors raised while it is open.
+  useEffect(() => setError(''), [dialog]);
+
   function requireAccount() {
     if (auth.account) return true;
-    reportError('Sign in with GitHub before opening, cloning or creating a repository.');
+    toast.info('Sign in with GitHub before opening, cloning or creating a repository.');
     return false;
   }
 
@@ -150,7 +205,16 @@ export default function App() {
       setFile(null);
       setError('');
       setGithubVisible(false);
-      const root = await repo.open(path);
+      setPullRequest(null);
+      pendingCommit.current = null;
+      const view = loadView(path);
+      const root = await repo.open(path, view?.reference);
+      const restore = root && (root === path ? view : loadView(root));
+      if (restore) {
+        setGithubVisible(restore.panel === 'github');
+        setPullRequest(restore.pullRequest);
+        pendingCommit.current = restore.commit;
+      }
       if (root)
         await persistSettings({
           ...environment.settings,
@@ -193,12 +257,14 @@ export default function App() {
 
   const mutate = async (request: Mutation) => {
     if (demo) {
-      reportError(
-        'This is a read-only demo. Open a repository in the desktop app to make changes.',
-      );
+      toast.info('This is a read-only demo. Open a repository in the desktop app to make changes.');
       return false;
     }
-    return requireAccount() ? repo.mutate(request) : false;
+    if (!requireAccount()) return false;
+    const done = await repo.mutate(request);
+    const message = done && mutationSuccess(request);
+    if (message) toast.success(message);
+    return done;
   };
 
   function input(action: string, title: string, placeholder: string) {
@@ -379,14 +445,6 @@ export default function App() {
         </div>
       </header>
       <UpdateBanner />
-      {error && (
-        <div className="error-banner" role="alert">
-          <span>{error}</span>
-          <button aria-label="Dismiss error" onClick={() => setError('')}>
-            <X size={17} />
-          </button>
-        </div>
-      )}
       {environment.gitError && (
         <div className="notice">
           {environment.gitError.message}
@@ -504,6 +562,11 @@ export default function App() {
                 file && (
                   <DiffViewer
                     selection={file}
+                    counts={
+                      file.source === 'commit'
+                        ? file.file
+                        : snapshot.files.find((change) => change.path === file.file.path)
+                    }
                     diff={diff}
                     hunkChoice={
                       workingHunks && {
@@ -540,6 +603,10 @@ export default function App() {
                   {desktop ? (
                     <GitHubPanel
                       path={repo.path}
+                      snapshot={repo.snapshot}
+                      viewer={auth.account?.login ?? null}
+                      pullRequest={pullRequest}
+                      onPullRequest={setPullRequest}
                       onClone={clone}
                       onRefresh={repo.refresh}
                       onError={reportError}
@@ -662,6 +729,7 @@ export default function App() {
         />
       )}
       <CredentialPrompt onError={reportError} />
+      <TooltipLayer />
     </div>
   );
 }

@@ -208,7 +208,11 @@ impl GitService {
         Ok(Snapshot {
             root: root.to_string_lossy().into(),
             branch,
-            files: parse_status(&status)?,
+            files: {
+                let mut files = parse_status(&status)?;
+                self.add_working_line_stats(&root, &mut files);
+                files
+            },
             references,
             stashes,
             operation: operation.map(str::to_owned),
@@ -217,6 +221,30 @@ impl GitService {
             behind,
             remotes,
         })
+    }
+    /// Fills in lines added and removed relative to HEAD. New files (untracked, or any
+    /// file before the first commit) are counted directly within a size limit.
+    fn add_working_line_stats(&self, root: &Path, files: &mut [FileChange]) {
+        let has_head = self
+            .run(root, &["rev-parse", "--verify", "HEAD^{commit}"])
+            .is_ok();
+        if has_head {
+            if let Ok(numstat) = self.run(root, &["diff", "HEAD", "--numstat", "-z", "-M", "--"]) {
+                apply_line_stats(files, &parse_numstat(&numstat));
+            }
+        }
+        let mut counted = 0;
+        for file in files.iter_mut() {
+            let new_file = file.index == "?" || (!has_head && file.worktree != "D");
+            if !new_file || file.additions.is_some() || counted >= NEW_FILE_COUNT_LIMIT {
+                continue;
+            }
+            counted += 1;
+            if let Some(lines) = count_lines(&root.join(&file.path)) {
+                file.additions = Some(lines);
+                file.deletions = Some(0);
+            }
+        }
     }
     pub fn history(
         &self,
@@ -295,8 +323,30 @@ impl GitService {
                 original_path: None,
                 index: String::from_utf8_lossy(f[0]).into(),
                 worktree: " ".into(),
+                additions: None,
+                deletions: None,
             })
-            .collect();
+            .collect::<Vec<_>>();
+        let mut files = files;
+        // Line counts are informative only, so a failure leaves them out.
+        if let Ok(numstat) = self.run(
+            &root,
+            &[
+                "diff-tree",
+                "--root",
+                "--no-commit-id",
+                "--numstat",
+                "--no-renames",
+                "-r",
+                "--first-parent",
+                "-m",
+                "-z",
+                oid,
+                "--",
+            ],
+        ) {
+            apply_line_stats(&mut files, &parse_numstat(&numstat));
+        }
         Ok(CommitDetails { message, files })
     }
     pub fn diff(&self, path: &str, file: &str, source: &str, oid: Option<&str>) -> Result<Diff> {
@@ -760,6 +810,11 @@ pub struct FileChange {
     pub original_path: Option<String>,
     pub index: String,
     pub worktree: String,
+    /// Lines added and removed; absent for binary, oversized or unreadable files.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub additions: Option<u32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub deletions: Option<u32>,
 }
 impl FileChange {
     pub fn conflicted(&self) -> bool {
@@ -839,6 +894,62 @@ fn decode_path(bytes: &[u8]) -> Result<String> {
     })
 }
 
+/// Untracked files counted per refresh, and the largest one read, keep refreshes cheap.
+const NEW_FILE_COUNT_LIMIT: usize = 500;
+const NEW_FILE_SIZE_LIMIT: u64 = 1024 * 1024;
+
+fn count_lines(path: &Path) -> Option<u32> {
+    let metadata = std::fs::symlink_metadata(path).ok()?;
+    if !metadata.is_file() || metadata.len() > NEW_FILE_SIZE_LIMIT {
+        return None;
+    }
+    let bytes = std::fs::read(path).ok()?;
+    if bytes.contains(&0) {
+        return None;
+    }
+    let newlines = bytes.iter().filter(|b| **b == b'\n').count();
+    let unterminated = usize::from(bytes.last().is_some_and(|b| *b != b'\n'));
+    u32::try_from(newlines + unterminated).ok()
+}
+
+/// Parses `--numstat -z` output into path → (added, removed); binary files map to None.
+fn parse_numstat(bytes: &[u8]) -> HashMap<String, Option<(u32, u32)>> {
+    let mut stats = HashMap::new();
+    let mut fields = bytes.split(|b| *b == 0);
+    while let Some(record) = fields.next() {
+        let mut parts = record.splitn(3, |b| *b == b'\t');
+        let (Some(added), Some(removed), Some(path)) = (parts.next(), parts.next(), parts.next())
+        else {
+            continue;
+        };
+        // A rename has an empty path followed by the old and new paths.
+        let path = if path.is_empty() {
+            fields.next();
+            match fields.next() {
+                Some(path) => path,
+                None => break,
+            }
+        } else {
+            path
+        };
+        let count = |value: &[u8]| std::str::from_utf8(value).ok()?.parse::<u32>().ok();
+        stats.insert(
+            String::from_utf8_lossy(path).into_owned(),
+            count(added).zip(count(removed)),
+        );
+    }
+    stats
+}
+
+fn apply_line_stats(files: &mut [FileChange], stats: &HashMap<String, Option<(u32, u32)>>) {
+    for file in files {
+        if let Some(Some((added, removed))) = stats.get(&file.path) {
+            file.additions = Some(*added);
+            file.deletions = Some(*removed);
+        }
+    }
+}
+
 fn parse_status(bytes: &[u8]) -> Result<Vec<FileChange>> {
     let mut entries = bytes.split(|b| *b == 0);
     let mut result = vec![];
@@ -857,6 +968,8 @@ fn parse_status(bytes: &[u8]) -> Result<Vec<FileChange>> {
             original_path,
             index: (entry[0] as char).to_string(),
             worktree: (entry[1] as char).to_string(),
+            additions: None,
+            deletions: None,
         });
     }
     Ok(result)
@@ -913,6 +1026,39 @@ mod tests {
         assert_eq!(files[0].original_path.as_deref(), Some("old name"));
         assert!(files[2].conflicted());
         assert!(parse_status(b"?? invalid-\xff\0").is_err());
+    }
+    #[test]
+    fn numstat_parses_counts_renames_and_binary_files() {
+        let stats = parse_numstat(b"3\t1\tsrc/a b.ts\0-\t-\tlogo.png\x002\t0\t\0old.ts\0new.ts\0");
+        assert_eq!(stats["src/a b.ts"], Some((3, 1)));
+        assert_eq!(stats["logo.png"], None);
+        assert_eq!(stats["new.ts"], Some((2, 0)));
+        assert!(!stats.contains_key("old.ts"));
+    }
+    #[test]
+    fn snapshot_and_details_count_changed_lines() {
+        let (dir, git) = repo();
+        let path = dir.path().to_str().unwrap();
+        // Before the first commit every file is counted directly.
+        std::fs::write(dir.path().join("cat.txt"), "one\ntwo\nthree\n").unwrap();
+        let file = &git.snapshot(path).unwrap().files[0];
+        assert_eq!((file.additions, file.deletions), (Some(3), Some(0)));
+        git.mutate(path, request("stage", None, &["cat.txt"]))
+            .unwrap();
+        git.mutate(path, request("commit", Some("Add cat"), &[]))
+            .unwrap();
+        std::fs::write(dir.path().join("cat.txt"), "one\nTWO\nthree\nfour").unwrap();
+        std::fs::write(dir.path().join("new.txt"), "a\nb").unwrap();
+        std::fs::write(dir.path().join("blob.bin"), [0u8, 1, 2]).unwrap();
+        let files = git.snapshot(path).unwrap().files;
+        let find = |name: &str| files.iter().find(|f| f.path == name).unwrap();
+        assert_eq!(find("cat.txt").additions, Some(2));
+        assert_eq!(find("cat.txt").deletions, Some(1));
+        assert_eq!(find("new.txt").additions, Some(2));
+        assert_eq!(find("blob.bin").additions, None);
+        let commit = &git.history(path, 1, None).unwrap()[0];
+        let details = git.details(path, &commit.oid).unwrap();
+        assert_eq!(details.files[0].additions, Some(3));
     }
     #[test]
     fn empty_repo_stage_unstage_commit_and_history() {

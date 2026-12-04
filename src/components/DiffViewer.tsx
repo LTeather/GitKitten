@@ -1,7 +1,8 @@
 import { useMemo, useState } from 'react';
 import { Columns2, Rows3, X } from 'lucide-react';
 import { parseDiff, splitDiff, type DiffLine } from '../diff';
-import type { Diff, FileSelection } from '../types';
+import type { Diff, FileChange, FileSelection } from '../types';
+import { LineCounts } from './LineCounts';
 import { highlightDiff, highlightSource } from '../syntax';
 import { SyntaxTokens } from './SyntaxTokens';
 import { ImageComparison } from './ImageComparison';
@@ -19,10 +20,18 @@ interface Props {
   selection: FileSelection;
   diff: Diff | null;
   hunkChoice?: HunkChoice | null;
+  /** Current line counts for the file, which change as working files are edited. */
+  counts?: Pick<FileChange, 'additions' | 'deletions'>;
   onClose: () => void;
 }
 
-export function DiffViewer({ selection, diff, hunkChoice, onClose }: Props) {
+export function DiffViewer({
+  selection,
+  diff,
+  hunkChoice,
+  counts = selection.file,
+  onClose,
+}: Props) {
   const [split, setSplit] = useState(false);
   const lines = useMemo(
     () => (selection.source === 'untracked' ? [] : parseDiff(diff?.text || '')),
@@ -107,8 +116,9 @@ export function DiffViewer({ selection, diff, hunkChoice, onClose }: Props) {
       <div className="diff-heading">
         <div>
           <strong>{selection.file.path}</strong>
-          <span>
+          <span className="diff-subtitle">
             {selection.source === 'commit' ? 'Committed changes' : `${selection.source} changes`}
+            <LineCounts additions={counts.additions} deletions={counts.deletions} />
           </span>
         </div>
         {choice && (

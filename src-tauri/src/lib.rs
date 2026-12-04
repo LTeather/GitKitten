@@ -256,11 +256,21 @@ async fn github_get(
     page: u32,
     owner: Option<String>,
     repo: Option<String>,
+    number: Option<u32>,
 ) -> Result<Value> {
     state
         .github
-        .get(&resource, page, owner.as_deref(), repo.as_deref())
+        .get(&resource, page, owner.as_deref(), repo.as_deref(), number)
         .await
+}
+#[tauri::command]
+async fn github_pull(
+    state: State<'_, AppState>,
+    owner: String,
+    repo: String,
+    request: github::PullAction,
+) -> Result<Value> {
+    state.github.write(&owner, &repo, request).await
 }
 #[tauri::command]
 async fn github_remote(state: State<'_, AppState>, path: String) -> Result<Value> {
@@ -429,6 +439,7 @@ pub fn run() {
             github_cancel,
             github_sign_out,
             github_get,
+            github_pull,
             github_remote,
             checkout_pr,
             open_url,

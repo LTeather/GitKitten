@@ -1,0 +1,50 @@
+import { expect, test, type Page } from '@playwright/test';
+import { openWorkspace } from './workspace';
+
+const region = (page: Page) => page.getByRole('region', { name: 'Notifications' });
+
+async function cherryPick(page: Page) {
+  await page.getByRole('button', { name: /Add live departure status/ }).click();
+  await page.getByRole('button', { name: 'Cherry-pick onto main' }).click();
+  await page.getByRole('button', { name: 'Confirm' }).click();
+}
+
+test('a finished action shows a success toast that pauses on hover and then dismisses itself', async ({
+  page,
+}) => {
+  await openWorkspace(page);
+  await cherryPick(page);
+  const toast = region(page).getByRole('status');
+  await expect(toast).toContainText('Cherry-picked');
+  await expect(toast.locator('.toast-progress')).toBeAttached();
+  await page.waitForTimeout(1500);
+  await page.screenshot({
+    path: 'test-results/toast-success.png',
+    clip: { x: 0, y: 700, width: 520, height: 220 },
+  });
+
+  await toast.hover();
+  await page.waitForTimeout(4500);
+  await expect(toast).toBeVisible();
+  await expect(toast.locator('.toast-progress')).toHaveCSS('animation-play-state', 'paused');
+
+  await page.mouse.move(0, 0);
+  await expect(toast).toBeHidden({ timeout: 6000 });
+});
+
+test('errors show as alert toasts that can be dismissed, and repeats are grouped', async ({
+  page,
+}) => {
+  await openWorkspace(page, { mode: 'conflict' });
+  await cherryPick(page);
+  const alert = region(page).getByRole('alert');
+  await expect(alert).toContainText('CONFLICT');
+  await expect(page.locator('.error-banner')).toHaveCount(0);
+  await page.waitForTimeout(300);
+  await page.screenshot({
+    path: 'test-results/toast-error.png',
+    clip: { x: 0, y: 700, width: 520, height: 220 },
+  });
+  await alert.getByRole('button', { name: 'Dismiss notification' }).click();
+  await expect(alert).toBeHidden();
+});

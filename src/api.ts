@@ -9,6 +9,7 @@ import type {
   Settings,
   Snapshot,
 } from './types';
+import type { GitHubRemote, PullAction } from './github';
 
 export const desktop = isTauri();
 
@@ -28,10 +29,17 @@ export const api = {
   watch: (path: string) => invoke<void>('watch_repository', { path }),
   create: (destination: string, remote?: string) =>
     invoke<string>('create_repository', { destination, remote: remote || null }),
-  github: <T>(resource: string, page = 1, owner?: string, repo?: string) =>
-    invoke<T>('github_get', { resource, page, owner: owner || null, repo: repo || null }),
-  githubRemote: (path: string) =>
-    invoke<{ owner: string; repo: string; remote: string } | null>('github_remote', { path }),
+  github: <T>(resource: string, page = 1, owner?: string, repo?: string, number?: number) =>
+    invoke<T>('github_get', {
+      resource,
+      page,
+      owner: owner || null,
+      repo: repo || null,
+      number: number ?? null,
+    }),
+  githubPull: <T>(owner: string, repo: string, request: PullAction) =>
+    invoke<T>('github_pull', { owner, repo, request }),
+  githubRemote: (path: string) => invoke<GitHubRemote | null>('github_remote', { path }),
   beginLogin: () => invoke<DeviceLogin>('github_begin'),
   pollLogin: () => invoke<{ status: string }>('github_poll'),
   cancelLogin: () => invoke<void>('github_cancel'),

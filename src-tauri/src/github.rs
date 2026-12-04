@@ -60,8 +60,23 @@ async fn read_response(response: reqwest::Response) -> Result<Value> {
         let code = match status.as_u16() {
             401 => "github_expired",
             403 | 429 => "github_access",
+            // Merge refused: not mergeable (405) or the head moved since review (409).
+            405 | 409 => "github_rejected",
             _ => "github_request",
         };
+        if status.as_u16() == 422 {
+            // Validation errors carry the useful detail in `errors`.
+            let detail = value["errors"]
+                .as_array()
+                .and_then(|errors| errors.first())
+                .and_then(|error| error["message"].as_str().or(error["code"].as_str()));
+            if let Some(detail) = detail {
+                return Err(AppError::new(
+                    "github_request",
+                    format!("{message}: {detail}"),
+                ));
+            }
+        }
         return Err(AppError::new(
             code,
             format!("{message} (HTTP {status}). Check account access or try again later."),
@@ -158,39 +173,179 @@ impl GitHub {
         page: u32,
         owner: Option<&str>,
         repo: Option<&str>,
+        number: Option<u32>,
     ) -> Result<Value> {
-        let path = match resource {
-            "user" => "/user".to_string(),
-            "repos" => format!(
-                "/user/repos?sort=updated&per_page=50&page={}",
-                page.clamp(1, 10000)
-            ),
-            "pulls" => {
-                let (owner, repo) = (owner.unwrap_or(""), repo.unwrap_or(""));
-                if !valid_component(owner) || !valid_component(repo) {
-                    return Err(AppError::new("github_repo", "Invalid GitHub repository"));
-                }
-                format!(
-                    "/repos/{owner}/{repo}/pulls?state=open&sort=updated&per_page=50&page={}",
-                    page.clamp(1, 10000)
-                )
+        let path = read_path(resource, page, owner, repo, number)?;
+        send(client().get(format!("{API}{path}"))).await
+    }
+
+    /// Create, review or merge a pull request. Only these three writes exist.
+    pub async fn write(&self, owner: &str, repo: &str, action: PullAction) -> Result<Value> {
+        let (method, path, body) = write_plan(owner, repo, &action)?;
+        send(client().request(method, format!("{API}{path}")).json(&body)).await
+    }
+}
+
+async fn send(request: reqwest::RequestBuilder) -> Result<Value> {
+    let response = request
+        .bearer_auth(token()?)
+        .header("Accept", "application/vnd.github+json")
+        .header("X-GitHub-Api-Version", "2022-11-28")
+        .send()
+        .await
+        .map_err(|e| AppError::new("network", e))?;
+    read_response(response).await
+}
+
+fn repo_path(owner: Option<&str>, repo: Option<&str>) -> Result<String> {
+    let (owner, repo) = (owner.unwrap_or(""), repo.unwrap_or(""));
+    if !valid_component(owner) || !valid_component(repo) {
+        return Err(AppError::new("github_repo", "Invalid GitHub repository"));
+    }
+    Ok(format!("/repos/{owner}/{repo}"))
+}
+fn pull_number(number: Option<u32>) -> Result<u32> {
+    number
+        .filter(|number| *number > 0)
+        .ok_or_else(|| AppError::new("invalid_request", "Choose a pull request."))
+}
+
+fn read_path(
+    resource: &str,
+    page: u32,
+    owner: Option<&str>,
+    repo: Option<&str>,
+    number: Option<u32>,
+) -> Result<String> {
+    let page = page.clamp(1, 10000);
+    Ok(match resource {
+        "user" => "/user".to_string(),
+        "repos" => format!("/user/repos?sort=updated&per_page=50&page={page}"),
+        "repo" => repo_path(owner, repo)?,
+        "pulls" => format!(
+            "{}/pulls?state=open&sort=updated&per_page=50&page={page}",
+            repo_path(owner, repo)?
+        ),
+        "pull" => format!("{}/pulls/{}", repo_path(owner, repo)?, pull_number(number)?),
+        "pull_files" => format!(
+            "{}/pulls/{}/files?per_page=100&page={page}",
+            repo_path(owner, repo)?,
+            pull_number(number)?
+        ),
+        _ => {
+            return Err(AppError::new(
+                "invalid_request",
+                "Unsupported GitHub resource",
+            ))
+        }
+    })
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(tag = "action", rename_all = "snake_case")]
+pub enum PullAction {
+    Create {
+        title: String,
+        body: String,
+        head: String,
+        base: String,
+        draft: bool,
+    },
+    Review {
+        number: u32,
+        event: String,
+        body: String,
+    },
+    Merge {
+        number: u32,
+        method: String,
+        /// Head commit the user reviewed; GitHub refuses the merge if it moved.
+        sha: String,
+    },
+}
+
+const BODY_LIMIT: usize = 65_536;
+
+fn valid_branch(value: &str) -> bool {
+    !value.is_empty()
+        && value.len() <= 255
+        && !value.starts_with('-')
+        && !value.contains("..")
+        && !value
+            .chars()
+            .any(|c| c.is_control() || c.is_whitespace() || "~^:?*[\\".contains(c))
+}
+
+fn write_plan(
+    owner: &str,
+    repo: &str,
+    action: &PullAction,
+) -> Result<(reqwest::Method, String, Value)> {
+    let base_path = repo_path(Some(owner), Some(repo))?;
+    let invalid = |message: &str| Err(AppError::new("invalid_request", message));
+    match action {
+        PullAction::Create {
+            title,
+            body,
+            head,
+            base,
+            draft,
+        } => {
+            let title = title.trim();
+            if title.is_empty() || title.chars().count() > 256 {
+                return invalid("Enter a title of up to 256 characters.");
             }
-            _ => {
-                return Err(AppError::new(
-                    "invalid_request",
-                    "Unsupported GitHub resource",
-                ))
+            if body.chars().count() > BODY_LIMIT {
+                return invalid("The description is too long for GitHub.");
             }
-        };
-        let response = client()
-            .get(format!("{API}{path}"))
-            .bearer_auth(token()?)
-            .header("Accept", "application/vnd.github+json")
-            .header("X-GitHub-Api-Version", "2022-11-28")
-            .send()
-            .await
-            .map_err(|e| AppError::new("network", e))?;
-        read_response(response).await
+            if !valid_branch(head) || !valid_branch(base) || head == base {
+                return invalid("Choose different, valid head and base branches.");
+            }
+            Ok((
+                reqwest::Method::POST,
+                format!("{base_path}/pulls"),
+                json!({"title":title,"body":body,"head":head,"base":base,"draft":draft}),
+            ))
+        }
+        PullAction::Review {
+            number,
+            event,
+            body,
+        } => {
+            let number = pull_number(Some(*number))?;
+            if !matches!(event.as_str(), "APPROVE" | "COMMENT" | "REQUEST_CHANGES") {
+                return invalid("Choose approve, comment or request changes.");
+            }
+            if event != "APPROVE" && body.trim().is_empty() {
+                return invalid("Write a comment for this review.");
+            }
+            if body.chars().count() > BODY_LIMIT {
+                return invalid("The review is too long for GitHub.");
+            }
+            Ok((
+                reqwest::Method::POST,
+                format!("{base_path}/pulls/{number}/reviews"),
+                json!({"event":event,"body":body}),
+            ))
+        }
+        PullAction::Merge {
+            number,
+            method,
+            sha,
+        } => {
+            let number = pull_number(Some(*number))?;
+            if !matches!(method.as_str(), "merge" | "squash" | "rebase") {
+                return invalid("Choose merge, squash or rebase.");
+            }
+            if sha.len() != 40 || !sha.bytes().all(|b| b.is_ascii_hexdigit()) {
+                return invalid("Reload the pull request before merging.");
+            }
+            Ok((
+                reqwest::Method::PUT,
+                format!("{base_path}/pulls/{number}/merge"),
+                json!({"merge_method":method,"sha":sha}),
+            ))
+        }
     }
 }
 
@@ -225,5 +380,109 @@ mod tests {
         );
         assert!(parse_remote("https://github.com.evil.test/cat/kitten").is_none());
         assert!(parse_remote("https://github.com/cat/../kitten").is_none());
+    }
+
+    #[test]
+    fn read_paths_are_allowlisted_and_validated() {
+        let pull = read_path("pull", 1, Some("cat"), Some("kitten"), Some(7)).unwrap();
+        assert_eq!(pull, "/repos/cat/kitten/pulls/7");
+        assert_eq!(
+            read_path("pull_files", 2, Some("cat"), Some("kitten"), Some(7)).unwrap(),
+            "/repos/cat/kitten/pulls/7/files?per_page=100&page=2"
+        );
+        assert_eq!(
+            read_path("repo", 1, Some("cat"), Some("kitten"), None).unwrap(),
+            "/repos/cat/kitten"
+        );
+        assert!(read_path("pull", 1, Some("cat"), Some("kitten"), None).is_err());
+        assert!(read_path("pull", 1, Some("cat"), Some("kitten"), Some(0)).is_err());
+        assert!(read_path("pull", 1, Some("../x"), Some("kitten"), Some(1)).is_err());
+        assert!(read_path("issues", 1, Some("cat"), Some("kitten"), None).is_err());
+    }
+
+    #[test]
+    fn writes_build_exact_requests() {
+        let create = PullAction::Create {
+            title: "  Add gates ".into(),
+            body: "Why".into(),
+            head: "feature/gates".into(),
+            base: "main".into(),
+            draft: true,
+        };
+        let (method, path, body) = write_plan("cat", "kitten", &create).unwrap();
+        assert_eq!(method, reqwest::Method::POST);
+        assert_eq!(path, "/repos/cat/kitten/pulls");
+        assert_eq!(
+            body,
+            json!({"title":"Add gates","body":"Why","head":"feature/gates","base":"main","draft":true})
+        );
+
+        let review = PullAction::Review {
+            number: 7,
+            event: "APPROVE".into(),
+            body: String::new(),
+        };
+        let (_, path, body) = write_plan("cat", "kitten", &review).unwrap();
+        assert_eq!(path, "/repos/cat/kitten/pulls/7/reviews");
+        assert_eq!(body, json!({"event":"APPROVE","body":""}));
+
+        let sha = "a".repeat(40);
+        let merge = PullAction::Merge {
+            number: 7,
+            method: "squash".into(),
+            sha: sha.clone(),
+        };
+        let (method, path, body) = write_plan("cat", "kitten", &merge).unwrap();
+        assert_eq!(method, reqwest::Method::PUT);
+        assert_eq!(path, "/repos/cat/kitten/pulls/7/merge");
+        assert_eq!(body, json!({"merge_method":"squash","sha":sha}));
+    }
+
+    #[test]
+    fn writes_reject_invalid_input() {
+        let create = |title: &str, head: &str, base: &str| PullAction::Create {
+            title: title.into(),
+            body: String::new(),
+            head: head.into(),
+            base: base.into(),
+            draft: false,
+        };
+        for action in [
+            create(" ", "feature", "main"),
+            create("Title", "main", "main"),
+            create("Title", "-x", "main"),
+            create("Title", "a..b", "main"),
+            create("Title", "has space", "main"),
+            create("Title", "feature", ""),
+            create(&"t".repeat(257), "feature", "main"),
+            PullAction::Review {
+                number: 7,
+                event: "COMMENT".into(),
+                body: "  ".into(),
+            },
+            PullAction::Review {
+                number: 7,
+                event: "DISMISS".into(),
+                body: "x".into(),
+            },
+            PullAction::Review {
+                number: 0,
+                event: "APPROVE".into(),
+                body: String::new(),
+            },
+            PullAction::Merge {
+                number: 7,
+                method: "octopus".into(),
+                sha: "a".repeat(40),
+            },
+            PullAction::Merge {
+                number: 7,
+                method: "merge".into(),
+                sha: "main".into(),
+            },
+        ] {
+            assert!(write_plan("cat", "kitten", &action).is_err(), "{action:?}");
+        }
+        assert!(write_plan("cat", "..", &create("Title", "feature", "main")).is_err());
     }
 }

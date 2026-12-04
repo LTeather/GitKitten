@@ -1,0 +1,129 @@
+import { expect, test, type Page } from '@playwright/test';
+import { openWorkspace } from './workspace';
+
+const toast = (page: Page, text: string) =>
+  page.getByRole('region', { name: 'Notifications' }).getByRole('status').filter({ hasText: text });
+
+const writes = (page: Page) => page.evaluate(() => (window as any).__gitkittenTest.pullWrites);
+
+async function openPulls(page: Page, options: Record<string, unknown> = {}) {
+  await openWorkspace(page, options);
+  await page.getByRole('button', { name: 'Pull requests', exact: true }).click();
+  await expect(page.getByRole('button', { name: 'A better flight board' })).toBeVisible();
+}
+
+async function openDetail(page: Page, options: Record<string, unknown> = {}) {
+  await openPulls(page, options);
+  await page.getByRole('button', { name: 'A better flight board' }).click();
+  const detail = page.getByLabel('Pull request #7');
+  await expect(detail).toContainText('feature/board');
+  return detail;
+}
+
+test('creates a pull request from the pushed current branch', async ({ page }) => {
+  await openPulls(page, {
+    branch: 'feature/flight-board',
+    upstream: 'origin/feature/flight-board',
+    ahead: 0,
+  });
+  await page.getByRole('button', { name: 'New pull request' }).click();
+  const form = page.locator('.pr-form');
+  await expect(form).toContainText('feature/flight-board into main');
+  const create = form.getByRole('button', { name: 'Create pull request' });
+  await expect(create).toBeDisabled();
+  await form.getByRole('textbox', { name: 'Title' }).fill('  Live flight board  ');
+  await form.getByRole('textbox', { name: 'Description' }).fill('Shows departures.');
+  await form.getByRole('checkbox', { name: 'Create as draft' }).check();
+  await form.getByRole('button', { name: 'Create draft pull request' }).click();
+
+  await expect(form).toBeHidden();
+  expect(await writes(page)).toEqual([
+    {
+      owner: 'kitten',
+      repo: 'cat',
+      request: {
+        action: 'create',
+        title: 'Live flight board',
+        body: 'Shows departures.',
+        head: 'feature/flight-board',
+        base: 'main',
+        draft: true,
+      },
+    },
+  ]);
+});
+
+test('asks to push before creating a pull request', async ({ page }) => {
+  await openPulls(page, { ahead: 2 });
+  await page.getByRole('button', { name: 'New pull request' }).click();
+  const form = page.locator('.pr-form');
+  await expect(form).toContainText('2 local commits are not pushed yet');
+  await form.getByRole('textbox', { name: 'Title' }).fill('Anything');
+  await expect(form.getByRole('button', { name: 'Create pull request' })).toBeDisabled();
+
+  await page.evaluate(() => Object.assign((window as any).__gitkittenTest, { upstream: null }));
+  await form.getByRole('button', { name: 'Cancel' }).click();
+  await page.getByRole('button', { name: 'Refresh repository' }).click();
+  await page.getByRole('button', { name: 'New pull request' }).click();
+  await expect(form).toContainText('Push main to origin first');
+  expect(await writes(page)).toEqual([]);
+});
+
+test('reviews a pull request and shows its changed files', async ({ page }) => {
+  const detail = await openDetail(page);
+  await detail.getByRole('button', { name: /src\/components\/FlightBoard.tsx/ }).click();
+  await expect(detail.locator('.patch-view')).toContainText("+const title = 'Live departures';");
+
+  const comment = detail.getByRole('button', { name: 'Comment', exact: true });
+  await expect(comment).toBeDisabled();
+  await detail.getByRole('button', { name: 'Approve' }).click();
+  await expect(toast(page, 'Approved.')).toBeVisible();
+  await detail.getByRole('textbox', { name: 'Review comment' }).fill('Please add a test.');
+  await detail.getByRole('button', { name: 'Request changes' }).click();
+  await expect(toast(page, 'Changes requested.')).toBeVisible();
+  await expect(detail.getByRole('textbox', { name: 'Review comment' })).toBeEmpty();
+
+  expect((await writes(page)).map((write: any) => write.request)).toEqual([
+    { action: 'review', number: 7, event: 'APPROVE', body: '' },
+    { action: 'review', number: 7, event: 'REQUEST_CHANGES', body: 'Please add a test.' },
+  ]);
+});
+
+test('your own pull request can only be commented on', async ({ page }) => {
+  const detail = await openDetail(page, { pull: { user: { login: 'kitten-developer' } } });
+  await expect(detail.getByRole('button', { name: 'Approve' })).toBeDisabled();
+  await expect(detail.getByRole('button', { name: 'Request changes' })).toBeDisabled();
+});
+
+test('merges only after confirmation and only the reviewed head', async ({ page }) => {
+  const detail = await openDetail(page);
+  // The repository allows squash only, so merge commits are not offered.
+  const method = detail.getByRole('combobox', { name: 'Merge method' });
+  await expect(method.locator('option')).toHaveText(['Squash and merge']);
+  await detail.getByRole('button', { name: 'Merge pull request' }).click();
+  const confirm = detail.getByRole('group', { name: 'Confirm merge' });
+  await expect(confirm).toContainText('Squash and merge #7 into main');
+  await expect(confirm).toContainText('cccccccc');
+  expect(await writes(page)).toEqual([]);
+  await confirm.getByRole('button', { name: 'Confirm merge' }).click();
+
+  await expect(toast(page, 'Merged into main')).toBeVisible();
+  await expect(detail.locator('.pr-state')).toHaveText('Merged');
+  await expect(detail.getByRole('button', { name: 'Merge pull request' })).toHaveCount(0);
+  expect((await writes(page)).map((write: any) => write.request)).toEqual([
+    { action: 'merge', number: 7, method: 'squash', sha: 'c'.repeat(40) },
+  ]);
+});
+
+for (const [pull, reason] of [
+  [{ draft: true }, 'Draft pull requests must be marked ready'],
+  [{ mergeable: false, mergeable_state: 'dirty' }, 'has conflicts'],
+  [{ mergeable: null }, 'still checking'],
+  [{ mergeable_state: 'blocked' }, 'Required reviews or checks'],
+] as const) {
+  test(`explains why a pull request cannot merge: ${reason}`, async ({ page }) => {
+    const detail = await openDetail(page, { pull });
+    await expect(detail.locator('.pr-blocker')).toContainText(reason);
+    await expect(detail.getByRole('button', { name: 'Merge pull request' })).toBeDisabled();
+  });
+}

@@ -1,0 +1,300 @@
+import { useToast } from './Toasts';
+import { useEffect, useRef, useState } from 'react';
+import { ChevronDown, ChevronRight, ExternalLink, GitMerge, RefreshCw } from 'lucide-react';
+import { api } from '../api';
+import {
+  mergeBlocker,
+  mergeLabel,
+  mergeMethods,
+  type GitHubRemote,
+  type GitHubRepository,
+  type MergeMethod,
+  type PullRequest,
+  type PullRequestFile,
+  type ReviewEvent,
+} from '../github';
+import { errorMessage } from '../types';
+import { PatchView } from './PatchView';
+import { FileIcon } from './FileIcon';
+
+interface Props {
+  remote: GitHubRemote;
+  repository: GitHubRepository | null;
+  number: number;
+  viewer: string | null;
+  onCheckout: () => void;
+  onChanged: () => void;
+  onError: (message: string) => void;
+}
+
+const reviewLabels: Record<ReviewEvent, string> = {
+  APPROVE: 'Approve',
+  COMMENT: 'Comment',
+  REQUEST_CHANGES: 'Request changes',
+};
+
+export function PullRequestDetail({
+  remote,
+  repository,
+  number,
+  viewer,
+  onCheckout,
+  onChanged,
+  onError,
+}: Props) {
+  const [pr, setPr] = useState<PullRequest | null>(null);
+  const [files, setFiles] = useState<PullRequestFile[] | null>(null);
+  const [open, setOpen] = useState<Set<string>>(new Set());
+  const [loadError, setLoadError] = useState('');
+  const [review, setReview] = useState('');
+  const methods = mergeMethods(repository);
+  const [picked, setMethod] = useState<MergeMethod>(methods[0]);
+  // The repository's allowed methods can load after this view opens.
+  const method = methods.includes(picked) ? picked : methods[0];
+  const [confirming, setConfirming] = useState(false);
+  const [busy, setBusy] = useState('');
+  const toast = useToast();
+  const request = useRef(0);
+
+  function load() {
+    const current = ++request.current;
+    setLoadError('');
+    setConfirming(false);
+    void Promise.all([
+      api.github<PullRequest>('pull', 1, remote.owner, remote.repo, number),
+      api.github<PullRequestFile[]>('pull_files', 1, remote.owner, remote.repo, number),
+    ])
+      .then(([pr, files]) => {
+        if (current !== request.current) return;
+        setPr(pr);
+        setFiles(files);
+      })
+      .catch((error) => current === request.current && setLoadError(errorMessage(error)));
+  }
+  useEffect(load, [remote.owner, remote.repo, number]);
+
+  async function send(label: string, run: () => Promise<unknown>, success: string) {
+    setBusy(label);
+    try {
+      await run();
+      toast.success(success);
+      onChanged();
+      load();
+      return true;
+    } catch (error) {
+      onError(errorMessage(error));
+      return false;
+    } finally {
+      setBusy('');
+    }
+  }
+
+  function submitReview(event: ReviewEvent) {
+    void send(
+      event,
+      () =>
+        api.githubPull(remote.owner, remote.repo, {
+          action: 'review',
+          number,
+          event,
+          body: review.trim(),
+        }),
+      event === 'APPROVE'
+        ? 'Approved.'
+        : event === 'COMMENT'
+          ? 'Comment posted.'
+          : 'Changes requested.',
+    ).then((done) => done && setReview(''));
+  }
+
+  if (loadError)
+    return (
+      <div className="pr-detail">
+        <div className="notice error">{loadError}</div>
+        <button onClick={load}>
+          <RefreshCw size={13} /> Try again
+        </button>
+      </div>
+    );
+  if (!pr) return <p className="subtle-empty">Loading pull request…</p>;
+
+  const own = !!viewer && viewer === pr.user.login;
+  const blocker = mergeBlocker(pr);
+  const settled = pr.merged || pr.state === 'closed';
+
+  return (
+    <div className="pr-detail" aria-label={`Pull request #${pr.number}`}>
+      <div className="pr-meta">
+        <span
+          className={`pr-state ${pr.merged ? 'merged' : pr.state === 'closed' ? 'closed' : pr.draft ? 'draft' : 'open'}`}
+        >
+          {pr.merged ? 'Merged' : pr.state === 'closed' ? 'Closed' : pr.draft ? 'Draft' : 'Open'}
+        </span>
+        <code>{pr.head.ref}</code> → <code>{pr.base?.ref}</code>
+        <button title="Refresh pull request" disabled={!!busy} onClick={load}>
+          <RefreshCw size={13} />
+        </button>
+      </div>
+      <p className="pr-body">{pr.body || 'No description provided.'}</p>
+
+      <div className="section-heading">
+        FILES <b>{pr.changed_files ?? files?.length ?? '…'}</b>
+        <span className="pr-stats">
+          <span className="file-added">+{pr.additions ?? 0}</span>{' '}
+          <span className="file-removed">−{pr.deletions ?? 0}</span>
+        </span>
+      </div>
+      {files?.map((file) => {
+        const expanded = open.has(file.filename);
+        return (
+          <div className="pr-file" key={file.filename}>
+            <button
+              aria-expanded={expanded}
+              onClick={() =>
+                setOpen((current) => {
+                  const next = new Set(current);
+                  if (expanded) next.delete(file.filename);
+                  else next.add(file.filename);
+                  return next;
+                })
+              }
+            >
+              {expanded ? <ChevronDown size={13} /> : <ChevronRight size={13} />}
+              <FileIcon path={file.filename} />
+              <span className="pr-file-name">{file.filename}</span>
+              <span className="file-added">+{file.additions}</span>
+              <span className="file-removed">−{file.deletions}</span>
+            </button>
+            {expanded &&
+              (file.patch ? (
+                <PatchView patch={file.patch} />
+              ) : (
+                <p className="subtle-empty">No text preview for this file.</p>
+              ))}
+          </div>
+        );
+      })}
+      {files && (pr.changed_files ?? 0) > files.length && (
+        <p className="subtle-empty">
+          Showing the first {files.length} files. Open the pull request on GitHub for the rest.
+        </p>
+      )}
+
+      {!settled && (
+        <>
+          <div className="section-heading">REVIEW</div>
+          <div className="pr-section">
+            <textarea
+              aria-label="Review comment"
+              rows={3}
+              placeholder={own ? 'Comment on your pull request' : 'Leave a review comment'}
+              value={review}
+              disabled={!!busy}
+              onChange={(event) => setReview(event.target.value)}
+            />
+            <div className="button-row">
+              {(['APPROVE', 'COMMENT', 'REQUEST_CHANGES'] as const).map((event) => (
+                <button
+                  key={event}
+                  disabled={
+                    !!busy ||
+                    (event !== 'APPROVE' && !review.trim()) ||
+                    (own && event !== 'COMMENT')
+                  }
+                  title={
+                    own && event !== 'COMMENT'
+                      ? 'GitHub does not allow reviewing your own pull request'
+                      : undefined
+                  }
+                  onClick={() => submitReview(event)}
+                >
+                  {busy === event ? 'Sending…' : reviewLabels[event]}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          <div className="section-heading">MERGE</div>
+          <div className="pr-section">
+            {blocker ? (
+              <p className="pr-blocker">{blocker}</p>
+            ) : (
+              <label>
+                Merge method
+                <select
+                  value={method}
+                  disabled={!!busy}
+                  onChange={(event) => {
+                    setMethod(event.target.value as MergeMethod);
+                    setConfirming(false);
+                  }}
+                >
+                  {methods.map((value) => (
+                    <option key={value} value={value}>
+                      {mergeLabel[value]}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            )}
+            {confirming && !blocker ? (
+              <div className="pr-confirm" role="group" aria-label="Confirm merge">
+                <p>
+                  {mergeLabel[method]} #{pr.number} into <code>{pr.base?.ref}</code> on GitHub? Only
+                  the reviewed head ({pr.head.sha?.slice(0, 8)}) will be merged.
+                </p>
+                <div className="button-row">
+                  <button disabled={!!busy} onClick={() => setConfirming(false)}>
+                    Cancel
+                  </button>
+                  <button
+                    className="primary"
+                    disabled={!!busy}
+                    onClick={() =>
+                      void send(
+                        'merge',
+                        () =>
+                          api.githubPull(remote.owner, remote.repo, {
+                            action: 'merge',
+                            number,
+                            method,
+                            sha: pr.head.sha ?? '',
+                          }),
+                        `Merged into ${pr.base?.ref}. Fetch to bring it into your local repository.`,
+                      )
+                    }
+                  >
+                    {busy === 'merge' ? 'Merging…' : 'Confirm merge'}
+                  </button>
+                </div>
+              </div>
+            ) : (
+              <button
+                className="primary"
+                disabled={!!busy || !!blocker || !pr.head.sha}
+                onClick={() => setConfirming(true)}
+              >
+                <GitMerge size={14} /> Merge pull request
+              </button>
+            )}
+          </div>
+        </>
+      )}
+
+      <div className="button-row pr-actions">
+        {!settled && (
+          <button disabled={!!busy} onClick={onCheckout}>
+            Check out locally
+          </button>
+        )}
+        <button
+          onClick={() =>
+            void api.openUrl(pr.html_url).catch((error) => onError(errorMessage(error)))
+          }
+        >
+          <ExternalLink size={13} /> Open on GitHub
+        </button>
+      </div>
+    </div>
+  );
+}

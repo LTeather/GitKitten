@@ -1,0 +1,70 @@
+import type { Mutation } from './types';
+
+const plural = (count: number, word: string) => `${count} ${word}${count === 1 ? '' : 's'}`;
+const files = (request: Mutation) => plural(request.paths?.length ?? 0, 'file');
+const short = (value = '') =>
+  /^[0-9a-f]{40}$/i.test(value)
+    ? value.slice(0, 7)
+    : value.replace(/^refs\/(heads|remotes|tags)\//, '');
+
+/**
+ * A short confirmation for a finished mutation, or null for routine actions
+ * (staging, opening a merge tool) whose result is already visible in the UI.
+ */
+export function mutationSuccess(request: Mutation): string | null {
+  const value = short(request.value);
+  switch (request.action) {
+    case 'commit':
+    case 'commit_selected':
+      return 'Commit created.';
+    case 'discard':
+      return `Discarded changes in ${files(request)}.`;
+    case 'branch_create':
+      return `Created branch ${value}.`;
+    case 'checkout':
+    case 'checkout_remote':
+      return value ? `Switched to ${value}.` : 'Switched branch.';
+    case 'branch_delete':
+      return `Deleted branch ${value}.`;
+    case 'tag_create':
+      return `Created tag ${value}.`;
+    case 'tag_delete':
+      return `Deleted tag ${value}.`;
+    case 'fetch':
+      return 'Fetched from remote.';
+    case 'pull':
+    case 'pull_merge':
+      return 'Pulled latest changes.';
+    case 'push':
+      return 'Pushed to remote.';
+    case 'publish':
+      return 'Branch published.';
+    case 'merge':
+      return value ? `Merged ${value}.` : 'Merge complete.';
+    case 'cherry_pick':
+      return value ? `Cherry-picked ${value}.` : 'Cherry-pick complete.';
+    case 'rebase':
+      return value ? `Rebased onto ${value}.` : 'Rebase complete.';
+    case 'operation_continue':
+    case 'merge_continue':
+      return 'Operation continued.';
+    case 'operation_abort':
+    case 'merge_abort':
+      return 'Operation aborted.';
+    case 'operation_skip':
+      return 'Commit skipped.';
+    case 'stash_save':
+      return 'Changes stashed.';
+    case 'stash_apply':
+      return 'Stash applied.';
+    case 'stash_pop':
+      return 'Stash popped.';
+    case 'stash_drop':
+      return 'Stash dropped.';
+    case 'conflict_resolve':
+    case 'conflict_take':
+      return `Resolved ${files(request)}.`;
+    default:
+      return null;
+  }
+}

@@ -1,0 +1,163 @@
+import {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ReactNode,
+} from 'react';
+import { CircleAlert, CircleCheck, Info, X } from 'lucide-react';
+
+export type ToastKind = 'error' | 'success' | 'info';
+
+interface Toast {
+  id: number;
+  kind: ToastKind;
+  message: string;
+  /** Bumped when the same message is raised again, restarting the timer. */
+  version: number;
+  count: number;
+}
+
+type Notify = (message: string) => void;
+interface ToastApi {
+  error: Notify;
+  success: Notify;
+  info: Notify;
+  dismiss: (id: number) => void;
+}
+
+const DURATION: Record<ToastKind, number> = { error: 8000, success: 4000, info: 5000 };
+const MAX_VISIBLE = 4;
+const ToastContext = createContext<ToastApi | null>(null);
+
+export function useToast() {
+  const toast = useContext(ToastContext);
+  if (!toast) throw new Error('useToast must be used inside ToastProvider');
+  return toast;
+}
+
+export function ToastProvider({ children }: { children: ReactNode }) {
+  const [toasts, setToasts] = useState<Toast[]>([]);
+  const nextId = useRef(0);
+
+  const dismiss = useCallback(
+    (id: number) => setToasts((current) => current.filter((toast) => toast.id !== id)),
+    [],
+  );
+
+  const push = useCallback((kind: ToastKind, message: string) => {
+    const text = message.trim();
+    if (!text) return;
+    setToasts((current) => {
+      const existing = current.find((toast) => toast.kind === kind && toast.message === text);
+      if (existing)
+        return current.map((toast) =>
+          toast === existing
+            ? { ...toast, version: toast.version + 1, count: toast.count + 1 }
+            : toast,
+        );
+      const toast = { id: ++nextId.current, kind, message: text, version: 0, count: 1 };
+      return [...current, toast].slice(-MAX_VISIBLE);
+    });
+  }, []);
+
+  const api = useMemo<ToastApi>(
+    () => ({
+      error: (message) => push('error', message),
+      success: (message) => push('success', message),
+      info: (message) => push('info', message),
+      dismiss,
+    }),
+    [push, dismiss],
+  );
+
+  return (
+    <ToastContext.Provider value={api}>
+      {children}
+      <section className="toast-region" aria-label="Notifications">
+        {toasts.map((toast) => (
+          <ToastItem key={toast.id} toast={toast} onDismiss={() => dismiss(toast.id)} />
+        ))}
+      </section>
+    </ToastContext.Provider>
+  );
+}
+
+const ICONS = { error: CircleAlert, success: CircleCheck, info: Info };
+const LABELS = { error: 'Error', success: 'Done', info: 'Note' };
+
+function ToastItem({ toast, onDismiss }: { toast: Toast; onDismiss: () => void }) {
+  const [hovered, setHovered] = useState(false);
+  const [focused, setFocused] = useState(false);
+  const [windowFocused, setWindowFocused] = useState(() => document.hasFocus());
+  const [leaving, setLeaving] = useState(false);
+  const remaining = useRef(DURATION[toast.kind]);
+  const paused = hovered || focused || !windowFocused;
+  const Icon = ICONS[toast.kind];
+
+  useEffect(() => {
+    const focus = () => setWindowFocused(true);
+    const blur = () => setWindowFocused(false);
+    window.addEventListener('focus', focus);
+    window.addEventListener('blur', blur);
+    return () => {
+      window.removeEventListener('focus', focus);
+      window.removeEventListener('blur', blur);
+    };
+  }, []);
+
+  // A repeated message restarts the countdown (and, via its key, the progress bar).
+  useEffect(() => {
+    remaining.current = DURATION[toast.kind];
+  }, [toast.version, toast.kind]);
+
+  useEffect(() => {
+    if (paused || leaving) return;
+    const started = performance.now();
+    const timer = window.setTimeout(() => setLeaving(true), remaining.current);
+    return () => {
+      window.clearTimeout(timer);
+      remaining.current = Math.max(0, remaining.current - (performance.now() - started));
+    };
+  }, [paused, leaving, toast.version]);
+
+  return (
+    <div
+      className={`toast ${toast.kind}${leaving ? ' leaving' : ''}`}
+      role={toast.kind === 'error' ? 'alert' : 'status'}
+      onPointerEnter={() => setHovered(true)}
+      onPointerLeave={() => setHovered(false)}
+      onFocus={() => setFocused(true)}
+      onBlur={(event) => {
+        if (!event.currentTarget.contains(event.relatedTarget)) setFocused(false);
+      }}
+      onAnimationEnd={(event) => {
+        if (leaving && event.target === event.currentTarget) onDismiss();
+      }}
+    >
+      <Icon className="toast-icon" size={16} aria-hidden />
+      <div className="toast-body">
+        <strong>
+          {LABELS[toast.kind]}
+          {toast.count > 1 && <span className="toast-count">×{toast.count}</span>}
+        </strong>
+        <p>{toast.message}</p>
+      </div>
+      <button className="toast-close" aria-label="Dismiss notification" onClick={onDismiss}>
+        <X size={14} />
+      </button>
+      <div
+        key={toast.version}
+        className="toast-progress"
+        aria-hidden
+        style={{
+          animationDuration: `${DURATION[toast.kind]}ms`,
+          animationPlayState: paused || leaving ? 'paused' : 'running',
+        }}
+      />
+    </div>
+  );
+}

@@ -1,7 +1,16 @@
 import { useEffect, useRef, useState } from 'react';
-import { Download, ExternalLink, GitPullRequest, LockKeyhole, RefreshCw } from 'lucide-react';
+import {
+  Download,
+  GitPullRequest,
+  GitPullRequestCreate,
+  LockKeyhole,
+  RefreshCw,
+} from 'lucide-react';
 import { api } from '../api';
-import { errorMessage } from '../types';
+import type { GitHubRemote, GitHubRepository, PullRequest } from '../github';
+import { errorMessage, type Snapshot } from '../types';
+import { PullRequestCreate } from './PullRequestCreate';
+import { PullRequestDetail } from './PullRequestDetail';
 
 interface Repository {
   id: number;
@@ -11,42 +20,51 @@ interface Repository {
   ssh_url: string;
   description: string | null;
 }
-interface PullRequest {
-  number: number;
-  title: string;
-  html_url: string;
-  body: string | null;
-  draft: boolean;
-  mergeable_state?: string;
-  head: { ref: string };
-  user: { login: string };
-  updated_at: string;
-}
-interface Remote {
-  owner: string;
-  repo: string;
-  remote: string;
-}
 interface Props {
   path: string;
+  /** The open repository, used to create pull requests from its current branch. */
+  snapshot?: Snapshot | null;
+  /** Signed-in GitHub login, used to avoid reviewing your own pull requests. */
+  viewer?: string | null;
+  /** The expanded pull request, remembered across panel and app restarts. */
+  pullRequest?: number | null;
+  onPullRequest?: (number: number | null) => void;
   onClone: (url: string) => void;
   onRefresh: () => Promise<void>;
   onError: (error: string) => void;
   onSettings: () => void;
 }
 
-export function GitHubPanel({ path, onClone, onRefresh, onError, onSettings }: Props) {
+export function GitHubPanel({
+  path,
+  snapshot,
+  viewer = null,
+  pullRequest = null,
+  onPullRequest,
+  onClone,
+  onRefresh,
+  onError,
+  onSettings,
+}: Props) {
   const [tab, setTab] = useState<'repos' | 'pulls'>(path ? 'pulls' : 'repos');
   const [repos, setRepos] = useState<Repository[]>([]);
   const [pulls, setPulls] = useState<PullRequest[]>([]);
-  const [remote, setRemote] = useState<Remote | null>(null);
+  const [remote, setRemote] = useState<GitHubRemote | null>(null);
+  const [repository, setRepository] = useState<GitHubRepository | null>(null);
   const [page, setPage] = useState(1);
   const [loading, setLoading] = useState(false);
+  const [checkingOut, setCheckingOut] = useState(false);
   const [error, setError] = useState('');
-  const [selected, setSelected] = useState<number | null>(null);
+  const [selected, setSelected] = useState<number | null>(path ? pullRequest : null);
+  const [creating, setCreating] = useState(false);
   const [transport, setTransport] = useState<'https' | 'ssh'>('https');
   const [generation, setGeneration] = useState(0);
   const requestId = useRef(0);
+  const reportPull = useRef(onPullRequest);
+  reportPull.current = onPullRequest;
+  useEffect(() => {
+    if (tab === 'pulls') reportPull.current?.(selected);
+  }, [tab, selected]);
   const lastCount = useRef(0);
 
   useEffect(() => {
@@ -65,17 +83,19 @@ export function GitHubPanel({ path, onClone, onRefresh, onError, onSettings }: P
           if (request !== requestId.current) return;
           setRemote(nextRemote);
           if (nextRemote) {
-            const result = await api.github<PullRequest[]>(
-              'pulls',
-              page,
-              nextRemote.owner,
-              nextRemote.repo,
-            );
+            const [result, details] = await Promise.all([
+              api.github<PullRequest[]>('pulls', page, nextRemote.owner, nextRemote.repo),
+              api
+                .github<GitHubRepository>('repo', 1, nextRemote.owner, nextRemote.repo)
+                .catch(() => null),
+            ]);
             if (request !== requestId.current) return;
             lastCount.current = result.length;
             setPulls(result);
+            setRepository(details);
           } else {
             setPulls([]);
+            setRepository(null);
             lastCount.current = 0;
           }
         }
@@ -94,7 +114,19 @@ export function GitHubPanel({ path, onClone, onRefresh, onError, onSettings }: P
     setTab(tab);
     setPage(1);
     setSelected(null);
+    setCreating(false);
   };
+  const reloadList = () => setGeneration((value) => value + 1);
+
+  function checkout(number: number) {
+    if (!remote) return;
+    setCheckingOut(true);
+    void api
+      .checkoutPr(path, remote.remote, number)
+      .then(onRefresh)
+      .catch((error) => onError(errorMessage(error)))
+      .finally(() => setCheckingOut(false));
+  }
 
   return (
     <div className="github-panel">
@@ -109,7 +141,7 @@ export function GitHubPanel({ path, onClone, onRefresh, onError, onSettings }: P
         >
           Pull requests
         </button>
-        <button title="Refresh GitHub" onClick={() => setGeneration((value) => value + 1)}>
+        <button title="Refresh GitHub" onClick={reloadList}>
           <RefreshCw size={14} />
         </button>
       </div>
@@ -119,7 +151,7 @@ export function GitHubPanel({ path, onClone, onRefresh, onError, onSettings }: P
           <button onClick={onSettings}>GitHub settings</button>
         </div>
       )}
-      {loading ? (
+      {loading && !(tab === 'pulls' && pulls.length) ? (
         <p className="subtle-empty">Loading from GitHub…</p>
       ) : tab === 'repos' ? (
         <>
@@ -157,10 +189,35 @@ export function GitHubPanel({ path, onClone, onRefresh, onError, onSettings }: P
           {!remote && !error && (
             <div className="notice">This repository has no supported GitHub.com remote.</div>
           )}
+          {remote && snapshot && !creating && (
+            <div className="pr-toolbar">
+              <button className="primary" onClick={() => setCreating(true)}>
+                <GitPullRequestCreate size={14} /> New pull request
+              </button>
+            </div>
+          )}
+          {remote && snapshot && creating && (
+            <PullRequestCreate
+              remote={remote}
+              snapshot={snapshot}
+              defaultBase={repository?.default_branch || 'main'}
+              onCancel={() => setCreating(false)}
+              onCreated={(pr) => {
+                setCreating(false);
+                setPage(1);
+                setSelected(pr.number);
+                reloadList();
+              }}
+            />
+          )}
           {pulls.map((pr) => (
-            <article className="github-card" key={pr.number}>
+            <article
+              className={`github-card ${selected === pr.number ? 'expanded' : ''}`}
+              key={pr.number}
+            >
               <button
                 className="pr-title"
+                aria-expanded={selected === pr.number}
                 onClick={() => setSelected(selected === pr.number ? null : pr.number)}
               >
                 <GitPullRequest size={16} />
@@ -170,35 +227,18 @@ export function GitHubPanel({ path, onClone, onRefresh, onError, onSettings }: P
                 #{pr.number} · {pr.user.login} · {pr.draft ? 'Draft' : 'Open'} ·{' '}
                 {new Date(pr.updated_at).toLocaleDateString()}
               </p>
-              {selected === pr.number && (
+              {selected === pr.number && remote && (
                 <>
-                  <p className="pr-body">{pr.body || 'No description provided.'}</p>
-                  <p>
-                    Branch: <code>{pr.head.ref}</code>
-                  </p>
-                  <div className="button-row">
-                    <button
-                      disabled={loading}
-                      onClick={() => {
-                        setLoading(true);
-                        void api
-                          .checkoutPr(path, remote!.remote, pr.number)
-                          .then(onRefresh)
-                          .catch((error) => onError(errorMessage(error)))
-                          .finally(() => setLoading(false));
-                      }}
-                    >
-                      Check out PR
-                    </button>
-                    <button
-                      onClick={() =>
-                        void api.openUrl(pr.html_url).catch((error) => onError(errorMessage(error)))
-                      }
-                    >
-                      <ExternalLink size={13} />
-                      Review
-                    </button>
-                  </div>
+                  <PullRequestDetail
+                    remote={remote}
+                    repository={repository}
+                    number={pr.number}
+                    viewer={viewer}
+                    onCheckout={() => checkout(pr.number)}
+                    onChanged={reloadList}
+                    onError={onError}
+                  />
+                  {checkingOut && <small>Checking out pr/{pr.number}…</small>}
                   <small>
                     Existing pr/{pr.number} branches are preserved; merge fetched updates
                     explicitly.
@@ -207,7 +247,7 @@ export function GitHubPanel({ path, onClone, onRefresh, onError, onSettings }: P
               )}
             </article>
           ))}
-          {remote && !pulls.length && !error && (
+          {remote && !pulls.length && !error && !loading && (
             <p className="subtle-empty">No open pull requests.</p>
           )}
         </>

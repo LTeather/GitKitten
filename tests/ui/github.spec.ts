@@ -36,7 +36,9 @@ test('signed-out home is compact and blocks repository actions and shortcuts', a
   await expect(page.getByText('A LITTLE CLARITY FOR YOUR CODE')).toHaveCount(0);
   await page.screenshot({ path: 'test-results/gitkitten-home-signed-out.png' });
   await page.keyboard.press('Control+o');
-  await expect(page.getByRole('alert')).toContainText('Sign in with GitHub before');
+  await expect(
+    page.getByRole('region', { name: 'Notifications' }).getByRole('status'),
+  ).toContainText('Sign in with GitHub before');
   const commands = await page.evaluate(() => (window as any).__gitkittenTest.commands);
   expect(commands).not.toContain('repository');
   expect(commands).not.toContain('plugin:dialog|open');
@@ -131,7 +133,8 @@ test('saved sessions restore access while expired sessions stay locked', async (
   await desktop(page);
   await signIn(page);
   await page.reload();
-  await expect(page.getByRole('button', { name: /Open a repository/ })).toBeEnabled();
+  // A saved session reopens the last repository.
+  await expect(page.getByRole('heading', { name: 'Commit history' })).toBeVisible();
   await page.evaluate(() => sessionStorage.setItem('fixtureMode', 'expired-session'));
   await page.reload();
   await expect(page.getByRole('button', { name: 'Sign in with GitHub' })).toBeVisible();

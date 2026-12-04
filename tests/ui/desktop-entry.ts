@@ -58,6 +58,9 @@ const state = {
   committedPaths: [] as string[],
   operation: null as string | null,
   conflicts: false,
+  pullWrites: [] as { owner: string; repo: string; request: Record<string, unknown> }[],
+  /** Overrides merged into the pull request detail response. */
+  pull: {} as Record<string, unknown>,
   conflictFile: {
     text: [
       'export const gates = [',
@@ -172,7 +175,16 @@ mockIPC(
       case 'commit_details':
         return {
           message: 'Fixture commit',
-          files: [{ path: 'src/Settings.tsx', originalPath: null, index: 'M', worktree: ' ' }],
+          files: [
+            {
+              path: 'src/Settings.tsx',
+              originalPath: null,
+              index: 'M',
+              worktree: ' ',
+              additions: 12,
+              deletions: 3,
+            },
+          ],
         };
       case 'history':
         return state.mode === 'unborn-head' ? [] : demoCommits;
@@ -245,6 +257,44 @@ mockIPC(
             ssh_url: `git@github.com:kitten/private-${index}.git`,
             description: 'Internal repository',
           }));
+        if (args.resource === 'repo')
+          return {
+            default_branch: 'main',
+            allow_merge_commit: false,
+            allow_squash_merge: true,
+            allow_rebase_merge: false,
+          };
+        if (args.resource === 'pull')
+          return {
+            number: args.number,
+            title: 'A better flight board',
+            html_url: `https://github.com/kitten/cat/pull/${args.number}`,
+            body: 'Ready for review.',
+            draft: false,
+            state: 'open',
+            merged: false,
+            mergeable: true,
+            mergeable_state: 'clean',
+            additions: 3,
+            deletions: 1,
+            changed_files: 1,
+            head: { ref: 'feature/board', sha: 'c'.repeat(40) },
+            base: { ref: 'main' },
+            user: { login: 'tabby-reviewer' },
+            updated_at: '2026-12-04T12:00:00Z',
+            ...state.pull,
+          };
+        if (args.resource === 'pull_files')
+          return [
+            {
+              filename: 'src/components/FlightBoard.tsx',
+              status: 'modified',
+              additions: 3,
+              deletions: 1,
+              patch:
+                "@@ -1,2 +1,4 @@\n-const title = 'Departures';\n+const title = 'Live departures';\n+const gates = 12;\n+const late = 0;\n export default title;",
+            },
+          ];
         return [
           {
             number: 7,
@@ -257,6 +307,28 @@ mockIPC(
             updated_at: '2026-12-04T12:00:00Z',
           },
         ];
+      case 'github_pull': {
+        const request = args.request as Record<string, unknown>;
+        state.pullWrites.push({
+          owner: args.owner as string,
+          repo: args.repo as string,
+          request,
+        });
+        if (request.action === 'merge')
+          state.pull = { ...state.pull, merged: true, state: 'closed' };
+        if (request.action === 'create')
+          return {
+            number: 8,
+            title: request.title,
+            html_url: 'https://github.com/kitten/cat/pull/8',
+            body: request.body,
+            draft: request.draft,
+            head: { ref: request.head },
+            user: { login: 'kitten-developer' },
+            updated_at: '2026-12-04T12:00:00Z',
+          };
+        return {};
+      }
       case 'github_remote':
         return { owner: 'kitten', repo: 'cat', remote: 'origin' };
       case 'github_begin':

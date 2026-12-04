@@ -7,11 +7,11 @@ import {
   Plus,
   FolderGit2,
   Github,
-  Circle,
   Trash2,
   GitMerge,
   GitBranchPlus,
 } from 'lucide-react';
+import { useState, type ReactNode } from 'react';
 import { shortRef, type Mutation, type Reference, type Snapshot } from '../types';
 
 interface Props {
@@ -23,6 +23,58 @@ interface Props {
   onInput: (action: string, title: string, placeholder: string) => void;
   onConfirm: (title: string, message: string, request: Mutation) => void;
   onGitHub: () => void;
+}
+
+type SectionId = 'local' | 'remotes' | 'tags' | 'stashes';
+const COLLAPSED_KEY = 'gitkitten.sidebar.collapsed';
+
+function readCollapsed(): SectionId[] {
+  try {
+    const value = JSON.parse(localStorage.getItem(COLLAPSED_KEY) || '[]');
+    return Array.isArray(value) ? value : [];
+  } catch {
+    return [];
+  }
+}
+
+function Section({
+  id,
+  label,
+  count,
+  collapsed,
+  onToggle,
+  action,
+  children,
+}: {
+  id: SectionId;
+  label: string;
+  count: number;
+  collapsed: boolean;
+  onToggle: (id: SectionId) => void;
+  action?: ReactNode;
+  children: ReactNode;
+}) {
+  const body = `sidebar-section-${id}`;
+  return (
+    <div className={`sidebar-section${collapsed ? ' collapsed' : ''}`}>
+      <div className="section-heading">
+        <button
+          className="section-toggle"
+          aria-expanded={!collapsed}
+          aria-controls={body}
+          onClick={() => onToggle(id)}
+        >
+          <ChevronDown size={12} className="section-chevron" />
+          {label}
+          <b>{count}</b>
+        </button>
+        {action}
+      </div>
+      <div id={body} hidden={collapsed}>
+        {children}
+      </div>
+    </div>
+  );
 }
 
 export function Sidebar({
@@ -38,6 +90,22 @@ export function Sidebar({
   const local = snapshot.references.filter((ref) => ref.name.startsWith('refs/heads/'));
   const remote = snapshot.references.filter((ref) => ref.name.startsWith('refs/remotes/'));
   const tags = snapshot.references.filter((ref) => ref.name.startsWith('refs/tags/'));
+  const [collapsed, setCollapsed] = useState(readCollapsed);
+  const toggle = (id: SectionId) =>
+    setCollapsed((current) => {
+      const next = current.includes(id) ? current.filter((item) => item !== id) : [...current, id];
+      try {
+        localStorage.setItem(COLLAPSED_KEY, JSON.stringify(next));
+      } catch {
+        // Collapsed sections are a convenience; ignore unavailable storage.
+      }
+      return next;
+    });
+  const section = (id: SectionId) => ({
+    id,
+    collapsed: collapsed.includes(id),
+    onToggle: toggle,
+  });
 
   const branchRow = (ref: Reference, isRemote: boolean) => (
     <div
@@ -152,12 +220,11 @@ export function Sidebar({
         Pull requests
         <Github size={13} className="muted" />
       </button>
-      <div className="sidebar-section">
-        <div className="section-heading">
-          <span>
-            <ChevronDown size={12} />
-            LOCAL BRANCHES
-          </span>
+      <Section
+        {...section('local')}
+        label="LOCAL BRANCHES"
+        count={local.length}
+        action={
           <button
             title="New branch"
             disabled={busy || !!snapshot.operation}
@@ -165,28 +232,22 @@ export function Sidebar({
           >
             <Plus size={14} />
           </button>
-        </div>
+        }
+      >
         {local.map((ref) => branchRow(ref, false))}
-      </div>
-      <div className="sidebar-section">
-        <div className="section-heading">
-          <span>
-            <ChevronDown size={12} />
-            REMOTES
-          </span>
-        </div>
+      </Section>
+      <Section {...section('remotes')} label="REMOTES" count={remote.length}>
         {remote.length ? (
           remote.map((ref) => branchRow(ref, true))
         ) : (
           <p className="subtle-empty">No remote branches</p>
         )}
-      </div>
-      <div className="sidebar-section">
-        <div className="section-heading">
-          <span>
-            <Tag size={12} />
-            TAGS
-          </span>
+      </Section>
+      <Section
+        {...section('tags')}
+        label="TAGS"
+        count={tags.length}
+        action={
           <button
             title="Create tag at HEAD"
             disabled={busy || !!snapshot.operation}
@@ -194,7 +255,8 @@ export function Sidebar({
           >
             <Plus size={14} />
           </button>
-        </div>
+        }
+      >
         {tags.map((ref) => (
           <div className="branch-row" key={ref.name}>
             <button className="branch-name" onClick={() => onReference(ref.name)}>
@@ -216,13 +278,12 @@ export function Sidebar({
           </div>
         ))}
         {!tags.length && <p className="subtle-empty">No tags yet</p>}
-      </div>
-      <div className="sidebar-section">
-        <div className="section-heading">
-          <span>
-            <Archive size={12} />
-            STASHES
-          </span>
+      </Section>
+      <Section
+        {...section('stashes')}
+        label="STASHES"
+        count={snapshot.stashes.length}
+        action={
           <button
             title="Stash changes including untracked files"
             disabled={busy || !!snapshot.operation}
@@ -230,7 +291,8 @@ export function Sidebar({
           >
             <Plus size={14} />
           </button>
-        </div>
+        }
+      >
         {snapshot.stashes.map((stash) => (
           <details className="stash-row" key={stash.name}>
             <summary>
@@ -265,11 +327,7 @@ export function Sidebar({
           </details>
         ))}
         {!snapshot.stashes.length && <p className="subtle-empty">Nothing tucked away</p>}
-      </div>
-      <div className="sidebar-bottom">
-        <Circle size={12} />
-        Local-first. Yours to keep.
-      </div>
+      </Section>
     </aside>
   );
 }

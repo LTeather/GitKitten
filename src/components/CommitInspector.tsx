@@ -1,5 +1,8 @@
 import { Cherry, GitCommitHorizontal, X } from 'lucide-react';
-import type { Commit, CommitDetails, FileSelection } from '../types';
+import { FileStatusIcon } from './FileStatusIcon';
+import { LineCounts, totalLines } from './LineCounts';
+import { type Commit, type CommitDetails, type FileSelection } from '../types';
+import { FileIcon } from './FileIcon';
 interface Props {
   commit: Commit;
   details: CommitDetails | null;
@@ -56,7 +59,10 @@ export function CommitInspector({
         </div>
       </div>
       <div className="section-heading">
-        CHANGED FILES <b>{details?.files.length ?? '…'}</b>
+        <span>
+          CHANGED FILES <b>{details?.files.length ?? '…'}</b>
+        </span>
+        {details && <LineCounts {...totalLines(details.files)} />}
       </div>
       {details ? (
         details.files.map((file) => (
@@ -65,8 +71,10 @@ export function CommitInspector({
             key={file.path}
             onClick={() => onFile({ file, source: 'commit', oid: commit.oid })}
           >
-            <span className="file-status">{file.index}</span>
-            {file.path}
+            <FileIcon path={file.path} />
+            <span className="historical-file-name">{file.path}</span>
+            <LineCounts additions={file.additions} deletions={file.deletions} />
+            <FileStatusIcon file={file} />
           </button>
         ))
       ) : (
