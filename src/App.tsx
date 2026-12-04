@@ -525,6 +525,7 @@ export default function App() {
             onMutate={mutate}
             onInput={input}
             onConfirm={confirm}
+            onRefMenu={openRefMenu}
           />
           <main className="workspace">
             <Sidebar

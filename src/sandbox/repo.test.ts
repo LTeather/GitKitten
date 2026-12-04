@@ -260,4 +260,19 @@ describe('sandbox commit actions', () => {
     run(r, 'operation_abort');
     expect([r.snapshot().operation, r.worktree['dog.txt']]).toEqual([null, 'howl\n']);
   });
+
+  it('deletes a branch on the remote, keeping local branches', () => {
+    const r = repo();
+    r.remote = { url: 'https://github.com/kitten/cat.git', refs: new Map() };
+    run(r, 'branch_create', 'topic');
+    run(r, 'push', 'origin');
+    expect(r.refs.has('refs/remotes/origin/topic')).toBe(true);
+    expect(error(() => run(r, 'remote_branch_delete', 'refs/remotes/origin/HEAD'))).toMatch(
+      /existing remote branch/,
+    );
+    run(r, 'remote_branch_delete', 'refs/remotes/origin/topic');
+    expect(r.remote.refs.has('topic')).toBe(false);
+    expect(r.refs.has('refs/remotes/origin/topic')).toBe(false);
+    expect(r.refs.has('refs/heads/topic')).toBe(true);
+  });
 });

@@ -26,6 +26,8 @@ export function mutationSuccess(request: Mutation): string | null {
       return value ? `Switched to ${value}.` : 'Switched branch.';
     case 'branch_delete':
       return `Deleted branch ${value}.`;
+    case 'remote_branch_delete':
+      return `Deleted ${value.replace(/^refs\/remotes\//, '')} from the remote.`;
     case 'tag_create':
       return `Created tag ${value}.`;
     case 'tag_delete':

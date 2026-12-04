@@ -78,3 +78,28 @@ test('copies a commit SHA to the clipboard', async ({ page, context }) => {
   ).toBeVisible();
   expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(oid(99));
 });
+
+test('right-clicking a branch in the dropdown opens its menu, including remote deletion', async ({
+  page,
+}) => {
+  await openWorkspace(page);
+  await page.getByLabel('Current branch', { exact: true }).click();
+  await page
+    .getByRole('listbox', { name: 'Branches' })
+    .getByRole('option', { name: 'feature/flight-board' })
+    .click({ button: 'right' });
+  const menu = page.getByRole('menu', { name: 'Actions for feature/flight-board' });
+  await expect(menu.getByRole('menuitem', { name: 'Delete branch…', exact: true })).toBeVisible();
+  await expect(page.getByRole('listbox', { name: 'Branches' })).toBeHidden();
+  await page.keyboard.press('Escape');
+
+  await page
+    .locator('.commit-row .ref-label', { hasText: 'origin/main' })
+    .click({ button: 'right' });
+  await page.getByRole('menuitem', { name: 'Delete branch on origin…' }).click();
+  await expect(page.getByRole('dialog')).toContainText('Delete main from origin?');
+  await page.getByRole('button', { name: 'Confirm' }).click();
+  expect(await mutations(page)).toEqual([
+    { action: 'remote_branch_delete', value: 'refs/remotes/origin/main' },
+  ]);
+});

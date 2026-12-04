@@ -524,7 +524,18 @@ impl GitService {
             .iter()
             .map(|path| format!(":(literal){path}"))
             .collect();
+        // remote_branch_delete takes a remote-tracking ref and pushes a deletion of
+        // that branch to its remote; resolved up front so the arguments can borrow it.
+        let remote_branch = if request.action == "remote_branch_delete" {
+            Some(remote_branch_target(&snapshot, value)?)
+        } else {
+            None
+        };
         let mut args: Vec<&str> = match request.action.as_str() {
+            "remote_branch_delete" => match &remote_branch {
+                Some((remote, refspec)) => vec!["push", remote, "--delete", refspec],
+                None => unreachable!("resolved above"),
+            },
             "stage" => vec!["add", "--"],
             "unstage" => {
                 if self.run(&root, &["rev-parse", "--verify", "HEAD"]).is_ok() {
@@ -790,6 +801,26 @@ impl GitService {
         self.run(root, &["check-ref-format", "--branch", value])
             .map(|_| ())
     }
+}
+
+/// Split an existing `refs/remotes/<remote>/<branch>` into its configured remote
+/// and the `refs/heads/<branch>` to delete there. The longest matching remote
+/// wins, so a remote named `a/b` is not mistaken for `a`.
+fn remote_branch_target(snapshot: &Snapshot, value: &str) -> Result<(String, String)> {
+    let invalid = || AppError::new("invalid_ref", "Choose an existing remote branch.");
+    if value.ends_with("/HEAD") || !snapshot.references.iter().any(|r| r.name == value) {
+        return Err(invalid());
+    }
+    let remote = snapshot
+        .remotes
+        .iter()
+        .filter(|remote| value.starts_with(&format!("refs/remotes/{remote}/")))
+        .max_by_key(|remote| remote.len())
+        .ok_or_else(invalid)?;
+    let branch = &value[format!("refs/remotes/{remote}/").len()..];
+    validate_ref(branch)?;
+    validate_ref(remote)?;
+    Ok((remote.clone(), format!("refs/heads/{branch}")))
 }
 
 fn validate_ref(value: &str) -> Result<()> {
@@ -1585,6 +1616,57 @@ b
             git.snapshot(path).unwrap().upstream.as_deref(),
             Some("origin/main")
         );
+    }
+
+    #[test]
+    fn deletes_a_branch_on_its_remote_only() {
+        let (dir, git) = repo();
+        let remote = tempfile::tempdir().unwrap();
+        git.run(remote.path(), &["init", "--bare"]).unwrap();
+        git.run(
+            dir.path(),
+            &["remote", "add", "origin", remote.path().to_str().unwrap()],
+        )
+        .unwrap();
+        std::fs::write(dir.path().join("cat"), "hello").unwrap();
+        let path = dir.path().to_str().unwrap();
+        git.mutate(path, request("stage", None, &["cat"])).unwrap();
+        git.mutate(path, request("commit", Some("hello"), &[]))
+            .unwrap();
+        git.run(dir.path(), &["push", "origin", "main", "main:old/topic"])
+            .unwrap();
+        git.mutate(path, request("fetch", None, &[])).unwrap();
+
+        for bad in [
+            "refs/remotes/origin/HEAD",
+            "refs/remotes/origin/missing",
+            "refs/heads/main",
+            "refs/remotes/upstream/old/topic",
+        ] {
+            let error = git
+                .mutate(path, request("remote_branch_delete", Some(bad), &[]))
+                .unwrap_err();
+            assert_eq!(error.code, "invalid_ref", "{bad}");
+        }
+        git.mutate(
+            path,
+            request(
+                "remote_branch_delete",
+                Some("refs/remotes/origin/old/topic"),
+                &[],
+            ),
+        )
+        .unwrap();
+        let on_remote = git
+            .text(remote.path(), &["for-each-ref", "--format=%(refname)"])
+            .unwrap();
+        assert_eq!(on_remote.trim(), "refs/heads/main");
+        // The remote-tracking ref goes too, and the local branch is untouched.
+        let refs = git.snapshot(path).unwrap().references;
+        assert!(!refs
+            .iter()
+            .any(|r| r.name == "refs/remotes/origin/old/topic"));
+        assert!(refs.iter().any(|r| r.name == "refs/heads/main"));
     }
 
     #[test]

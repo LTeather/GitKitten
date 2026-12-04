@@ -899,13 +899,6 @@ summary::-webkit-details-marker {
   font-size: 11px;
   margin-bottom: 18px;
 }
-.full-oid {
-  color: #7e8da7;
-  font-size: 9px;
-  word-break: break-all;
-  display: block;
-  margin-bottom: 8px;
-}
 .commit-inspector > .section-heading {
   border-top: 1px solid var(--line);
   padding: 12px 20px;

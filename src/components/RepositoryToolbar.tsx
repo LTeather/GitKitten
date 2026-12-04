@@ -1,6 +1,6 @@
-import { useState } from 'react';
+import { useState, type MouseEvent } from 'react';
 import { ArrowDown, ArrowUp, ChevronDown, FolderOpen, RefreshCw, Upload } from 'lucide-react';
-import type { Mutation, Snapshot } from '../types';
+import type { Mutation, Reference, Snapshot } from '../types';
 import { BranchPicker } from './BranchPicker';
 import { repositoryName } from '../paths';
 import { syncAction } from '../sync';
@@ -15,6 +15,7 @@ interface Props {
   onMutate: (request: Mutation) => Promise<boolean>;
   onInput: (action: string, title: string, placeholder: string) => void;
   onConfirm: (title: string, message: string, request: Mutation) => void;
+  onRefMenu: (ref: Reference, event: MouseEvent<HTMLElement>) => void;
 }
 
 export function RepositoryToolbar({
@@ -27,6 +28,7 @@ export function RepositoryToolbar({
   onMutate,
   onInput,
   onConfirm,
+  onRefMenu,
 }: Props) {
   const [preferredRemote, setPreferredRemote] = useState('');
   const [lastFetch, setLastFetch] = useState(
@@ -83,6 +85,7 @@ export function RepositoryToolbar({
         disabled={blocked}
         onMutate={onMutate}
         onNewBranch={() => onInput('branch_create', 'Create branch', 'feature/my-branch')}
+        onRefMenu={onRefMenu}
       />
       <div className="sync-control">
         <button

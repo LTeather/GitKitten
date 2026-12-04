@@ -79,6 +79,35 @@ describe('branch and tag menus', () => {
     expect(labels(tag)).toContain('Copy tag name');
     expect(find(tag, 'Delete tag…').danger).toBe(true);
   });
+
+  it('deletes a remote branch on its remote after confirmation, but never origin/HEAD', () => {
+    const a = actions();
+    const items = refMenu(ref('refs/remotes/origin/main'), demoSnapshot, false, a);
+    const remove = find(items, 'Delete branch on origin…');
+    expect(remove.danger).toBe(true);
+    remove.onSelect();
+    expect(a.mutate).not.toHaveBeenCalled();
+    expect(a.confirm).toHaveBeenCalledWith(
+      'Delete remote branch?',
+      expect.stringContaining('Delete main from origin?'),
+      { action: 'remote_branch_delete', value: 'refs/remotes/origin/main' },
+    );
+    expect(
+      find(
+        refMenu(ref('refs/remotes/origin/main'), demoSnapshot, true, actions()),
+        'Delete branch on origin…',
+      ).disabled,
+    ).toMatch(/Wait/);
+
+    const symbolic = {
+      name: 'refs/remotes/origin/HEAD',
+      oid: ref('refs/heads/main').oid,
+      current: false,
+    };
+    expect(labels(refMenu(symbolic, demoSnapshot, false, actions()))).not.toContain(
+      'Delete branch on origin…',
+    );
+  });
 });
 
 describe('commit menu', () => {

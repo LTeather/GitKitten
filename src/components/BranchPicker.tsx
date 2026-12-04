@@ -1,17 +1,19 @@
-import { useRef, useState, type KeyboardEvent } from 'react';
+import { useRef, useState, type KeyboardEvent, type MouseEvent } from 'react';
 import { Check, ChevronDown, GitBranch, Plus, Search } from 'lucide-react';
-import { shortRef, type Mutation, type Snapshot } from '../types';
+import { shortRef, type Mutation, type Reference, type Snapshot } from '../types';
 
 interface Props {
   snapshot: Snapshot;
   disabled: boolean;
   onMutate: (request: Mutation) => Promise<boolean>;
   onNewBranch: () => void;
+  onRefMenu: (ref: Reference, event: MouseEvent<HTMLElement>) => void;
 }
 
-export function BranchPicker({ snapshot, disabled, onMutate, onNewBranch }: Props) {
+export function BranchPicker({ snapshot, disabled, onMutate, onNewBranch, onRefMenu }: Props) {
   const [query, setQuery] = useState('');
   const search = useRef<HTMLInputElement>(null);
+  const picker = useRef<HTMLDetailsElement>(null);
   const local = snapshot.references.filter((ref) => ref.name.startsWith('refs/heads/'));
   const remotes = snapshot.references.filter((ref) => {
     if (!ref.name.startsWith('refs/remotes/') || ref.name.endsWith('/HEAD')) return false;
@@ -43,6 +45,7 @@ export function BranchPicker({ snapshot, disabled, onMutate, onNewBranch }: Prop
 
   return (
     <details
+      ref={picker}
       className="branch-picker"
       onToggle={(event) => {
         if (!event.currentTarget.open) setQuery('');
@@ -87,6 +90,12 @@ export function BranchPicker({ snapshot, disabled, onMutate, onNewBranch }: Prop
               aria-selected={ref.current}
               key={ref.name}
               disabled={disabled}
+              onContextMenu={(event) => {
+                // Open the branch's actions at the pointer and close the dropdown
+                // underneath, so the menu is not stacked on top of it.
+                onRefMenu(ref, event);
+                picker.current?.removeAttribute('open');
+              }}
               onClick={() =>
                 void onMutate({
                   action: ref.name.startsWith('refs/remotes/') ? 'checkout_remote' : 'checkout',

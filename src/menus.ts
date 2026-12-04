@@ -115,6 +115,26 @@ export function refMenu(
           ),
       },
     );
+  const remote =
+    kind === 'remote' && !symbolic
+      ? snapshot.remotes
+          .filter((remote) => ref.name.startsWith(`refs/remotes/${remote}/`))
+          .sort((a, b) => b.length - a.length)[0]
+      : undefined;
+  if (remote) {
+    const branch = ref.name.slice(`refs/remotes/${remote}/`.length);
+    items.push('separator', {
+      label: `Delete branch on ${remote}…`,
+      danger: true,
+      disabled: unavailable,
+      onSelect: () =>
+        actions.confirm(
+          'Delete remote branch?',
+          `Delete ${branch} from ${remote}? This removes it for everyone using ${remote}. Local branches are kept, and any open pull request from it will be closed.`,
+          { action: 'remote_branch_delete', value: ref.name },
+        ),
+    });
+  }
   if (kind === 'tag')
     items.push('separator', {
       label: 'Delete tag…',

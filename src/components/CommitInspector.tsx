@@ -30,12 +30,6 @@ export function CommitInspector({ commit, details, onFile, onClose }: Props) {
           </div>
         </div>
         <p className="commit-body">{details?.message.split('\n').slice(1).join('\n').trim()}</p>
-        <code className="full-oid" title={commit.oid}>
-          {commit.oid}
-        </code>
-        <p className="muted">
-          {commit.parents.length} {commit.parents.length === 1 ? 'parent' : 'parents'}
-        </p>
       </div>
       <div className="section-heading">
         <span>

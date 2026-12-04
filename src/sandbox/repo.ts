@@ -673,6 +673,19 @@ export class SandboxRepo {
         this.upstreams.delete(value);
         return '';
       }
+      case 'remote_branch_delete': {
+        if (!value.startsWith('refs/remotes/origin/') || value.endsWith('/HEAD'))
+          fail('Choose an existing remote branch.', 'invalid_ref');
+        if (!this.refs.has(value)) fail('Choose an existing remote branch.', 'invalid_ref');
+        if (!this.remote) fail("fatal: 'origin' does not appear to be a git repository");
+        const branch = value.slice('refs/remotes/origin/'.length);
+        if (!this.remote!.refs.delete(branch))
+          fail(
+            `error: unable to delete '${branch}': remote ref does not exist\nerror: failed to push some refs`,
+          );
+        this.refs.delete(value);
+        return '';
+      }
       case 'tag_create':
         if (this.refs.has(`refs/tags/${value}`)) fail(`fatal: tag '${value}' already exists`);
         this.refs.set(`refs/tags/${value}`, start() ?? head());
