@@ -1,4 +1,5 @@
 import { SettingsSection } from './SettingsSection';
+import { Download } from 'lucide-react';
 import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
 import { invoke } from '@tauri-apps/api/core';
 import { check, type Update } from '@tauri-apps/plugin-updater';
@@ -166,7 +167,7 @@ export function UpdateSettings() {
   const updates = useContext(Updates)!;
   const busy = ['checking', 'installing', 'installed'].includes(updates.phase);
   return (
-    <SettingsSection title="App updates" open>
+    <SettingsSection title="App updates" icon={<Download size={17} aria-hidden="true" />} open>
       <p>GitKitten automatically checks for signed updates at startup and every six hours.</p>
       <button disabled={busy} onClick={() => void updates.checkNow()}>
         {updates.phase === 'checking' && <Spinner />}

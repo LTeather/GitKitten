@@ -55,8 +55,8 @@ with `data-value="dark"`, then verify **Theme: Dark** and **Accent colour: Defau
 Wait for the appearance save to complete before closing Settings. A capture script
 should block requests to external origins and assert there are no page errors.
 
-The README keeps the main workspace image visible and the other views in an
-expandable gallery. Keep captions short; workflow instructions belong in the
+The README shows the workspace image and screenshot gallery directly, without a
+dropdown. Keep captions short; workflow instructions belong in the
 [user guide](workflows.md).
 
 ## Sandbox boundaries

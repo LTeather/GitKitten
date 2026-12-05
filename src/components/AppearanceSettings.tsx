@@ -1,5 +1,6 @@
 import { ChoicePicker } from './ChoicePicker';
 import { SettingsSection } from './SettingsSection';
+import { Palette } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import type { Appearance } from '../types';
 import { accentPresets } from '../appearance';
@@ -40,7 +41,12 @@ export function AppearanceSettings({ appearance, onSave, onError }: Props) {
       void save({ ...appearance, accentColor: value.toLowerCase() });
   }
   return (
-    <SettingsSection title="Appearance" open label="Appearance">
+    <SettingsSection
+      title="Appearance"
+      icon={<Palette size={17} aria-hidden="true" />}
+      open
+      label="Appearance"
+    >
       <div className="appearance-row">
         <div>
           <span className="appearance-label">Theme</span>

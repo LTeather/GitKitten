@@ -71,8 +71,16 @@ test('groups repositories into a workspace, opens tabs and fetches the group', a
     2,
   );
   await page.screenshot({ path: 'test-results/productivity-activity.png' });
+  await expect(log.locator('.activity-state')).toHaveText(['Success', 'Success']);
+  await expect(log.locator('.activity-repository strong')).toHaveText([
+    'runway-tools',
+    'idle-airways',
+  ]);
+  await expect(log.locator('time')).toHaveCount(2);
   await log.getByRole('button', { name: 'Clear activity' }).click();
   await expect(log).toContainText('No operations recorded yet.');
+  await expect(log.getByRole('button', { name: 'Clear activity' })).toBeDisabled();
+  await page.screenshot({ path: 'test-results/productivity-activity-empty.png' });
 });
 
 test('adds and removes a submodule and manages LFS patterns', async ({ page }) => {
@@ -134,9 +142,18 @@ test('edits a three-way merge result and records the operation', async ({ page }
   await expect(editor).toBeHidden();
   await page.getByRole('button', { name: 'Account menu' }).click();
   await page.getByRole('menuitem', { name: 'Activity log' }).click();
-  await expect(page.getByRole('dialog', { name: 'Activity log' })).toContainText(
-    'conflict resolve · success',
-  );
+  const resolved = page
+    .getByRole('dialog', { name: 'Activity log' })
+    .getByRole('listitem')
+    .filter({ hasText: 'conflict resolve' });
+  await expect(resolved.locator('.activity-state')).toHaveText('Success');
+  await expect(
+    page
+      .getByRole('dialog', { name: 'Activity log' })
+      .getByRole('listitem')
+      .filter({ hasText: 'merge' })
+      .locator('.activity-state'),
+  ).toHaveText('Failed');
 });
 
 for (const theme of ['light', 'dark'] as const) {

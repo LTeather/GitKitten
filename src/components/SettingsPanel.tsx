@@ -3,7 +3,7 @@ import { AppearanceSettings } from './AppearanceSettings';
 import { UpdateSettings } from './AppUpdates';
 import { useState } from 'react';
 import { open } from '@tauri-apps/plugin-dialog';
-import { Github } from 'lucide-react';
+import { Github, Terminal, Code2 } from 'lucide-react';
 import { SettingsSection } from './SettingsSection';
 import { CommitSigning } from './CommitSigning';
 import { GitHubServer } from './GitHubServer';
@@ -46,7 +46,11 @@ export function SettingsPanel({
     <div className="settings-body">
       <AppearanceSettings appearance={initial} onSave={onSaveAppearance} onError={onError} />
       {/* Both start folded, except when they need attention: signed out, or no Git. */}
-      <SettingsSection title="GitHub account" icon={<Github size={17} />} open={!auth.account}>
+      <SettingsSection
+        title="GitHub account"
+        icon={<Github size={17} aria-hidden="true" />}
+        open={!auth.account}
+      >
         <GitHubConnection auth={auth} />
         {!auth.checking && !auth.login && (
           <GitHubServer
@@ -59,7 +63,11 @@ export function SettingsPanel({
         )}
         <small>Tokens stay in your OS credential vault.</small>
       </SettingsSection>
-      <SettingsSection title="Git executable" open={!gitVersion}>
+      <SettingsSection
+        title="Git executable"
+        icon={<Terminal size={17} aria-hidden="true" />}
+        open={!gitVersion}
+      >
         <p>Use your installed Git, SSH agent and credential helpers.</p>
         <div className="input-row">
           <input
@@ -104,7 +112,7 @@ export function SettingsPanel({
           </button>
         </div>
       </SettingsSection>
-      <SettingsSection title="External editor">
+      <SettingsSection title="External editor" icon={<Code2 size={17} aria-hidden="true" />}>
         <p>
           Used by Open in editor. Other editors are started with the file as their only argument.
         </p>

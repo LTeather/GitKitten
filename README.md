@@ -36,8 +36,7 @@ GitKitten uses your installed Git and existing SSH agent or credential helper.
 Choose your editor, configure commit signing, and personalize Light/Dark mode and
 accent colours.
 
-<details>
-<summary>More screenshots: diffs, merge editor and pull requests</summary>
+## Screenshots
 
 **Choose exactly what goes into a commit.**
 
@@ -50,8 +49,6 @@ accent colours.
 **Review checks, comments and merge options in one workspace.**
 
 ![GitHub pull request with CI checks, review controls and merge options](docs/images/pull-request.png)
-
-</details>
 
 ## Get started
 

@@ -3727,19 +3727,82 @@ button.blame-commit:hover {
   margin-left: 4px;
 }
 
+.shortcuts-body {
+  padding: 18px 24px 22px;
+}
+.shortcut-group + .shortcut-group {
+  margin-top: 20px;
+}
+.shortcut-group h3 {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0 0 8px;
+  color: var(--accent);
+  font-size: 11px;
+  font-weight: 600;
+}
 .keyboard-shortcuts {
-  margin: 20px 24px;
+  margin: 0;
+  padding: 3px 12px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--surface);
   > div {
     display: flex;
     align-items: center;
     justify-content: space-between;
-    gap: 24px;
-    padding: 10px 0;
-    border-bottom: 1px solid var(--tone-3c485d);
+    gap: 16px;
+    padding: 9px 0;
+    min-height: 44px;
+    &:not(:last-child) {
+      border-bottom: 1px solid var(--line);
+    }
   }
   dd {
+    display: flex;
     margin: 0;
     white-space: nowrap;
+  }
+  kbd {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 26px;
+    height: 25px;
+    padding: 0 6px;
+    border: 1px solid var(--tone-384559);
+    border-bottom-width: 2px;
+    border-radius: 5px;
+    background: var(--raised);
+    font-size: 11px;
+    font-weight: 600;
+  }
+}
+.shortcut-key {
+  display: inline-flex;
+  align-items: center;
+}
+.shortcut-plus {
+  margin: 0 5px;
+  color: var(--muted);
+  font-size: 10px;
+}
+.shortcuts-note,
+.activity-note {
+  display: flex;
+  align-items: flex-start;
+  gap: 9px;
+  margin: 0;
+  padding: 14px 24px;
+  border-top: 1px solid var(--line);
+  color: var(--muted);
+  font-size: 11px;
+  line-height: 1.6;
+  background: var(--surface);
+  > svg {
+    flex-shrink: 0;
+    margin-top: 2px;
   }
 }
 
@@ -4249,10 +4312,9 @@ button.blame-commit:hover {
   flex: 0 0 auto;
 }
 .activity-dialog {
-  width: min(850px, 90vw);
+  width: 780px;
 }
-.workspace-dialog .linked-body,
-.activity-dialog .linked-body {
+.workspace-dialog .linked-body {
   padding: 20px 24px;
   display: grid;
   gap: 16px;
@@ -4270,7 +4332,6 @@ button.blame-commit:hover {
   min-width: 0;
 }
 .workspace-dialog .linked-body,
-.activity-dialog .linked-body,
 .linked-dialog .linked-body {
   button:not(.primary):not(.danger):not(.appearance-trigger) {
     border-color: var(--tone-384559);
@@ -4305,8 +4366,48 @@ button.blame-commit:hover {
 .workspace-dialog .input-row .primary {
   white-space: nowrap;
 }
-.activity-dialog .linked-body > button {
-  justify-self: end;
+.activity-body {
+  padding: 20px 24px 24px;
+}
+.activity-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 12px;
+  margin-bottom: 18px;
+  h3 {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin: 0;
+    font-size: 13px;
+    font-weight: 600;
+  }
+  p {
+    margin: 6px 0 0;
+    color: var(--muted);
+    font-size: 11px;
+  }
+  button {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    padding: 7px 10px;
+    border: 1px solid var(--line);
+    background: var(--raised);
+    &:hover:not(:disabled) {
+      border-color: var(--tone-ef9a90);
+      background: color-mix(in srgb, var(--tone-ef9a90) 10%, var(--surface));
+    }
+  }
+}
+.activity-count {
+  padding: 2px 7px;
+  border-radius: 5px;
+  background: var(--raised);
+  color: var(--muted);
+  font-size: 10px;
 }
 .linked-actions {
   flex-wrap: wrap;
@@ -4326,23 +4427,136 @@ button.blame-commit:hover {
 }
 .activity-list {
   list-style: none;
+  margin: 0;
   padding: 0;
+  display: grid;
+  gap: 8px;
   li {
-    padding: 12px 0;
-    border-bottom: 1px solid var(--line);
+    display: flex;
+    align-items: flex-start;
+    gap: 12px;
+    padding: 14px;
+    border: 1px solid var(--line);
+    border-radius: 8px;
+    background: var(--surface);
   }
-  small {
-    display: block;
+  details {
+    margin-top: 12px;
+    border-top: 1px solid var(--line);
+    padding-top: 10px;
+  }
+  summary {
+    width: fit-content;
+    cursor: pointer;
     color: var(--muted);
-    margin: 5px 0;
-    overflow-wrap: anywhere;
+    font-size: 11px;
   }
   pre {
+    margin: 10px 0 0;
+    padding: 12px;
+    border: 1px solid var(--line);
+    border-radius: 6px;
+    background: var(--raised);
     max-height: 250px;
     overflow: auto;
     white-space: pre-wrap;
     overflow-wrap: anywhere;
     font-size: 12px;
+  }
+}
+.activity-icon {
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  flex-shrink: 0;
+  border-radius: 50%;
+  background: color-mix(in srgb, currentColor 10%, transparent);
+  &.running svg {
+    animation: spin 1.2s linear infinite;
+  }
+}
+.activity-icon,
+.activity-state {
+  &.success {
+    color: var(--tone-66bfa1);
+  }
+  &.failure {
+    color: var(--tone-ef9a90);
+  }
+  &.running {
+    color: var(--accent);
+  }
+}
+.activity-content {
+  flex: 1;
+  min-width: 0;
+}
+.activity-entry-heading {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  > strong {
+    font-size: 12px;
+    font-weight: 600;
+    overflow-wrap: anywhere;
+    &::first-letter {
+      text-transform: uppercase;
+    }
+  }
+  time {
+    margin-left: auto;
+    color: var(--muted);
+    font-size: 10px;
+    font-variant-numeric: tabular-nums;
+  }
+}
+.activity-state {
+  padding: 2px 6px;
+  border-radius: 4px;
+  background: color-mix(in srgb, currentColor 10%, transparent);
+  font-size: 10px;
+}
+.activity-repository {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 7px;
+  color: var(--muted);
+  font-size: 11px;
+  strong {
+    font-weight: 500;
+    color: var(--tone-a8b6cb);
+  }
+  > span {
+    min-width: 0;
+    overflow-wrap: anywhere;
+    margin-left: 4px;
+    font-size: 10px;
+  }
+}
+.activity-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 12px;
+  padding: 44px 16px;
+  border: 1px dashed var(--line);
+  border-radius: 8px;
+  text-align: center;
+  > svg {
+    color: var(--accent);
+  }
+  p {
+    margin: 0;
+    color: var(--muted);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .activity-icon.running svg {
+    animation: none;
   }
 }
 .lfs-tracking {

@@ -3,6 +3,7 @@ import { useEffect, useState } from 'react';
 import { api } from '../api';
 import { errorMessage, type Signing } from '../types';
 import { SettingsSection } from './SettingsSection';
+import { ShieldCheck } from 'lucide-react';
 
 const FORMATS: { id: Signing['format']; name: string; placeholder: string }[] = [
   { id: 'openpgp', name: 'GPG', placeholder: 'Key ID, such as 3AA5C34371567BD2 (optional)' },
@@ -35,7 +36,7 @@ export function CommitSigning({ onError }: { onError: (message: string) => void 
       saved.format !== signing.format ||
       saved.key !== signing.key.trim());
   return (
-    <SettingsSection title="Commit signing">
+    <SettingsSection title="Commit signing" icon={<ShieldCheck size={17} aria-hidden="true" />}>
       <p>
         Sign every commit you make, here and in a terminal. This sets Git&apos;s global
         configuration; your key stays in GPG or your SSH agent.

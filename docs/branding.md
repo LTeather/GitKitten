@@ -59,7 +59,7 @@ capture machine's system appearance. Capture the current browser sandbox with
 invented sample data rather than a personal repository. See the
 [screenshot procedure](screenshots.md) for settings, views and validation.
 
-The public README uses a short feature list, a workspace image and an expandable
+The public README uses a short feature list, a workspace image and an always-visible
 gallery for diffs, the three-way merge editor and GitHub pull requests. Keep the
 GitHub Desktop/GitKraken blend description concise; put detailed controls and
 operation limits in the user and developer guides.
