@@ -208,3 +208,27 @@ test('picks several commits and opens their menu from the keyboard', async ({ pa
   await page.keyboard.press('Shift+F10');
   await expect(page.getByRole('menuitem', { name: 'Copy SHA' })).toBeVisible();
 });
+
+test('offers to undo the last commit while history shows another branch', async ({ page }) => {
+  const errors = await openSample(page);
+  await page.getByRole('tab', { name: 'Branches', exact: true }).click();
+  await page.locator('.branch-name', { hasText: 'fix/passenger-routing' }).first().click();
+  await expect(row(page, 'Add an arrivals board')).toHaveCount(0);
+  await commitAll(page, 'Board tweaks');
+  const last = page.getByRole('group', { name: 'Last commit' });
+  await expect(last).toContainText('Board tweaks');
+  await expect(last.getByRole('button', { name: 'Undo' })).toBeEnabled();
+  expect(errors).toEqual([]);
+});
+
+test('closes the diff of a file once it is committed', async ({ page }) => {
+  const errors = await openSample(page);
+  await page.getByRole('tab', { name: /^Changes/ }).click();
+  await page.getByRole('button', { name: 'README.md', exact: true }).click();
+  const heading = page.locator('.diff-heading', { hasText: 'README.md' });
+  await expect(heading).toBeVisible();
+  await commitAll(page, 'Board tweaks');
+  await expect(heading).toBeHidden();
+  await expect(page.getByRole('heading', { name: 'Commit history' })).toBeVisible();
+  expect(errors).toEqual([]);
+});

@@ -349,6 +349,18 @@ export default function App() {
       setFile(null);
   }, [file, snapshot]);
 
+  // Close a working-change preview once its file has no changes left, for
+  // example after committing or discarding it.
+  useEffect(() => {
+    if (
+      file &&
+      ['working', 'staged', 'unstaged', 'untracked'].includes(file.source) &&
+      snapshot &&
+      !snapshot.files.some((change) => change.path === file.file.path)
+    )
+      setFile(null);
+  }, [file, snapshot]);
+
   // On launch with a remembered GitHub session, reopen the last repository and its view.
   // A sign-in during this run leaves the welcome screen in place.
   useEffect(() => {
@@ -566,11 +578,23 @@ export default function App() {
   }
 
   // The branch tip, offered for undo under the changes while it is unpushed.
-  const headCommit = snapshot
-    ? commits.find((commit) =>
-        snapshot.references.some((ref) => ref.current && ref.oid === commit.oid),
-      )
-    : undefined;
+  // History may be filtered to another branch or a file, so load the tip on
+  // its own when the list does not include it.
+  const headOid = snapshot?.references.find((ref) => ref.current)?.oid ?? null;
+  const listedHead = headOid ? commits.find((commit) => commit.oid === headOid) : undefined;
+  const [loadedHead, setLoadedHead] = useState<Commit | null>(null);
+  useEffect(() => {
+    if (!repo.path || !headOid || listedHead) return;
+    let current = true;
+    api
+      .history(repo.path, 1, headOid)
+      .then((found) => current && setLoadedHead(found[0]?.oid === headOid ? found[0] : null))
+      .catch(() => current && setLoadedHead(null));
+    return () => {
+      current = false;
+    };
+  }, [repo.path, headOid, listedHead]);
+  const headCommit = listedHead ?? (loadedHead?.oid === headOid ? loadedHead : undefined);
   const undoable = snapshot && headCommit && !undoBlocker(headCommit, snapshot) ? headCommit : null;
   const menuActions: MenuActions = {
     mutate: (request) => void mutate(request),
