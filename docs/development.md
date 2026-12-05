@@ -326,6 +326,13 @@ platforms, using the existing updater signatures. Windows publisher signing and
 macOS notarization are skipped. These packages can show operating-system trust
 warnings; signing does not need to be set up to continue releasing.
 
+Unsigned macOS bundles are ad-hoc signed (`bundle.macOS.signingIdentity` is `-` in
+`tauri.conf.json`). Without a complete bundle signature, Gatekeeper reports a
+downloaded app as "damaged" and offers no way to open it. With ad-hoc signing,
+users can choose **Open Anyway** under **System Settings → Privacy & Security**
+after the first blocked launch. When signing secrets are configured,
+`APPLE_SIGNING_IDENTITY` overrides this value and the release is notarized.
+
 Once a platform's publisher configuration is supplied, the workflow requires the
 complete configuration and verifies its signatures. Partial configuration fails
 with the missing variable names rather than silently falling back to unsigned

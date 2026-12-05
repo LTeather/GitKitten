@@ -37,6 +37,9 @@
     ],
     "shortDescription": "Your repositories, clearly connected",
     "category": "DeveloperTool",
+    "macOS": {
+      "signingIdentity": "-"
+    },
     "windows": {
       "nsis": {
         "headerImage": "installer/header.bmp",

@@ -53,6 +53,10 @@ accent colours.
 ## Get started
 
 1. Download a build from [GitHub Releases](https://github.com/LTeather/GitKitten/releases): Windows x64 (`.exe`), macOS Apple Silicon/Intel (`.dmg`), or Linux x64 (`.AppImage`/`.deb`).
+   Builds are not yet publisher-signed. On Windows, choose **More info → Run anyway**
+   if SmartScreen warns. On macOS, after the first blocked launch, choose **Open
+   Anyway** in **System Settings → Privacy & Security**. On Linux, make the AppImage
+   executable (`chmod +x`) before running it.
 2. Install Git, launch GitKitten and sign in with GitHub.
 3. Open, clone or create a repository.
 

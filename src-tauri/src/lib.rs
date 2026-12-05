@@ -621,12 +621,18 @@ pub fn run() {
                 .with_state_flags(
                     tauri_plugin_window_state::StateFlags::SIZE
                         | tauri_plugin_window_state::StateFlags::POSITION
-                        | tauri_plugin_window_state::StateFlags::MAXIMIZED
-                        | tauri_plugin_window_state::StateFlags::VISIBLE,
+                        | tauri_plugin_window_state::StateFlags::MAXIMIZED,
                 )
                 .build(),
         )
         .setup(|app| {
+            // The window starts hidden so restored size and position apply before it
+            // appears. Visibility is not restored: a state saved while hidden (for
+            // example on macOS quit) would otherwise keep every later launch invisible.
+            if let Some(window) = app.get_webview_window("main") {
+                window.show()?;
+                let _ = window.set_focus();
+            }
             let settings_path = app.path().app_config_dir()?.join("settings.json");
             let mut settings: Settings = std::fs::read(settings_path)
                 .ok()
