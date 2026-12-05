@@ -50,7 +50,7 @@ impl GitService {
         args: &[&str],
         index: Option<&Path>,
     ) -> Result<Vec<u8>> {
-        self.run_with_input_and_index(cwd, args, index, None)
+        self.run_with_input_and_index(cwd, args, index, None, true)
     }
     pub(crate) fn run_with_input(
         &self,
@@ -58,7 +58,7 @@ impl GitService {
         args: &[&str],
         input: &[u8],
     ) -> Result<Vec<u8>> {
-        self.run_with_input_and_index(cwd, args, None, Some(input))
+        self.run_with_input_and_index(cwd, args, None, Some(input), true)
     }
     fn run_with_input_and_index(
         &self,
@@ -66,6 +66,9 @@ impl GitService {
         args: &[&str],
         index: Option<&Path>,
         input: Option<&[u8]>,
+        // Background work must never ask for credentials: without the bridge,
+        // Git fails instead of prompting.
+        prompt: bool,
     ) -> Result<Vec<u8>> {
         let executable = self.executable.lock().map_err(io_error)?.clone();
         let mut command = Command::new(executable);
@@ -89,7 +92,12 @@ impl GitService {
         if let Some(index) = index {
             command.env("GIT_INDEX_FILE", index);
         }
-        if let Some((endpoint, secret)) = self.askpass.lock().map_err(io_error)?.as_ref() {
+        let askpass = if prompt {
+            self.askpass.lock().map_err(io_error)?.clone()
+        } else {
+            None
+        };
+        if let Some((endpoint, secret)) = askpass.as_ref() {
             let executable = std::env::current_exe().map_err(io_error)?;
             // Git treats ASKPASS as a command; quote only our own executable path.
             let path = executable.to_string_lossy().replace('\\', "/");
@@ -171,6 +179,51 @@ impl GitService {
             .entry(key)
             .or_default()
             .clone())
+    }
+    /// Counts commits the current branch is ahead of and behind its upstream,
+    /// after an optional background fetch of every remote. The fetch never
+    /// prompts for credentials and only updates remote-tracking refs, so the
+    /// branch, index and working tree are untouched; a failed fetch (offline,
+    /// credentials needed) still reports the last known counts.
+    pub fn remote_status(&self, path: &str, fetch: bool) -> Result<RemoteStatus> {
+        let root = self.root(path)?;
+        let mut fetched = false;
+        if fetch && !self.text(&root, &["remote"])?.trim().is_empty() {
+            let lock = self.lock_for(&root)?;
+            let _guard = lock.lock().map_err(io_error)?;
+            fetched = self
+                .run_with_input_and_index(
+                    &root,
+                    &["fetch", "--all", "--prune", "--quiet"],
+                    None,
+                    None,
+                    false,
+                )
+                .is_ok();
+        }
+        let upstream = self
+            .text(&root, &["rev-parse", "--abbrev-ref", "@{upstream}"])
+            .ok();
+        let (ahead, behind) = if upstream.is_some() {
+            let counts = self
+                .text(
+                    &root,
+                    &["rev-list", "--left-right", "--count", "HEAD...@{upstream}"],
+                )
+                .unwrap_or_default();
+            let mut counts = counts
+                .split_whitespace()
+                .map(|s| s.parse::<u32>().unwrap_or(0));
+            (counts.next().unwrap_or(0), counts.next().unwrap_or(0))
+        } else {
+            (0, 0)
+        };
+        Ok(RemoteStatus {
+            upstream,
+            ahead,
+            behind,
+            fetched,
+        })
     }
     pub fn snapshot(&self, path: &str) -> Result<Snapshot> {
         let root = self.root(path)?;
@@ -1489,6 +1542,15 @@ pub struct Reference {
 pub struct Stash {
     name: String,
     message: String,
+}
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RemoteStatus {
+    pub upstream: Option<String>,
+    pub ahead: u32,
+    pub behind: u32,
+    /// Whether this call fetched successfully.
+    pub fetched: bool,
 }
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -2827,6 +2889,64 @@ b
         assert!(dir.path().join("dog").exists());
         let snapshot = git.snapshot(path).unwrap();
         assert_eq!((snapshot.ahead, snapshot.behind), (2, 0));
+    }
+    #[test]
+    fn remote_status_fetches_counts_without_touching_the_branch() {
+        let (dir, git) = repo();
+        let path = dir.path().to_str().unwrap();
+        // Without a remote there is nothing to fetch or compare.
+        let status = git.remote_status(path, true).unwrap();
+        assert_eq!((status.upstream, status.fetched), (None, false));
+
+        let remote = tempfile::tempdir().unwrap();
+        git.run(remote.path(), &["init", "--bare"]).unwrap();
+        let url = remote.path().to_str().unwrap();
+        git.run(dir.path(), &["remote", "add", "origin", url])
+            .unwrap();
+        let commit = |root: &Path, file: &str, text: &str| {
+            std::fs::write(root.join(file), text).unwrap();
+            let path = root.to_str().unwrap();
+            git.mutate(path, request("stage", None, &[file])).unwrap();
+            git.mutate(path, request("commit", Some(text), &[]))
+                .unwrap();
+        };
+        commit(dir.path(), "cat", "base");
+        git.mutate(path, request("push", Some("origin"), &[]))
+            .unwrap();
+        let other = tempfile::tempdir().unwrap();
+        git.run(other.path(), &["clone", "-b", "main", url, "."])
+            .unwrap();
+        for (key, value) in [("user.name", "Teammate"), ("user.email", "t@example.com")] {
+            git.run(other.path(), &["config", key, value]).unwrap();
+        }
+        commit(other.path(), "dog", "theirs");
+        git.run(other.path(), &["push"]).unwrap();
+        commit(dir.path(), "kitten", "ours");
+        std::fs::write(dir.path().join("cat"), "uncommitted").unwrap();
+        let head = git.text(dir.path(), &["rev-parse", "HEAD"]).unwrap();
+
+        // Counting alone does not fetch, so the teammate's commit is unknown.
+        let status = git.remote_status(path, false).unwrap();
+        assert_eq!((status.ahead, status.behind, status.fetched), (1, 0, false));
+        let status = git.remote_status(path, true).unwrap();
+        assert_eq!(status.upstream.as_deref(), Some("origin/main"));
+        assert_eq!((status.ahead, status.behind, status.fetched), (1, 1, true));
+        // Only remote-tracking refs moved: no pull, and local edits survive.
+        assert_eq!(git.text(dir.path(), &["rev-parse", "HEAD"]).unwrap(), head);
+        assert!(!dir.path().join("dog").exists());
+        assert_eq!(
+            std::fs::read_to_string(dir.path().join("cat")).unwrap(),
+            "uncommitted"
+        );
+
+        // An unreachable remote reports the last known counts instead of failing.
+        git.run(
+            dir.path(),
+            &["remote", "set-url", "origin", "/no/such/remote"],
+        )
+        .unwrap();
+        let status = git.remote_status(path, true).unwrap();
+        assert_eq!((status.ahead, status.behind, status.fetched), (1, 1, false));
     }
     #[test]
     fn undoes_only_the_unpushed_tip_and_keeps_its_changes_staged() {

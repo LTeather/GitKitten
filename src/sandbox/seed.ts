@@ -11,6 +11,8 @@ export const viewer = {
 };
 const tabby: Person = { name: 'Tabby Reviewer', email: 'tabby@example.com' };
 export const SAMPLE_PATH = '/sandbox/idle-airways';
+/** A second clone, behind its remote, so the project list shows commits to pull. */
+export const TOOLS_PATH = '/sandbox/runway-tools';
 
 const day = 24 * 60 * 60 * 1000;
 const ago = (days: number, hours = 0) => Date.now() - days * day - hours * 60 * 60 * 1000;
@@ -301,16 +303,49 @@ export function createSandbox(): Sandbox {
     ago(30),
     tabby,
   );
-  github.repos.set('kitten/runway-tools', {
+  // Teammates pushed twice since the local clone last fetched once.
+  const toolsGaps = commit(
+    toolsStart,
+    {
+      'slots.ts':
+        'export const slots = (count: number, gap = 75) =>\n  Array.from({ length: count }, (_, i) => i * gap);\n',
+    },
+    'Let slot gaps be configured',
+    ago(2),
+    tabby,
+  );
+  const toolsDocs = commit(
+    toolsGaps,
+    {
+      'README.md':
+        '# Runway tools\n\nSmall helpers for planning runway slots.\n\n`slots(4, 90)` spaces four slots 90 seconds apart.\n',
+    },
+    'Document slot gaps',
+    ago(0, 45),
+    tabby,
+  );
+  const toolsServer = {
     key: 'kitten/runway-tools',
     url: 'https://github.com/kitten/runway-tools.git',
     private: false,
     description: 'Helpers for planning runway slots (sandbox sample)',
     defaultBranch: 'main',
-    refs: new Map([['main', toolsStart]]),
+    refs: new Map([['main', toolsDocs]]),
     pulls: [],
     nextNumber: 1,
-  });
+  };
+  github.repos.set(toolsServer.key, toolsServer);
+  // Already one commit behind from an earlier fetch; a background fetch finds the second.
+  const tools = new SandboxRepo(TOOLS_PATH, store, me);
+  tools.remote = toolsServer;
+  tools.refs = new Map([
+    ['refs/heads/main', toolsStart],
+    ['refs/remotes/origin/main', toolsGaps],
+  ]);
+  tools.upstreams.set('main', 'origin/main');
+  tools.head = { branch: 'main' };
+  tools.index = { ...store.get(toolsStart).tree };
+  tools.worktree = { ...tools.index };
 
   // The local clone, last fetched before the teammate's lighting commit.
   const local = new SandboxRepo(SAMPLE_PATH, store, me);
@@ -354,5 +389,12 @@ export function createSandbox(): Sandbox {
       worktree: { ...tree, 'package.json': packageJson('0.9.0') },
     },
   ];
-  return { store, github, repos: new Map([[SAMPLE_PATH, local]]) };
+  return {
+    store,
+    github,
+    repos: new Map([
+      [SAMPLE_PATH, local],
+      [TOOLS_PATH, tools],
+    ]),
+  };
 }

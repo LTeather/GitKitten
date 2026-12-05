@@ -4,10 +4,14 @@ import type { GitHubAuth } from '../hooks/useGitHubAuth';
 import { repositoryName } from '../paths';
 import { inSandbox } from '../sandbox/flag';
 import { GitHubConnection } from './GitHubConnection';
+import { SyncCounts } from './SyncCounts';
+import type { RemoteStatus } from '../types';
 
 interface Props {
   auth: GitHubAuth;
   recentRepositories: string[];
+  /** Background-fetched counts for each project, by path. */
+  remoteStatus?: Record<string, RemoteStatus>;
   onOpen: () => Promise<void>;
   onClone: () => void;
   onInitialize: () => Promise<void>;
@@ -18,6 +22,7 @@ interface Props {
 export function Welcome({
   auth,
   recentRepositories,
+  remoteStatus = {},
   onOpen,
   onClone,
   onInitialize,
@@ -75,6 +80,12 @@ export function Welcome({
                       <strong>{repositoryName(path)}</strong>
                       <span>{path}</span>
                     </div>
+                    {remoteStatus[path] && (
+                      <SyncCounts
+                        ahead={remoteStatus[path].ahead}
+                        behind={remoteStatus[path].behind}
+                      />
+                    )}
                   </button>
                 ))}
               </div>

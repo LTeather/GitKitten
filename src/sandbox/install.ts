@@ -4,7 +4,7 @@
 import { mockIPC } from '@tauri-apps/api/mocks';
 import type { PullAction } from '../github';
 import type { Mutation, Settings } from '../types';
-import { createSandbox, SAMPLE_PATH, viewer } from './seed';
+import { createSandbox, SAMPLE_PATH, TOOLS_PATH, viewer } from './seed';
 import { fail, SandboxRepo } from './repo';
 
 type Args = Record<string, unknown>;
@@ -18,7 +18,7 @@ export function installSandbox() {
     accentColor: '#ad98ff',
     gitExecutable: 'git',
     githubClientId: '',
-    recentRepositories: [SAMPLE_PATH],
+    recentRepositories: [SAMPLE_PATH, TOOLS_PATH],
   };
   const folders = new Map<string, number>();
   const unique = (base: string): string => {
@@ -71,6 +71,14 @@ export function installSandbox() {
         case 'repository':
           requireSignIn();
           return repoAt(args.path).snapshot();
+        case 'remote_status': {
+          requireSignIn();
+          const repo = repoAt(args.path);
+          const fetched = !!args.fetch && !!repo.remote;
+          if (fetched) repo.fetch();
+          const { upstream, ahead, behind } = repo.snapshot();
+          return { upstream, ahead, behind, fetched };
+        }
         case 'history':
           return repoAt(args.path).history(
             Number(args.limit),

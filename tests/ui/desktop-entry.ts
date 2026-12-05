@@ -67,6 +67,13 @@ const state = {
   ahead: demoSnapshot.ahead,
   behind: demoSnapshot.behind,
   upstream: demoSnapshot.upstream,
+  /** Commits the next background fetch of the open repository finds upstream. */
+  incoming: 0,
+  /** Counts other recent projects report, by path. */
+  projectCounts: { '/projects/dog': { ahead: 0, behind: 4 } } as Record<
+    string,
+    { ahead: number; behind: number }
+  >,
   committedPaths: [] as string[],
   operation: null as string | null,
   conflicts: false,
@@ -134,6 +141,17 @@ mockIPC(
           gitVersion: 'git version 2.50.0',
           gitError: null,
         };
+      case 'remote_status': {
+        const project = state.projectCounts[args.path as string];
+        if (project) return { upstream: 'origin/main', ...project, fetched: !!args.fetch };
+        if (args.fetch && state.incoming) state.behind = state.incoming;
+        return {
+          upstream: state.upstream,
+          ahead: state.ahead,
+          behind: state.behind,
+          fetched: !!args.fetch,
+        };
+      }
       case 'repository':
         return {
           ...demoSnapshot,

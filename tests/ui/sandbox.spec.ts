@@ -487,3 +487,32 @@ test('stashes one file and leaves the other changes alone', async ({ page }) => 
   await dialog.getByRole('button', { name: 'Restore changes', exact: true }).click();
   await expect(board).toBeVisible();
 });
+
+test('background fetches show a project with commits to pull', async ({ page }) => {
+  await page.clock.install();
+  const errors = await openSample(page);
+  await page.locator('.repo-picker > summary').click();
+  const menu = page.locator('.repo-picker .menu-popover');
+  // The sample has a commit to push; runway-tools already knew of one to pull.
+  await expect(
+    menu.locator('.recent-menu-item', { hasText: 'idle-airways' }).getByRole('img'),
+  ).toHaveAccessibleName('1 commit to push');
+  const tools = menu.locator('.recent-menu-item', { hasText: 'runway-tools' });
+  await expect(tools.getByRole('img')).toHaveAccessibleName('1 commit to pull');
+  await page.screenshot({ path: 'test-results/project-counts.png' });
+
+  // The first background fetch of other projects finds the second commit.
+  await page.clock.runFor(30_000);
+  await expect(tools.getByRole('img')).toHaveAccessibleName('2 commits to pull');
+  // Hovering a badge explains it.
+  await tools.getByRole('img').hover();
+  await expect(page.getByRole('tooltip')).toHaveText('2 commits to pull');
+  await page.screenshot({ path: 'test-results/project-counts-fetched.png' });
+
+  // Nothing was pulled: opening it offers the pull, with the count.
+  await tools.click();
+  const sync = page.locator('.sync-primary');
+  await expect(sync).toContainText('Pull origin');
+  await expect(sync.getByRole('img', { name: '2 commits to pull' })).toBeVisible();
+  expect(errors).toEqual([]);
+});

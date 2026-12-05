@@ -1353,6 +1353,56 @@ summary::-webkit-details-marker {
     transparent 65%
   );
 }
+.launch-screen {
+  position: fixed;
+  inset: 0;
+  z-index: 10000;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  justify-content: center;
+  align-items: center;
+  background:
+    radial-gradient(
+      ellipse at 50% 45%,
+      color-mix(in srgb, var(--accent) 7.1%, transparent),
+      transparent 65%
+    ),
+    var(--tone-11151d);
+  transition: opacity 280ms ease;
+}
+.launch-screen-done {
+  opacity: 0;
+  pointer-events: none;
+}
+@media (prefers-reduced-motion: reduce) {
+  .launch-screen {
+    transition: none;
+  }
+}
+.launch-wordmark {
+  width: 380px;
+  max-width: 80vw;
+  height: auto;
+}
+.launch-wordmark-light,
+:root[data-theme='light'] .launch-wordmark-dark {
+  display: none;
+}
+:root[data-theme='light'] .launch-wordmark-light {
+  display: block;
+}
+.launch-screen p {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  margin: 0;
+  color: var(--muted);
+  font-size: 14px;
+}
+.launch-screen p svg {
+  color: var(--accent);
+}
 .welcome-card {
   width: 660px;
   max-width: 100%;
@@ -1480,7 +1530,7 @@ summary::-webkit-details-marker {
   font-size: 12px;
   font-weight: 500;
 }
-.recent-repo span {
+.recent-repo div > span {
   display: block;
   font-size: 10px;
   color: var(--tone-6e7f99);
@@ -3679,4 +3729,55 @@ button.blame-commit:hover {
 }
 .input-row.editor-path {
   margin-top: 10px;
+}
+
+/* Commits to pull and push, beside a project or on the sync button. */
+.sync-counts {
+  display: inline-flex;
+  flex-shrink: 0;
+  align-items: center;
+  gap: 6px;
+  margin-left: auto;
+  padding: 0 7px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--accent) 18%, transparent);
+  color: var(--accent);
+  font-size: 11px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  line-height: 1;
+  height: 18px;
+}
+.sync-counts > span {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  height: 100%;
+}
+.sync-counts svg {
+  display: block;
+  flex-shrink: 0;
+}
+/* Whole-pixel boxes (12px in an 18px pill) so digits and arrows never round apart. */
+.sync-counts b {
+  display: block;
+  height: 12px;
+  line-height: 12px;
+  font-weight: inherit;
+}
+.menu-popover .recent-menu-item {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.recent-menu-item > span:first-child {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.recent-repo > div {
+  flex: 1;
+}
+.sync-primary .sync-counts {
+  margin-left: 4px;
 }

@@ -7,6 +7,7 @@ import type {
   Diff,
   Environment,
   Mutation,
+  RemoteStatus,
   Settings,
   Snapshot,
   StashDetails,
@@ -38,6 +39,12 @@ export const api = {
   environment: () => invoke<Environment>('environment'),
   saveSettings: (settings: Settings) => invoke<void>('save_settings', { settings }),
   repository: (path: string) => invoke<Snapshot>('repository', { path }).then(sortFiles),
+  /**
+   * Ahead/behind counts for a project's branch. With `fetch`, first fetches every
+   * remote in the background, without credential prompts or touching the branch.
+   */
+  remoteStatus: (path: string, fetch: boolean) =>
+    invoke<RemoteStatus>('remote_status', { path, fetch }),
   history: (path: string, limit: number, reference?: string, file?: string) =>
     invoke<Commit[]>('history', { path, limit, reference: reference || null, file: file || null }),
   /** Commits on `reference` that HEAD does not have yet. */

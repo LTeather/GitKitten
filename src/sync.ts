@@ -69,3 +69,37 @@ export function syncAction(snapshot: Snapshot, preferredRemote = ''): SyncAction
     count: 0,
   };
 }
+
+/** How often the open repository and the other recent projects fetch by themselves. */
+export const CURRENT_FETCH_INTERVAL = 5 * 60_000;
+export const PROJECT_FETCH_INTERVAL = 15 * 60_000;
+
+const fetchKey = (root: string) => `gitkitten.fetch.${root}`;
+/** When a repository last fetched (ISO 8601), or an empty string. */
+export function lastFetched(root: string): string {
+  try {
+    return localStorage.getItem(fetchKey(root)) || '';
+  } catch {
+    return '';
+  }
+}
+export function recordFetch(root: string, when = new Date()): string {
+  const timestamp = when.toISOString();
+  try {
+    localStorage.setItem(fetchKey(root), timestamp);
+  } catch {
+    // The time is a convenience; ignore unavailable storage.
+  }
+  return timestamp;
+}
+
+/** A short description of commits to pull and push, for tooltips and labels. */
+export function countsLabel(ahead: number, behind: number): string {
+  const plural = (count: number) => (count === 1 ? 'commit' : 'commits');
+  return [
+    behind ? `${behind} ${plural(behind)} to pull` : '',
+    ahead ? `${ahead} ${plural(ahead)} to push` : '',
+  ]
+    .filter(Boolean)
+    .join(', ');
+}

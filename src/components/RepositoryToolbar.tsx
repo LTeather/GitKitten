@@ -1,13 +1,23 @@
-import { useLayoutEffect, useRef, useState, type MouseEvent, type ReactNode } from 'react';
+import {
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type MouseEvent,
+  type ReactNode,
+} from 'react';
 import { ArrowDown, ArrowUp, ChevronDown, FolderOpen, RefreshCw, Upload } from 'lucide-react';
-import type { Mutation, Reference, Snapshot } from '../types';
+import type { Mutation, Reference, RemoteStatus, Snapshot } from '../types';
 import { BranchPicker } from './BranchPicker';
 import { repositoryName } from '../paths';
-import { syncAction } from '../sync';
+import { lastFetched, recordFetch, syncAction } from '../sync';
+import { SyncCounts } from './SyncCounts';
 
 interface Props {
   snapshot: Snapshot;
   recentRepositories: string[];
+  /** Background-fetched counts for the other recent projects, by path. */
+  remoteStatus?: Record<string, RemoteStatus>;
   busy: boolean;
   fetching: boolean;
   onOpen: () => Promise<void>;
@@ -30,6 +40,7 @@ const BRAND_ICON = 80;
 export function RepositoryToolbar({
   snapshot,
   recentRepositories,
+  remoteStatus = {},
   busy,
   fetching,
   onOpen,
@@ -43,9 +54,9 @@ export function RepositoryToolbar({
   onRemotes,
 }: Props) {
   const [preferredRemote, setPreferredRemote] = useState('');
-  const [lastFetch, setLastFetch] = useState(
-    () => localStorage.getItem(`gitkitten.fetch.${snapshot.root}`) || '',
-  );
+  const [lastFetch, setLastFetch] = useState(() => lastFetched(snapshot.root));
+  // Background fetches record their time too; pick it up when the snapshot reloads.
+  useEffect(() => setLastFetch(lastFetched(snapshot.root)), [snapshot]);
   const state = syncAction(snapshot, preferredRemote);
   const blocked = busy || !!snapshot.operation;
   const SyncIcon =
@@ -64,9 +75,7 @@ export function RepositoryToolbar({
   async function run(request: Mutation) {
     if (await onMutate(request)) {
       if (['fetch', 'pull', 'pull_ff_only'].includes(request.action)) {
-        const timestamp = new Date().toISOString();
-        setLastFetch(timestamp);
-        localStorage.setItem(`gitkitten.fetch.${snapshot.root}`, timestamp);
+        setLastFetch(recordFetch(snapshot.root));
       }
     }
   }
@@ -111,8 +120,20 @@ export function RepositoryToolbar({
           <button onClick={onClone}>Clone repository…</button>
           {!!recentRepositories.length && <hr className="menu-divider" />}
           {recentRepositories.map((path) => (
-            <button key={path} data-tooltip={path} onClick={() => void onRecent(path)}>
-              {repositoryName(path)}
+            <button
+              key={path}
+              className="recent-menu-item"
+              data-tooltip={path}
+              onClick={() => void onRecent(path)}
+            >
+              <span>{repositoryName(path)}</span>
+              {path === snapshot.root ? (
+                <SyncCounts ahead={snapshot.ahead} behind={snapshot.behind} />
+              ) : (
+                remoteStatus[path] && (
+                  <SyncCounts ahead={remoteStatus[path].ahead} behind={remoteStatus[path].behind} />
+                )
+              )}
             </button>
           ))}
         </div>
@@ -140,6 +161,9 @@ export function RepositoryToolbar({
             <strong>{fetching ? 'Fetching…' : state.title}</strong>
             <small>{fetching ? 'Checking for remote changes' : detail}</small>
           </div>
+          {!fetching && state.action !== 'none' && (
+            <SyncCounts ahead={snapshot.ahead} behind={snapshot.behind} />
+          )}
         </button>
         <details className="sync-menu">
           <summary aria-label="Sync options">

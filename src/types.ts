@@ -68,6 +68,14 @@ export interface Snapshot {
   /** Each remote's fetch URL, by remote name. */
   remoteUrls: Record<string, string>;
 }
+/** A project's branch against its upstream, from a background fetch. */
+export interface RemoteStatus {
+  upstream: string | null;
+  ahead: number;
+  behind: number;
+  /** Whether this check reached the remote. */
+  fetched: boolean;
+}
 export interface Commit {
   oid: string;
   parents: string[];

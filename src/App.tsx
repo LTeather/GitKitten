@@ -6,12 +6,14 @@ import { AccountMenu } from './components/AccountMenu';
 import { CommandDialog, type Dialog } from './components/CommandDialog';
 import { RepositoryToolbar } from './components/RepositoryToolbar';
 import { Welcome } from './components/Welcome';
+import { LaunchScreen } from './components/LaunchScreen';
 import { CommitInspector } from './components/CommitInspector';
 import { CredentialPrompt } from './components/CredentialPrompt';
 import { TooltipLayer } from './components/TooltipLayer';
 import { useToast } from './components/Toasts';
 import { mutationSuccess } from './notifications';
 import { loadView, saveView } from './session';
+import { repositoryName } from './paths';
 import { normalizeAppearance, useAppearance } from './appearance';
 import { SettingsStore } from './settingsStore';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
@@ -27,6 +29,7 @@ import {
 import { api, desktop } from './api';
 import { useRepository } from './hooks/useRepository';
 import { useGitHubAuth } from './hooks/useGitHubAuth';
+import { useRemoteStatus } from './hooks/useRemoteStatus';
 import { useDismissMenus } from './hooks/useDismissMenus';
 import { useCommitSelection } from './hooks/useCommitSelection';
 import { selectableHunks } from './diff';
@@ -57,6 +60,9 @@ import {
   type Reference,
   type Settings,
 } from './types';
+
+/** How long the browser sandbox shows the launch screen on first load. */
+const SANDBOX_LAUNCH_MS = 1000;
 
 const initialEnvironment: Environment = {
   settings: {
@@ -94,6 +100,13 @@ export default function App() {
   );
   const repo = useRepository(reportError);
   const auth = useGitHubAuth();
+  const remoteStatus = useRemoteStatus({
+    enabled: !!auth.account && desktop,
+    current: repo.path,
+    projects: environment.settings.recentRepositories,
+    busy: !!repo.busy,
+    refresh: repo.refresh,
+  });
   const [selected, setSelected] = useState<string | null>(null);
   const [details, setDetails] = useState<CommitDetails | null>(null);
   const [file, setFile] = useState<FileSelection | null>(null);
@@ -108,6 +121,16 @@ export default function App() {
   // A remembered commit to select once its history has loaded.
   const pendingCommit = useRef<string | null>(null);
   const restored = useRef(false);
+  // While the desktop app restores the last repository, a loading screen stands in
+  // for the welcome screen so a returning session never flashes it.
+  const [launching, setLaunching] = useState(desktop);
+  // The browser sandbox also holds the launch screen briefly on first load, as a preview.
+  const [sandboxHold, setSandboxHold] = useState(inSandbox);
+  useEffect(() => {
+    if (!sandboxHold) return;
+    const timer = window.setTimeout(() => setSandboxHold(false), SANDBOX_LAUNCH_MS);
+    return () => window.clearTimeout(timer);
+  }, [sandboxHold]);
   const [sidebarTab, setSidebarTab] = useState<'changes' | 'branches'>('changes');
   // Signing out closes the open repository, so the account menu asks first.
   const [confirmSignOut, setConfirmSignOut] = useState(false);
@@ -177,7 +200,10 @@ export default function App() {
         setEnvironment(next);
         setEnvironmentLoaded(true);
       })
-      .catch((error) => reportError(errorMessage(error)));
+      .catch((error) => {
+        setLaunching(false);
+        reportError(errorMessage(error));
+      });
   }, [reportError]);
 
   useEffect(() => {
@@ -224,12 +250,14 @@ export default function App() {
     if (!desktop || restored.current || auth.checking) return;
     if (!auth.account || repo.path) {
       restored.current = true;
+      setLaunching(false);
       return;
     }
     if (!environmentLoaded) return;
     restored.current = true;
     const last = environment.settings.recentRepositories[0];
-    if (last) void openRepository(last);
+    if (!last) return setLaunching(false);
+    void openRepository(last).finally(() => setLaunching(false));
     // openRepository reads current state; this runs once per session.
   }, [environmentLoaded, auth.checking, auth.account, repo.path]);
 
@@ -597,8 +625,12 @@ export default function App() {
     </div>
   );
 
+  // Name the repository only once a signed-in session is known to reopen it.
+  const restoring = environmentLoaded && auth.account && environment.settings.recentRepositories[0];
+
   return (
     <div
+      inert={launching || sandboxHold}
       className="app-shell"
       style={
         {
@@ -626,6 +658,7 @@ export default function App() {
             key={snapshot.root}
             snapshot={snapshot}
             recentRepositories={environment.settings.recentRepositories}
+            remoteStatus={remoteStatus}
             busy={!!repo.busy}
             fetching={['fetch', 'pull', 'pull ff only'].includes(repo.busy)}
             onOpen={chooseRepository}
@@ -948,6 +981,7 @@ export default function App() {
         <Welcome
           auth={auth}
           recentRepositories={environment.settings.recentRepositories}
+          remoteStatus={remoteStatus}
           onOpen={chooseRepository}
           onClone={() => clone()}
           onInitialize={initializeRepository}
@@ -1140,6 +1174,10 @@ export default function App() {
       <CredentialPrompt onError={reportError} />
       <ContextMenu menu={menus.menu} onClose={menus.close} />
       <TooltipLayer />
+      <LaunchScreen
+        active={launching || sandboxHold}
+        label={restoring ? `Opening ${repositoryName(restoring)}…` : 'Loading…'}
+      />
     </div>
   );
 }

@@ -122,6 +122,17 @@ async fn repository(state: State<'_, AppState>, path: String) -> Result<git::Sna
     let git = state.git.clone();
     blocking(move || git.snapshot(&path)).await
 }
+/// Background fetch and ahead/behind counts for a project's current branch.
+#[tauri::command]
+async fn remote_status(
+    state: State<'_, AppState>,
+    path: String,
+    fetch: bool,
+) -> Result<git::RemoteStatus> {
+    github::require_sign_in()?;
+    let git = state.git.clone();
+    blocking(move || git.remote_status(&path, fetch)).await
+}
 #[tauri::command]
 async fn history(
     state: State<'_, AppState>,
@@ -508,6 +519,7 @@ pub fn run() {
             updater_configured,
             save_settings,
             repository,
+            remote_status,
             history,
             merge_count,
             blame,
