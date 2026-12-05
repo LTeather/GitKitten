@@ -1,4 +1,4 @@
-import { useState, type MouseEvent, type ReactNode } from 'react';
+import { useLayoutEffect, useRef, useState, type MouseEvent, type ReactNode } from 'react';
 import { ArrowDown, ArrowUp, ChevronDown, FolderOpen, RefreshCw, Upload } from 'lucide-react';
 import type { Mutation, Reference, Snapshot } from '../types';
 import { BranchPicker } from './BranchPicker';
@@ -22,6 +22,10 @@ interface Props {
   /** Sandbox badge and account menu, at the far end. */
   actions?: ReactNode;
 }
+
+/** Space the brand needs with its name, and as the cat alone (padding included). */
+const BRAND_FULL = 190;
+const BRAND_ICON = 80;
 
 export function RepositoryToolbar({
   snapshot,
@@ -67,8 +71,32 @@ export function RepositoryToolbar({
     }
   }
 
+  // Show the brand with its name when it fits, then just the cat, then nothing,
+  // measuring the space the other toolbar items leave.
+  const toolbar = useRef<HTMLDivElement>(null);
+  const hasBrand = !!brand;
+  const hasActions = !!actions;
+  const [brandFit, setBrandFit] = useState<'full' | 'icon' | 'none'>('full');
+  useLayoutEffect(() => {
+    const element = toolbar.current;
+    if (!element || !hasBrand) return;
+    const measure = () => {
+      const used = Array.from(element.children)
+        .filter((child) => !child.matches('.toolbar-brand, .toolbar-spacer'))
+        .reduce((sum, child) => sum + child.getBoundingClientRect().width, 0);
+      const free = element.clientWidth - used;
+      setBrandFit(free >= BRAND_FULL ? 'full' : free >= BRAND_ICON ? 'icon' : 'none');
+    };
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(element);
+    Array.from(element.children).forEach((child) => observer.observe(child));
+    return () => observer.disconnect();
+    // Whether they exist, not their identity: App re-creates them each render.
+  }, [hasBrand, hasActions]);
+
   return (
-    <div className="workspace-toolbar desktop-toolbar">
+    <div className="workspace-toolbar desktop-toolbar" ref={toolbar}>
       <details className="repo-picker">
         <summary>
           <FolderOpen size={18} />
@@ -176,7 +204,9 @@ export function RepositoryToolbar({
           </div>
         </details>
       </div>
-      {brand && <div className="toolbar-brand">{brand}</div>}
+      {brand && brandFit !== 'none' && (
+        <div className={`toolbar-brand ${brandFit === 'icon' ? 'icon-only' : ''}`}>{brand}</div>
+      )}
       <div className="toolbar-spacer" />
       {actions && <div className="toolbar-actions">{actions}</div>}
     </div>

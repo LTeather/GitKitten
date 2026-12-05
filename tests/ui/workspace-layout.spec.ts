@@ -202,3 +202,29 @@ test('the default branch leads the branch lists and the branch dropdown', async 
     clip: { x: 300, y: 40, width: 520, height: 320 },
   });
 });
+
+test('the toolbar shows the logo with its name, then just the cat, then nothing', async ({
+  page,
+}) => {
+  await openWorkspace(page);
+  const brand = page.locator('.toolbar-brand');
+  const name = brand.locator('.brand > span').first();
+  const cat = brand.locator('img');
+  await expect(name).toBeVisible();
+  expect((await cat.boundingBox())!.height).toBe(34);
+  await page.setViewportSize({ width: 1070, height: 920 });
+  await expect(name).toBeHidden();
+  await expect(cat).toBeVisible();
+  // At the narrowest layout, a wider sidebar leaves no room even for the cat.
+  await page.setViewportSize({ width: 1000, height: 920 });
+  const handle = (await page.getByRole('separator', { name: 'Resize sidebar' }).boundingBox())!;
+  await page.mouse.move(handle.x + 2, handle.y + 200);
+  await page.mouse.down();
+  await page.mouse.move(handle.x + 130, handle.y + 200, { steps: 4 });
+  await page.mouse.up();
+  await expect(brand).toHaveCount(0);
+  // The account menu stays reachable however narrow the window gets.
+  await expect(page.getByRole('button', { name: 'Account menu', exact: true })).toBeVisible();
+  await page.setViewportSize({ width: 1440, height: 920 });
+  await expect(name).toBeVisible();
+});

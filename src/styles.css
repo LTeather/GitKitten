@@ -148,8 +148,12 @@ kbd {
   padding: 0 18px;
 }
 .toolbar-brand .brand img {
-  width: 26px;
-  height: 26px;
+  width: 34px;
+  height: 34px;
+}
+/* When space runs short the name goes first, leaving the cat. */
+.toolbar-brand.icon-only .brand > span {
+  display: none;
 }
 .toolbar-brand .brand > span:first-of-type {
   font-size: 17px;
