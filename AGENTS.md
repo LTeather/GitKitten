@@ -59,6 +59,7 @@ branch exploration; preserve that direction and GitKitten's own branding.
 | `src-tauri/src/github.rs`                                               | GitHub device OAuth, API access and OS-vault storage           |
 | `src-tauri/src/credentials.rs`                                          | Authenticated loopback ASKPASS bridge                          |
 | `src-tauri/src/selected_commit.rs`                                      | Temporary-index commits and preservation of unchecked staging  |
+| `src-tauri/src/history_tools.rs`                                        | Operation undo, bisect, patches and Trash-backed discards      |
 | `src-tauri/src/conflicts.rs`                                            | Conflict reads, stale-content guards and resolution writes     |
 | `src-tauri/src/image_preview.rs`, `src-tauri/src/file_actions.rs`       | Bounded image previews and validated file actions              |
 | `src-tauri/src/repository_watch.rs`                                     | Debounced repository and linked-worktree watching              |
@@ -102,7 +103,11 @@ branch exploration; preserve that direction and GitKitten's own branding.
   entries use validated commit IDs. Preserve existing local PR branches on checkout;
   fetched PR updates remain available through remote refs for an explicit merge.
 - Amend, undo, reset and reword must retain the backend's remote-reachability and
-  expected-HEAD guards. Keep selected-file stashes and stash identity checks,
+  expected-HEAD guards. The operation undo journal (`history_tools.rs`) must keep
+  checking that its entry still applies, use `reset --keep`/`--soft` only, and refuse
+  to drop pushed commits. Whole-file discards go to the system Trash first; tests
+  must set `trash_dir` (see `test_service`) rather than use the real Trash. Patches
+  are applied atomically with `git apply` from stdin, never with `--unsafe-paths`. Keep selected-file stashes and stash identity checks,
   validated remotes/tag operations, worktree restrictions and large-file warnings.
 - Background fetches refresh tracking refs, never pull or rewrite working files.
   Preserve per-repository mutation locking and the expected OID on force-push

@@ -1033,7 +1033,8 @@ summary::-webkit-details-marker {
   font-size: 10px;
   text-align: left;
   overflow-wrap: anywhere;
-  padding: 10px 20px;
+  min-height: 33px;
+  padding: 4px 20px;
 }
 .diff-viewer {
   height: var(--diff-height, 45%);
@@ -2009,7 +2010,7 @@ summary::-webkit-details-marker {
   align-items: center;
   /* Match .change-item so the checkboxes and labels line up in one column. */
   gap: 9px;
-  padding: 10px 10px 10px 14px;
+  padding: 7px 10px 7px 14px;
   border-left: 2px solid transparent;
   border-bottom: 1px solid var(--line);
   background: var(--tone-1c2230);
@@ -2069,7 +2070,7 @@ input[type='checkbox']:disabled {
   justify-content: flex-start;
   flex: 1;
   min-width: 0;
-  padding: 9px 0;
+  padding: 5px 0;
   border-radius: 0;
   font-size: 10px;
 }
@@ -2101,7 +2102,7 @@ input[type='checkbox']:disabled {
   color: var(--tone-bdc8da);
 }
 .change-item > button:not(.change-file) {
-  padding: 3px;
+  padding: 2px;
 }
 .file-added {
   color: var(--tone-8cc6a9);
@@ -4216,12 +4217,13 @@ button.blame-commit:hover {
 .diff-options {
   display: flex;
   align-items: center;
-  gap: 10px;
-  font-size: 11px;
+  gap: 8px;
+  font-size: 10px;
+  color: var(--tone-aeb9cc);
   label {
     display: flex;
     align-items: center;
-    gap: 5px;
+    gap: 4px;
     white-space: nowrap;
   }
   input {
@@ -4232,8 +4234,8 @@ button.blame-commit:hover {
     height: 30px;
   }
   input[type='checkbox'] {
-    width: 14px;
-    height: 14px;
+    width: 12px;
+    height: 12px;
     margin: 0;
     padding: 0;
   }
@@ -4652,4 +4654,65 @@ button.blame-commit:hover {
   background: color-mix(in srgb, var(--accent) 25%, transparent);
   border-bottom: 1px solid var(--accent);
   border-radius: 2px;
+}
+
+/* Commits picked with Ctrl/Shift-click for actions on several at once. */
+.commit-row.picked {
+  background: color-mix(in srgb, var(--accent) 16%, transparent) !important;
+  border-left-color: var(--accent);
+  box-shadow: inset 3px 0 0 var(--accent);
+}
+
+/* A git bisect in progress: what to test next, and the marks. */
+.bisect-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 7px 15px;
+  font-size: 12px;
+  color: var(--tone-c8d0df);
+  background: color-mix(in srgb, var(--accent) 12%, var(--tone-202735));
+  border-bottom: 1px solid var(--line);
+  p {
+    margin: 0;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+}
+.bisect-actions {
+  display: flex;
+  flex-shrink: 0;
+  gap: 6px;
+  button {
+    padding: 4px 10px;
+  }
+}
+
+.patch-dialog textarea {
+  font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+  font-size: 11px;
+  white-space: pre;
+}
+.tag-dialog textarea {
+  resize: vertical;
+}
+.patch-source {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  small {
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    color: var(--tone-7c8aa1);
+  }
+  button {
+    margin-left: auto;
+    padding: 4px 10px;
+  }
 }

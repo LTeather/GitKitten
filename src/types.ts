@@ -71,6 +71,27 @@ export interface Snapshot {
   remoteUrls: Record<string, string>;
   /** Changed files over 50 MB that Git LFS does not store, largest first. */
   largeFiles?: { path: string; size: number }[];
+  /** A `git bisect` session in progress. */
+  bisect?: Bisect | null;
+  /** The last operation that can be undone, while it still applies. */
+  undo?: UndoInfo | null;
+}
+/** A bisect: which commits are marked, and how many could still be the first bad one. */
+export interface Bisect {
+  bad: string | null;
+  good: string[];
+  skipped: string[];
+  remaining: number;
+  /** Set once only one candidate is left. */
+  firstBad: string | null;
+  /** The commit checked out for testing. */
+  current: string | null;
+}
+/** An undo the backend recorded; send `id` back with the `undo` action. */
+export interface UndoInfo {
+  id: string;
+  label: string;
+  detail: string;
 }
 /** A project's branch against its upstream, from a background fetch. */
 export interface RemoteStatus {
@@ -158,6 +179,8 @@ export interface Mutation {
   tags?: string[];
   /** For rebase_interactive: commits after `base`, oldest first. */
   plan?: { action: 'pick' | 'squash' | 'fixup' | 'drop'; oid: string }[];
+  /** For cherry_pick_many: full commit IDs, oldest first. */
+  oids?: string[];
 }
 /**
  * Two branches compared like a pull request: commits only `head` has (ahead),

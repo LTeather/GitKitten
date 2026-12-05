@@ -44,7 +44,10 @@ is built with React and TypeScript, backed by Rust and Tauri 2.
 | Amend the last commit or reset to an earlier one while unpushed          | Credit co-authors; GitHub-verified commits are marked     | Stash just the files you choose                      |
 
 Compare branches from their context menu, drag commits onto the current branch to
-cherry-pick, or drag a branch to merge. Worktrees can be added, opened and removed;
+cherry-pick, or drag a branch to merge. Pick several commits to cherry-pick them
+together, undo your last merge, rebase, reset or branch deletion, bisect to find the
+commit that broke something, copy and apply patches, and search history for commits
+that changed some text. Discarded files go to the Recycle Bin or Trash. Worktrees can be added, opened and removed;
 the linked-repository tools also show submodule status and download Git LFS files.
 
 The **Changes** tab puts file selection, filtering and commit messages beside the

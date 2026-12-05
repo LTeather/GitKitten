@@ -211,6 +211,7 @@ mod tests {
             amend: false,
             tags: vec![],
             plan: vec![],
+            ..Default::default()
         }
     }
 

@@ -129,9 +129,34 @@ interface Stages {
 }
 type Operation =
   | { kind: 'merge'; other: string; label: string }
-  | { kind: 'cherry-pick'; oid: string }
+  /** `rest` are later commits of a multi-commit pick; `orig` is HEAD before it. */
+  | { kind: 'cherry-pick'; oid: string; rest?: string[]; orig?: string }
   | { kind: 'revert'; oid: string }
   | { kind: 'rebase'; branch: string; orig: string; todo: string[]; stopped: string };
+
+/** What the last undoable operation changed, like GitKitten's backend journal. */
+type UndoEntry = { id: string; label: string } & (
+  | { kind: 'head'; branch: string; before: string; after: string; soft: boolean; pulled: boolean }
+  | { kind: 'branch'; name: string; oid: string }
+  | { kind: 'tag'; name: string; oid: string; message?: string }
+);
+/** Mutations that move the current branch, with the undo label for each. */
+const UNDO_LABELS: Record<string, (value: string) => string> = {
+  merge: (value) => `merge ${value}`,
+  pull: () => 'pull',
+  pull_ff_only: () => 'pull',
+  cherry_pick: () => 'cherry-pick',
+  cherry_pick_many: () => 'cherry-pick',
+  revert: () => 'revert',
+  rebase: (value) => `rebase onto ${value}`,
+  rebase_interactive: () => 'rewrite of commits',
+  commit_reword: () => 'message edit',
+  reset_to: () => 'reset',
+};
+let undoIds = 0;
+/** How often `needle` occurs in `text`, as `git log -S` compares. */
+const occurrences = (text: string | undefined, needle: string) =>
+  text ? text.toLowerCase().split(needle).length - 1 : 0;
 
 const revertMessage = (commit: StoredCommit) =>
   `Revert "${subject(commit.message)}"\n\nThis reverts commit ${commit.oid}.`;
@@ -160,6 +185,17 @@ export class SandboxRepo {
   worktree: Tree = {};
   conflicts = new Map<string, Stages>();
   operation: Operation | null = null;
+  /** Annotated tags' messages, by tag name. */
+  tagMessages = new Map<string, string>();
+  undoEntry: UndoEntry | null = null;
+  bisectState: {
+    bad: string;
+    good: string[];
+    skipped: string[];
+    /** Where HEAD was before bisecting, to return to on reset. */
+    branch: string | null;
+    orig: string;
+  } | null = null;
   stashes: { message: string; index: Tree; worktree: Tree; base?: Tree; oid?: string }[] = [];
   upstreams = new Map<string, string>();
   remote: RemoteServer | null = null;
@@ -323,6 +359,8 @@ export class SandboxRepo {
       unpushed: this.unpushed(),
       defaultBranch: this.remote?.defaultBranch ?? null,
       recentBranches: this.recent.filter((name) => this.refs.has(`refs/heads/${name}`)).slice(0, 5),
+      bisect: this.bisectSnapshot(),
+      undo: this.undoSnapshot(),
     };
   }
 
@@ -430,10 +468,22 @@ export class SandboxRepo {
    * Like git log --fixed-strings --grep/--author over every ref, plus an
    * abbreviated commit ID: matches beyond the loaded history, newest first.
    */
-  search(query: string): Commit[] {
+  search(query: string, content = false): Commit[] {
     const needle = query.trim().toLowerCase();
     if (!needle) return [];
     const all = this.history(Number.MAX_SAFE_INTEGER);
+    if (content)
+      // Like git log -S: commits that change how often the text occurs in a file.
+      return all
+        .filter((commit) => {
+          const stored = this.store.get(commit.oid);
+          const parent = stored.parents[0] ? this.store.get(stored.parents[0]).tree : {};
+          const paths = new Set([...Object.keys(parent), ...Object.keys(stored.tree)]);
+          return [...paths].some(
+            (path) => occurrences(parent[path], needle) !== occurrences(stored.tree[path], needle),
+          );
+        })
+        .slice(0, 200);
     const id = /^[0-9a-f]{4,40}$/.test(needle);
     return all
       .filter((commit) => {
@@ -1075,7 +1125,320 @@ ${commit.message.trimEnd()}
 
   // ----- mutations ---------------------------------------------------------
 
+  /** Run a mutation, remembering how to undo it like the backend's journal. */
   mutate(request: Mutation): string {
+    if (request.action === 'undo') return this.undo(request.value ?? '');
+    const value = request.value ?? '';
+    const label = UNDO_LABELS[request.action]?.(value);
+    const branch = this.branch();
+    const before = this.headOid();
+    const deleted =
+      request.action === 'branch_delete'
+        ? this.refs.get(`refs/heads/${value}`)
+        : request.action === 'tag_delete'
+          ? this.refs.get(`refs/tags/${value}`)
+          : undefined;
+    const message = this.tagMessages.get(value);
+    const output = this.mutateOnce(request);
+    const id = String(++undoIds);
+    if (label && branch && before) {
+      const after = this.headOid();
+      this.undoEntry =
+        !this.operation && this.branch() === branch && after && after !== before
+          ? {
+              id,
+              label,
+              kind: 'head',
+              branch,
+              before,
+              after,
+              soft: request.action === 'reset_to',
+              pulled: request.action.startsWith('pull'),
+            }
+          : null;
+    } else if (deleted && request.action === 'branch_delete')
+      this.undoEntry = {
+        id,
+        label: `deletion of branch ${value}`,
+        kind: 'branch',
+        name: value,
+        oid: deleted,
+      };
+    else if (deleted)
+      this.undoEntry = {
+        id,
+        label: `deletion of tag ${value}`,
+        kind: 'tag',
+        name: value,
+        oid: deleted,
+        message,
+      };
+    return output;
+  }
+
+  private undoApplies(entry: UndoEntry) {
+    if (entry.kind === 'head')
+      return (
+        this.branch() === entry.branch &&
+        this.refs.get(`refs/heads/${entry.branch}`) === entry.after
+      );
+    return !this.refs.has(`refs/${entry.kind === 'branch' ? 'heads' : 'tags'}/${entry.name}`);
+  }
+  private undoSnapshot(): Snapshot['undo'] {
+    const entry = this.undoEntry;
+    if (!entry || !this.undoApplies(entry)) return null;
+    return {
+      id: entry.id,
+      label: entry.label,
+      detail:
+        entry.kind === 'head'
+          ? `Moves ${entry.branch} back to ${short(entry.before)}. Your working changes are kept.`
+          : entry.kind === 'branch'
+            ? `Recreates ${entry.name} at ${short(entry.oid)}.`
+            : `Recreates the local tag ${entry.name}.`,
+    };
+  }
+  private undo(id: string): string {
+    const entry = this.undoEntry;
+    if (!entry || entry.id !== id)
+      return fail('There is nothing to undo. Refresh and try again.', 'stale_request');
+    if (this.operation)
+      fail('Finish or abort the current Git operation first.', 'operation_in_progress');
+    if (!this.undoApplies(entry))
+      fail('The repository changed since then, so this can no longer be undone.', 'stale_request');
+    if (entry.kind === 'head') {
+      const forward = this.store.isAncestor(entry.after, entry.before);
+      const pushed = [...this.refs].some(
+        ([name, oid]) =>
+          name.startsWith('refs/remotes/') && this.store.isAncestor(entry.after, oid),
+      );
+      if (!entry.pulled && !forward && pushed)
+        fail(
+          'This has already been pushed. Revert it instead, so everyone keeps the same history.',
+          'already_pushed',
+        );
+      // --soft keeps the index; otherwise --keep carries local changes along.
+      if (!entry.soft) this.checkoutTree(this.store.get(entry.before).tree);
+      this.setHead(entry.before);
+    } else if (entry.kind === 'branch') this.refs.set(`refs/heads/${entry.name}`, entry.oid);
+    else {
+      this.refs.set(`refs/tags/${entry.name}`, entry.oid);
+      if (entry.message) this.tagMessages.set(entry.name, entry.message);
+    }
+    this.undoEntry = null;
+    return '';
+  }
+
+  // ----- bisect ------------------------------------------------------------
+
+  /** Commits that could still be the first bad one. */
+  private bisectCandidates(): Set<string> {
+    const state = this.bisectState;
+    if (!state || !state.good.length) return new Set();
+    const candidates = this.store.ancestors(state.bad);
+    for (const good of state.good)
+      for (const oid of this.store.ancestors(good)) candidates.delete(oid);
+    return candidates;
+  }
+  private bisectSnapshot(): Snapshot['bisect'] {
+    const state = this.bisectState;
+    if (!state) return null;
+    const candidates = this.bisectCandidates();
+    return {
+      bad: state.bad,
+      good: [...state.good],
+      skipped: [...state.skipped],
+      remaining: candidates.size,
+      firstBad: candidates.size === 1 ? state.bad : null,
+      current: this.headOid(),
+    };
+  }
+  /** Check out the candidate that best halves the rest, like git bisect. */
+  private bisectNext(): string {
+    const state = this.bisectState!;
+    const candidates = this.bisectCandidates();
+    if (candidates.size <= 1)
+      return `${state.bad} is the first bad commit\n${subject(this.store.get(state.bad).message)}`;
+    let best: string | null = null;
+    let score = Infinity;
+    for (const oid of candidates) {
+      if (state.skipped.includes(oid) || oid === state.bad) continue;
+      const below = [...this.store.ancestors(oid)].filter((item) => candidates.has(item)).length;
+      const distance = Math.abs(below - candidates.size / 2);
+      if (distance < score) [best, score] = [oid, distance];
+    }
+    if (!best) return 'There are only skipped commits left to test.';
+    this.checkoutTree(this.store.get(best).tree);
+    this.head = { detached: best };
+    const left = candidates.size - 1;
+    return `Bisecting: ${left} revisions left to test after this (roughly ${Math.max(0, Math.ceil(Math.log2(left + 1)) - 1)} steps)`;
+  }
+  private bisect(request: Mutation): string {
+    const value = request.value ?? '';
+    if (request.action === 'bisect_start') {
+      if (this.bisectState) fail('A bisect is already in progress.', 'invalid_request');
+      if (this.status().some((file) => file.index !== '?'))
+        fail('Commit or stash your changes before bisecting.', 'invalid_request');
+      const bad =
+        request.base ??
+        this.headOid() ??
+        fail('This repository has no commits.', 'invalid_request');
+      for (const oid of [value, bad])
+        if (!/^[0-9a-f]{40}$/.test(oid) || !this.store.commits.has(oid))
+          fail('Expected a full commit object ID', 'invalid_oid');
+      if (value === bad || !this.store.isAncestor(value, bad))
+        fail(
+          'Choose a good commit that is older than the bad one, on the same history.',
+          'invalid_request',
+        );
+      this.bisectState = {
+        bad,
+        good: [value],
+        skipped: [],
+        branch: this.branch(),
+        orig: this.headOid()!,
+      };
+      return this.bisectNext();
+    }
+    const state = this.bisectState ?? fail('No bisect is in progress.', 'invalid_request');
+    const current = this.headOid()!;
+    switch (request.action) {
+      case 'bisect_good':
+        state.good.push(current);
+        return this.bisectNext();
+      case 'bisect_bad':
+        state.bad = current;
+        return this.bisectNext();
+      case 'bisect_skip':
+        state.skipped.push(current);
+        return this.bisectNext();
+      case 'bisect_reset': {
+        const target = state.branch ? this.refs.get(`refs/heads/${state.branch}`)! : state.orig;
+        this.checkoutTree(this.store.get(target).tree);
+        this.head = state.branch ? { branch: state.branch } : { detached: target };
+        this.bisectState = null;
+        return '';
+      }
+    }
+    return fail('Unsupported Git operation', 'invalid_request');
+  }
+
+  // ----- patches -----------------------------------------------------------
+
+  /** A commit as `git format-patch -1 --stdout` writes it. */
+  formatPatch(oid: string): string {
+    if (!/^[0-9a-f]{40}$/.test(oid) || !this.store.commits.has(oid))
+      fail('Expected a full commit object ID', 'invalid_oid');
+    const commit = this.store.get(oid);
+    if (commit.parents.length > 1)
+      fail('Merge commits cannot be exported as a patch.', 'invalid_request');
+    const base = commit.parents[0] ? this.store.get(commit.parents[0]).tree : {};
+    const paths = [...new Set([...Object.keys(base), ...Object.keys(commit.tree)])].sort();
+    const diff = paths
+      .map((path) => patch(path, base[path] ?? null, commit.tree[path] ?? null))
+      .join('');
+    const [first, ...body] = commit.message.split('\n');
+    const description = body.join('\n').trim();
+    return [
+      `From ${oid} Mon Sep 17 00:00:00 2001`,
+      `From: ${commit.author} <${commit.email}>`,
+      `Date: ${new Date(commit.date).toUTCString()}`,
+      `Subject: [PATCH] ${first}`,
+      '',
+      ...(description ? [description, ''] : []),
+      '---',
+      diff,
+    ].join('\n');
+  }
+  /** Apply a patch to the working files, all or nothing, like `git apply`. */
+  private applyPatch(text: string): string {
+    if (text.length > 5 * 1024 * 1024) fail('Patches are limited to 5 MB.', 'too_large');
+    if (!/(^|\n)diff --git /.test(text))
+      fail('Paste a patch made by Git: it should contain diff --git lines.', 'invalid_request');
+    const failed = (why: string): never =>
+      fail(
+        `The patch does not apply to your files, so nothing was changed. ${why}`,
+        'patch_failed',
+      );
+    const results = new Map<string, string | null>();
+    for (const section of text
+      .split(/^(?=diff --git )/m)
+      .filter((part) => part.startsWith('diff --git '))) {
+      const rows = section.split('\n');
+      const path =
+        /^diff --git a\/(.+) b\/\1$/.exec(rows[0])?.[1] ?? failed('Unreadable file header.');
+      if (path.startsWith('/') || path.split('/').some((part) => part === '..' || part === '.git'))
+        failed(`${path}: outside the repository.`);
+      const created = rows.includes('--- /dev/null');
+      const removed = rows.includes('+++ /dev/null');
+      const current = this.worktree[path];
+      if (created ? current !== undefined : current === undefined)
+        failed(`${path}: ${created ? 'already exists' : 'does not exist'} in the working tree.`);
+      const file = lines(current ?? '');
+      const out: string[] = [];
+      let at = 0;
+      for (let i = 0; i < rows.length; i++) {
+        const header = /^@@ -(\d+)(?:,(\d+))? \+\d+(?:,\d+)? @@/.exec(rows[i]);
+        if (!header) continue;
+        const old: string[] = [];
+        const next: string[] = [];
+        let last = '';
+        for (
+          i++;
+          i < rows.length && /^[ +\-\\]/.test(rows[i]) && !rows[i].startsWith('diff ');
+          i++
+        ) {
+          const row = rows[i];
+          if (row.startsWith('\\')) {
+            // "\ No newline at end of file" applies to the line before it.
+            if (last !== '+') old[old.length - 1] = old[old.length - 1]?.replace(/\n$/, '');
+            if (last !== '-') next[next.length - 1] = next[next.length - 1]?.replace(/\n$/, '');
+            continue;
+          }
+          last = row[0];
+          if (row[0] !== '+') old.push(`${row.slice(1)}\n`);
+          if (row[0] !== '-') next.push(`${row.slice(1)}\n`);
+        }
+        i--;
+        const start = Math.max(0, Number(header[1]) - (old.length ? 1 : 0));
+        if (start < at || old.some((line, k) => file[start + k] !== line))
+          failed(`${path}: the changed lines do not match.`);
+        out.push(...file.slice(at, start), ...next);
+        at = start + old.length;
+      }
+      out.push(...file.slice(at));
+      results.set(path, removed ? null : out.join(''));
+    }
+    for (const [path, content] of results)
+      if (content === null) delete this.worktree[path];
+      else this.worktree[path] = content;
+    return '';
+  }
+
+  /** Pick commits in order; a conflict stops with the rest remembered, like Git's sequencer. */
+  private cherryPick(oids: string[], orig = this.headOid()!): string {
+    for (const [index, oid] of oids.entries()) {
+      const commit = this.store.get(oid);
+      const result = this.pick(oid, this.headTree());
+      const conflict = this.applyMerge(
+        result,
+        `error: could not apply ${short(oid)}... ${subject(commit.message)}`,
+      );
+      if (conflict) {
+        this.operation = { kind: 'cherry-pick', oid, rest: oids.slice(index + 1), orig };
+        fail(conflict);
+      }
+      if (sameTree(result.tree, this.headTree()))
+        fail('The previous cherry-pick is now empty, possibly due to conflict resolution.');
+      this.commit(result.tree, commit.message, [this.headOid()!], {
+        name: commit.author,
+        email: commit.email,
+      });
+    }
+    return '';
+  }
+
+  private mutateOnce(request: Mutation): string {
     const value = request.value ?? '';
     const paths = request.paths ?? [];
     const allowed = [
@@ -1104,6 +1467,8 @@ ${commit.message.trimEnd()}
       return request.base;
     };
 
+    if (request.action.startsWith('bisect_')) return this.bisect(request);
+    if (request.action === 'patch_apply') return this.applyPatch(value);
     if (request.changes) {
       if (
         !['checkout', 'checkout_remote', 'checkout_detached', 'branch_create'].includes(
@@ -1558,12 +1923,17 @@ error: failed to push some refs`,
         }
         return '';
       }
-      case 'tag_create':
+      case 'tag_create': {
         if (this.refs.has(`refs/tags/${value}`)) fail(`fatal: tag '${value}' already exists`);
         this.refs.set(`refs/tags/${value}`, start() ?? head());
+        // A message makes an annotated tag.
+        const message = request.target?.trim();
+        if (message) this.tagMessages.set(value, message);
         return '';
+      }
       case 'tag_delete':
         if (!this.refs.delete(`refs/tags/${value}`)) fail(`error: tag '${value}' not found.`);
+        this.tagMessages.delete(value);
         return '';
       case 'fetch':
         return this.fetch();
@@ -1603,28 +1973,22 @@ error: failed to push some refs`,
           'External merge tools are not available in the browser sandbox. Use the conflict editor.',
           'invalid_request',
         );
-      case 'cherry_pick': {
-        if (!/^[0-9a-f]{40}$/.test(value)) fail('Expected a full commit object ID', 'invalid_oid');
-        const commit = this.store.get(value);
-        if (commit.parents.length > 1)
-          fail('Merge commits cannot be cherry-picked in GitKitten.', 'invalid_request');
-        this.requireClean('cherry-pick');
-        const result = this.pick(value, this.headTree());
-        const conflict = this.applyMerge(
-          result,
-          `error: could not apply ${short(value)}... ${subject(commit.message)}`,
-        );
-        if (conflict) {
-          this.operation = { kind: 'cherry-pick', oid: value };
-          fail(conflict);
+      case 'cherry_pick':
+      case 'cherry_pick_many': {
+        const oids = request.action === 'cherry_pick' ? [value] : (request.oids ?? []);
+        if (!oids.length || oids.length > 100)
+          fail('Choose between 1 and 100 commits to cherry-pick.', 'invalid_request');
+        if (new Set(oids).size !== oids.length)
+          fail('Each commit can be picked once.', 'invalid_request');
+        for (const oid of oids) {
+          if (!/^[0-9a-f]{40}$/.test(oid) || !this.store.commits.has(oid))
+            fail('Expected a full commit object ID', 'invalid_oid');
+          if (this.store.get(oid).parents.length !== 1)
+            fail('Merge and root commits cannot be cherry-picked in GitKitten.', 'invalid_request');
         }
-        if (sameTree(result.tree, this.headTree()))
-          fail('The previous cherry-pick is now empty, possibly due to conflict resolution.');
-        this.commit(result.tree, commit.message, [head()], {
-          name: commit.author,
-          email: commit.email,
-        });
-        return '';
+        this.requireClean('cherry-pick');
+        head();
+        return this.cherryPick(oids);
       }
       case 'revert': {
         if (!/^[0-9a-f]{40}$/.test(value)) fail('Expected a full commit object ID', 'invalid_oid');
@@ -1677,6 +2041,8 @@ error: failed to push some refs`,
             this.refs.set(`refs/heads/${op.branch}`, op.orig);
             this.head = { branch: op.branch };
           }
+          // Aborting a sequence of picks returns to where it started.
+          if (op.kind === 'cherry-pick' && op.orig) this.setHead(op.orig);
           this.operation = null;
           this.reset(this.headTree(), keep);
           return '';
@@ -1690,6 +2056,8 @@ error: failed to push some refs`,
           this.reset(this.headTree());
           if (op.kind === 'rebase') return this.continueRebase(op);
           this.operation = null;
+          if (op.kind === 'cherry-pick' && op.rest?.length)
+            return this.cherryPick(op.rest, op.orig);
           return '';
         }
         if (this.conflicts.size)
@@ -1716,6 +2084,7 @@ error: failed to push some refs`,
           fail('The previous cherry-pick is now empty. Skip it to continue.');
         if (op.kind === 'rebase') return this.continueRebase(op);
         this.operation = null;
+        if (op.kind === 'cherry-pick' && op.rest?.length) return this.cherryPick(op.rest, op.orig);
         return '';
       }
       case 'conflict_resolve':

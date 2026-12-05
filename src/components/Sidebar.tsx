@@ -9,6 +9,7 @@ import {
   Plus,
   FolderGit2,
   FolderTree,
+  FileDiff,
   Github,
   Trash2,
 } from 'lucide-react';
@@ -28,6 +29,7 @@ interface Props {
   onGitHub: () => void;
   onRemotes?: () => void;
   onLinked?: () => void;
+  onApplyPatch?: () => void;
 }
 
 type SectionId = 'local' | 'remotes' | 'tags' | 'stashes';
@@ -94,6 +96,7 @@ export function Sidebar({
   onGitHub,
   onRemotes,
   onLinked,
+  onApplyPatch,
 }: Props) {
   // The default branch leads each list, so it is always easy to find.
   const local = defaultFirst(
@@ -166,6 +169,12 @@ export function Sidebar({
         <button className="nav-item" onClick={onLinked}>
           <FolderTree size={16} />
           Worktrees &amp; submodules
+        </button>
+      )}
+      {onApplyPatch && (
+        <button className="nav-item" onClick={onApplyPatch}>
+          <FileDiff size={16} />
+          Apply patch…
         </button>
       )}
       <Section

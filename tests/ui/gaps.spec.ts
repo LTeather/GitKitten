@@ -154,8 +154,8 @@ test('pushes a new tag with the branch, like GitHub Desktop', async ({ page }) =
   const sync = page.locator('.sync-primary');
   await page.getByRole('button', { name: /Add an arrivals board/ }).click({ button: 'right' });
   await page.getByRole('menuitem', { name: 'Create tag…' }).click();
-  await page.getByRole('dialog').getByRole('textbox').fill('v0.9.0');
-  await page.getByRole('button', { name: 'Continue' }).click();
+  await page.getByRole('dialog').getByRole('textbox', { name: 'Tag name' }).fill('v0.9.0');
+  await page.getByRole('button', { name: 'Create tag' }).click();
   await expect(toast(page, 'Created tag v0.9.0.')).toBeVisible();
   // The sample has incoming commits, so pull first; the tag still waits.
   await page.locator('.sync-menu > summary').click();

@@ -118,8 +118,11 @@ export const api = {
   commitGitHub: (owner: string, repo: string, oid: string) =>
     invoke<CommitGitHub>('commit_github', { owner, repo, oid }),
   /** Commits anywhere in history matching a message, author or ID, newest first. */
-  searchHistory: (path: string, query: string) =>
-    invoke<Commit[]>('search_history', { path, query }),
+  /** Commits matching a message, author or ID; with `content`, commits that added or removed the text. */
+  searchHistory: (path: string, query: string, content = false) =>
+    invoke<Commit[]>('search_history', { path, query, content }),
+  /** A commit as a `git format-patch` email patch. */
+  commitPatch: (path: string, oid: string) => invoke<string>('commit_patch', { path, oid }),
   /** Tags on the current branch's history that its remote does not have. */
   unpushedTags: (path: string) => invoke<string[]>('unpushed_tags', { path }),
   /** CI check runs and commit statuses for one commit. */

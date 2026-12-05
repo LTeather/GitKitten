@@ -10,6 +10,7 @@ import { FileIcon } from './FileIcon';
 import { Archive, Check, Search, UserPlus, Wrench } from 'lucide-react';
 import { FileStatusIcon } from './FileStatusIcon';
 import { LineCounts } from './LineCounts';
+import { trashName } from '../notifications';
 import {
   capitalize,
   errorMessage,
@@ -263,7 +264,7 @@ ${description.trimEnd()}`
               onSelect: () =>
                 onConfirm(
                   'Discard all changes?',
-                  `Discard all staged and unstaged changes to ${paths.length === 1 ? paths[0] : `${paths.length} files`}? Untracked files will be deleted. This cannot be undone.`,
+                  `Discard all staged and unstaged changes to ${paths.length === 1 ? paths[0] : `${paths.length} files`}? Your current versions, untracked files included, are moved to the ${trashName()} so you can recover them.`,
                   { action: 'discard_file', paths },
                 ),
             },
@@ -409,7 +410,7 @@ ${description.trimEnd()}`
                     onSelect: () =>
                       onConfirm(
                         'Discard file changes?',
-                        `Discard all staged and unstaged changes to ${multiple ? `${paths.length} selected files` : file.path}? Untracked files will be deleted. This cannot be undone.`,
+                        `Discard all staged and unstaged changes to ${multiple ? `${paths.length} selected files` : file.path}? Your current versions, untracked files included, are moved to the ${trashName()} so you can recover them.`,
                         { action: 'discard_file', paths },
                       ),
                   },

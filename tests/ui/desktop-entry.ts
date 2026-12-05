@@ -485,6 +485,8 @@ mockIPC(
         return [];
       case 'search_history':
         return [];
+      case 'commit_patch':
+        return `From ${args.oid} Mon Sep 17 00:00:00 2001\nSubject: [PATCH] Fixture\n---\ndiff --git a/a b/a\n`;
       case 'github_remote':
         return { owner: 'kitten', repo: 'cat', remote: 'origin' };
       case 'github_begin':

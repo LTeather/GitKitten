@@ -28,14 +28,19 @@ not stored in Git LFS.
 
 Right-click files to include/exclude, stash, discard, add ignore rules, inspect
 history or blame, copy paths, reveal in the file manager or open in an editor.
-Right-click a changed line to discard that line or hunk. Discard is destructive;
-review its confirmation before proceeding. Preview stashes before applying,
-popping or dropping them.
+Right-click a changed line to discard that line or hunk. Discarding whole files
+moves their current versions, untracked files included, to the Recycle Bin or
+Trash so they can be recovered; discarding lines or hunks is permanent. Preview
+stashes before applying, popping or dropping them. **Apply patch…** under
+**Branches** applies a pasted patch, or a `.patch`/`.diff` file you choose (up to
+5 MB), to your working files, all or nothing.
 
 ## History, branches and sync
 
 The graph shows reference labels, parent connections and author avatars/initials.
-Search highlights loaded history; use **Search all history** to find older commits.
+Search highlights loaded history; use **Search all history** to find older commits
+by message, author or ID, or **Search changes** to find commits that added or
+removed some text in a file (`git log -S`).
 Select a
 commit for details and changed files. Switch to **Branches** for local branches,
 remotes, tags and stashes, or use the toolbar's searchable branch picker.
@@ -43,7 +48,12 @@ remotes, tags and stashes, or use the toolbar's searchable branch picker.
 Right-click a branch to compare it with the current branch, merge, rebase or
 create a branch from it. Comparison shows the branch's commits and changes since
 the merge base. Drag a commit onto the current branch to cherry-pick, or drag a
-branch to merge; the app asks before running either action.
+branch to merge; the app asks before running either action. Ctrl-click (Cmd-click
+on macOS) or Shift-click commits to pick several, then right-click one of them to
+cherry-pick them all, oldest first. From the keyboard, Shift+↑/↓ extends the picks,
+Space adds or removes the selected commit, Esc clears them, and the Menu key or
+Shift+F10 opens the actions. **Copy as patch** puts a commit on the
+clipboard as a `git format-patch` patch.
 
 File history follows renames from HEAD or the selected branch, using Git's rename
 detection. After you pick a branch in the **Merge** dialog, a preview above the
@@ -68,6 +78,8 @@ recent projects every fifteen minutes without pulling into working files.
 
 A repository without a remote can be published by creating it on GitHub, adding
 `origin` and pushing. Manage remotes and push/delete tags through their menus.
+**Create tag…** makes a lightweight tag, or an annotated one when you add a message;
+annotated tags are signed when Git is configured to sign tags.
 Force push is available only when a branch has diverged from its upstream, after
 confirmation, with a lease tied to the remote commit shown to you.
 
@@ -80,6 +92,18 @@ requires checking **Rewrite pushed history** after reviewing the warning; it cha
 shared commit IDs and needs a later force push with lease. Amend, undo and reset
 retain their unpushed-history guards. Rebase preserves merges; plans containing
 merges keep their order and the merge commits themselves are retained.
+
+After a merge, pull, cherry-pick, revert, rebase, rewrite, message edit, reset, or
+deleting a branch or tag, the history toolbar offers **Undo** (also Ctrl+Z / Cmd+Z
+outside text fields). It moves the branch back with `git reset --keep`, so working
+changes are kept, and it refuses once the result has been pushed or the branch has
+moved on. Only the latest operation of the current session can be undone.
+
+To find the commit that introduced a problem, right-click a commit known to be good
+and choose **Start bisect from here…**; the current commit is treated as bad.
+GitKitten checks out commits in between; test each and mark it **Good**, **Bad** or
+**Skip** until the first bad commit is found, then **Finish bisect** to return to
+your branch.
 
 When an operation stops on conflicts, open each conflicted file, choose current,
 incoming or both, or edit the text manually. Save and mark it resolved, then

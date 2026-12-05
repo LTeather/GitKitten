@@ -7,6 +7,7 @@ export const shortcuts = {
   newBranch: { key: 'n', shift: true, label: 'New branch', keys: 'Shift+N' },
   push: { key: 'p', label: 'Push / publish branch', keys: 'P' },
   pull: { key: 'p', shift: true, label: 'Pull', keys: 'Shift+P' },
+  undo: { key: 'z', label: 'Undo last operation', keys: 'Z' },
   help: { key: '/', label: 'Keyboard shortcuts', keys: '/' },
 } as const;
 

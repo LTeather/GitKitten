@@ -3,6 +3,7 @@ mod credentials;
 mod file_actions;
 mod git;
 mod github;
+mod history_tools;
 mod image_preview;
 mod repository_watch;
 mod selected_commit;
@@ -425,9 +426,15 @@ async fn search_history(
     state: State<'_, AppState>,
     path: String,
     query: String,
+    content: Option<bool>,
 ) -> Result<Vec<git::Commit>> {
     let git = state.git.clone();
-    blocking(move || git.search_history(&path, &query)).await
+    blocking(move || git.search_history(&path, &query, content.unwrap_or(false))).await
+}
+#[tauri::command]
+async fn commit_patch(state: State<'_, AppState>, path: String, oid: String) -> Result<String> {
+    let git = state.git.clone();
+    blocking(move || git.commit_patch(&path, &oid)).await
 }
 #[tauri::command]
 async fn unpushed_tags(state: State<'_, AppState>, path: String) -> Result<Vec<String>> {
@@ -679,6 +686,7 @@ pub fn run() {
             commit_github,
             github_checks,
             search_history,
+            commit_patch,
             unpushed_tags,
             github_create_repository,
             author_avatars,

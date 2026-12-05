@@ -40,6 +40,10 @@ pub struct GitService {
     pub executable: Mutex<String>,
     locks: Mutex<HashMap<PathBuf, Arc<Mutex<()>>>>,
     pub askpass: Mutex<Option<(String, String)>>,
+    /// The last operation that can be undone, per worktree root.
+    pub(crate) undo: Mutex<HashMap<PathBuf, crate::history_tools::UndoEntry>>,
+    /// Tests move discarded files here instead of the system Trash.
+    pub(crate) trash_dir: Mutex<Option<PathBuf>>,
 }
 
 impl GitService {
@@ -79,7 +83,7 @@ impl GitService {
     ) -> Result<Vec<u8>> {
         self.run_with_input_and_index(cwd, args, None, input, true, env)
     }
-    fn run_with_input_and_index(
+    pub(crate) fn run_with_input_and_index(
         &self,
         cwd: &Path,
         args: &[&str],
@@ -326,19 +330,9 @@ impl GitService {
             })
             .collect();
         let git_dir = PathBuf::from(self.text(&root, &["rev-parse", "--absolute-git-dir"])?);
-        let operation = if git_dir.join("MERGE_HEAD").exists() {
-            Some("merge")
-        } else if git_dir.join("rebase-apply").join("applying").exists() {
-            Some("am")
-        } else if git_dir.join("rebase-merge").exists() || git_dir.join("rebase-apply").exists() {
-            Some("rebase")
-        } else if git_dir.join("CHERRY_PICK_HEAD").exists() {
-            Some("cherry-pick")
-        } else if git_dir.join("REVERT_HEAD").exists() {
-            Some("revert")
-        } else {
-            None
-        };
+        let operation = operation_state(&git_dir);
+        let bisect = self.bisect_state(&root, &git_dir);
+        let undo = self.undo_info(&root, &branch, &references);
         let upstream = self
             .text(&root, &["rev-parse", "--abbrev-ref", "@{upstream}"])
             .ok();
@@ -424,6 +418,8 @@ impl GitService {
             default_branch,
             recent_branches,
             remote_urls,
+            bisect,
+            undo,
         })
     }
     /// Fills in lines added and removed relative to HEAD. New files (untracked, or any
@@ -582,7 +578,9 @@ impl GitService {
     /// Commits anywhere in the repository whose message, author or ID matches
     /// `query` (case-insensitive, literal), newest first. Searches all of
     /// history, not only what the graph has loaded.
-    pub fn search_history(&self, path: &str, query: &str) -> Result<Vec<Commit>> {
+    /// Commits whose message or author contains `query`, or with that ID; with
+    /// `content`, instead commits that added or removed the text (`git log -S`).
+    pub fn search_history(&self, path: &str, query: &str, content: bool) -> Result<Vec<Commit>> {
         let root = self.root(path)?;
         let query = query.trim();
         if query.is_empty() || query.len() > 200 || query.chars().any(char::is_control) {
@@ -607,6 +605,12 @@ impl GitService {
                 ],
             )?))
         };
+        if content {
+            // -S matches the literal text; --fixed-strings above has no effect on it.
+            let mut found = search(format!("-S{query}"))?;
+            found.sort_by(|a, b| b.date.cmp(&a.date));
+            return Ok(found);
+        }
         let mut found = search(format!("--grep={query}"))?;
         found.extend(search(format!("--author={query}"))?);
         // An abbreviated or full commit ID.
@@ -1190,6 +1194,23 @@ impl GitService {
         let root = self.root(path)?;
         let lock = self.lock_for(&root)?;
         let _guard = lock.lock().map_err(io_error)?;
+        if request.action == "undo" {
+            let snapshot = self.snapshot(path)?;
+            return self.undo(&root, &snapshot, request.value.as_deref().unwrap_or(""));
+        }
+        // Remember where refs were, so the operation can be undone afterwards.
+        let before = self.undo_before(&root, &request);
+        let action = request.action.clone();
+        let value = request.value.clone();
+        let result = self.mutate_locked(path, request);
+        if result.is_ok() {
+            self.undo_record(&root, &action, value.as_deref(), before);
+        }
+        result
+    }
+    /// Runs one mutation; the caller holds the repository's lock.
+    fn mutate_locked(&self, path: &str, request: Mutation) -> Result<String> {
+        let root = self.root(path)?;
         let snapshot = self.snapshot(path)?;
         if snapshot.operation.is_some()
             && !matches!(
@@ -1251,6 +1272,12 @@ impl GitService {
         }
         if request.action == "merge_squash" {
             return self.merge_squash(&root, &snapshot, value);
+        }
+        if request.action.starts_with("bisect_") {
+            return self.bisect(&root, &snapshot, &request);
+        }
+        if request.action == "patch_apply" {
+            return self.apply_patch(&root, value);
         }
         if request.action == "discard_lines" {
             let lines = request
@@ -1316,6 +1343,11 @@ impl GitService {
         } else {
             None
         };
+        let tag_message = request
+            .target
+            .as_deref()
+            .map(str::trim)
+            .filter(|message| !message.is_empty() && request.action == "tag_create");
         let mut args: Vec<&str> = match request.action.as_str() {
             "tag_push" | "tag_remote_delete" => match &tag_target {
                 Some((remote, refspec)) if request.action == "tag_push" => {
@@ -1468,10 +1500,14 @@ impl GitService {
             }
             "tag_create" => {
                 validate_ref(value)?;
-                match start {
-                    Some(start) => vec!["tag", value, start],
-                    None => vec!["tag", value],
+                // With a message the tag is annotated (and signed if tag.gpgSign is set).
+                let mut args = vec!["tag"];
+                if let Some(message) = tag_message {
+                    args.extend(["-a", "-m", message]);
                 }
+                args.push(value);
+                args.extend(start);
+                args
             }
             "tag_delete" => {
                 validate_ref(value)?;
@@ -1639,6 +1675,39 @@ impl GitService {
                         "GitKitten cannot do that for this operation. Finish it in your terminal.",
                     )),
                 }
+            }
+            "cherry_pick_many" => {
+                if request.oids.is_empty() || request.oids.len() > 100 {
+                    return Err(AppError::new(
+                        "invalid_request",
+                        "Choose between 1 and 100 commits to cherry-pick.",
+                    ));
+                }
+                let mut seen = std::collections::HashSet::new();
+                for oid in &request.oids {
+                    validate_oid(oid)?;
+                    if !seen.insert(oid) {
+                        return Err(AppError::new(
+                            "invalid_request",
+                            "Each commit can be picked once.",
+                        ));
+                    }
+                    let parents = self
+                        .text(&root, &["rev-list", "--parents", "-n", "1", oid, "--"])
+                        .map_err(|_| {
+                            AppError::new("invalid_oid", "One of the commits no longer exists.")
+                        })?;
+                    if parents.split_whitespace().count() != 2 {
+                        return Err(AppError::new(
+                            "invalid_request",
+                            "Merge and root commits cannot be cherry-picked in GitKitten.",
+                        ));
+                    }
+                }
+                // Applied in the order given: the frontend sends them oldest first.
+                let mut args = vec!["cherry-pick"];
+                args.extend(request.oids.iter().map(String::as_str));
+                args
             }
             "cherry_pick" | "revert" => {
                 validate_oid(value)?;
@@ -2430,7 +2499,23 @@ fn validate_remote_url(value: &str) -> Result<()> {
     Ok(())
 }
 
-fn validate_ref(value: &str) -> Result<()> {
+/// The Git operation stopped part way, judged by the state files Git leaves.
+pub(crate) fn operation_state(git_dir: &Path) -> Option<&'static str> {
+    if git_dir.join("MERGE_HEAD").exists() {
+        Some("merge")
+    } else if git_dir.join("rebase-apply").join("applying").exists() {
+        Some("am")
+    } else if git_dir.join("rebase-merge").exists() || git_dir.join("rebase-apply").exists() {
+        Some("rebase")
+    } else if git_dir.join("CHERRY_PICK_HEAD").exists() {
+        Some("cherry-pick")
+    } else if git_dir.join("REVERT_HEAD").exists() {
+        Some("revert")
+    } else {
+        None
+    }
+}
+pub(crate) fn validate_ref(value: &str) -> Result<()> {
     if value.is_empty() || value.starts_with('-') || value.chars().any(char::is_control) {
         return Err(AppError::new("invalid_ref", "Invalid reference name"));
     }
@@ -2532,8 +2617,8 @@ impl FileChange {
 }
 #[derive(Serialize)]
 pub struct Reference {
-    name: String,
-    oid: String,
+    pub(crate) name: String,
+    pub(crate) oid: String,
     current: bool,
     /// When the commit it points to was made (ISO 8601).
     date: Option<String>,
@@ -2576,6 +2661,10 @@ pub struct Snapshot {
     /// Changed files big enough that GitHub warns about or refuses them, unless
     /// Git LFS stores them.
     pub large_files: Vec<LargeFile>,
+    /// A `git bisect` session in progress.
+    pub bisect: Option<crate::history_tools::Bisect>,
+    /// The last operation GitKitten can undo, while it still applies.
+    pub undo: Option<crate::history_tools::UndoInfo>,
 }
 /// A fixed sequence editor for merge-preserving rewrites: in Git's todo ($1),
 /// a `pick` whose abbreviated ID starts one of the full IDs in
@@ -2622,7 +2711,7 @@ pub struct Diff {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub image: Option<crate::image_preview::ImageComparison>,
 }
-#[derive(Deserialize)]
+#[derive(Deserialize, Default)]
 #[serde(rename_all = "camelCase")]
 pub struct Mutation {
     pub action: String,
@@ -2656,6 +2745,9 @@ pub struct Mutation {
     /// first, each with pick, squash, fixup or drop.
     #[serde(default)]
     pub plan: Vec<RebaseStep>,
+    /// For `cherry_pick_many`: full commit IDs, oldest first.
+    #[serde(default)]
+    pub oids: Vec<String>,
 }
 
 fn decode_path(bytes: &[u8]) -> Result<String> {
@@ -3010,9 +3102,17 @@ mod tests {
             .unwrap()
             .is_empty());
     }
+    /// A service whose discards go to a temporary folder, not the system Trash.
+    pub(crate) fn test_service() -> GitService {
+        let git = GitService::new("git".into());
+        let trash = std::env::temp_dir().join(format!("gitkitten-trash-{}", std::process::id()));
+        std::fs::create_dir_all(&trash).unwrap();
+        *git.trash_dir.lock().unwrap() = Some(trash);
+        git
+    }
     fn repo() -> (tempfile::TempDir, GitService) {
         let dir = tempfile::tempdir().unwrap();
-        let git = GitService::new("git".into());
+        let git = test_service();
         git.run(dir.path(), &["init", "-b", "main"]).unwrap();
         git.run(dir.path(), &["config", "core.autocrlf", "false"])
             .unwrap();
@@ -3036,6 +3136,7 @@ mod tests {
             amend: false,
             tags: vec![],
             plan: vec![],
+            ..Default::default()
         }
     }
     #[test]
@@ -4399,12 +4500,15 @@ b
             &["commit", "--allow-empty", "-m", "Walk the dog"],
         )
         .unwrap();
-        let found = git.search_history(path, "FEED").unwrap();
+        let found = git.search_history(path, "FEED", false).unwrap();
         assert_eq!(found.len(), 1);
         assert_eq!(found[0].subject, "Feed the cat");
         let oid = found[0].oid.clone();
-        assert_eq!(git.search_history(path, &oid[..8]).unwrap()[0].oid, oid);
-        assert!(git.search_history(path, "").unwrap().is_empty());
+        assert_eq!(
+            git.search_history(path, &oid[..8], false).unwrap()[0].oid,
+            oid
+        );
+        assert!(git.search_history(path, "", false).unwrap().is_empty());
 
         // Tags on the branch that the remote lacks.
         let remote = tempfile::tempdir().unwrap();
@@ -5578,5 +5682,257 @@ b
                 .code,
             "image_too_large"
         );
+    }
+    #[test]
+    fn annotated_tags_patches_and_content_search() {
+        let (dir, git, first, second) = diverged("dog");
+        let path = dir.path().to_str().unwrap();
+        let mut tag = request("tag_create", Some("v1.0.0"), &[]);
+        tag.target = Some("First release".into());
+        tag.base = Some(second.clone());
+        git.mutate(path, tag).unwrap();
+        assert_eq!(
+            git.text(dir.path(), &["cat-file", "-t", "refs/tags/v1.0.0"])
+                .unwrap(),
+            "tag"
+        );
+        assert_eq!(
+            git.text(
+                dir.path(),
+                &["tag", "-l", "--format=%(contents:subject)", "v1.0.0"]
+            )
+            .unwrap(),
+            "First release"
+        );
+        // Without a message the tag stays lightweight.
+        git.mutate(path, request("tag_create", Some("light"), &[]))
+            .unwrap();
+        assert_eq!(
+            git.text(dir.path(), &["cat-file", "-t", "refs/tags/light"])
+                .unwrap(),
+            "commit"
+        );
+
+        // Content search finds the commit that introduced the text, not messages.
+        let found = git.search_history(path, "feature-b", true).unwrap();
+        assert_eq!(
+            found.iter().map(|c| c.oid.as_str()).collect::<Vec<_>>(),
+            [second.as_str()]
+        );
+        assert!(git
+            .search_history(path, "no such text", true)
+            .unwrap()
+            .is_empty());
+
+        // A commit exported as a patch applies to the working files only.
+        let patch = git.commit_patch(path, &second).unwrap();
+        assert!(patch.contains("Subject: [PATCH] feature-b"));
+        git.mutate(path, request("patch_apply", Some(&patch), &[]))
+            .unwrap();
+        assert_eq!(
+            std::fs::read_to_string(dir.path().join("kitten")).unwrap(),
+            "feature-b"
+        );
+        assert_eq!(
+            git.text(dir.path(), &["diff", "--cached", "--name-only"])
+                .unwrap(),
+            ""
+        );
+        // Applying again fails as a whole, and garbage is refused.
+        assert_eq!(
+            git.mutate(path, request("patch_apply", Some(&patch), &[]))
+                .unwrap_err()
+                .code,
+            "patch_failed"
+        );
+        assert!(git
+            .mutate(path, request("patch_apply", Some("rm -rf /"), &[]))
+            .is_err());
+        let escape = "diff --git a/../x b/../x\nnew file mode 100644\n--- /dev/null\n+++ b/../x\n@@ -0,0 +1 @@\n+x\n";
+        assert!(git
+            .mutate(path, request("patch_apply", Some(escape), &[]))
+            .is_err());
+        assert!(!dir.path().parent().unwrap().join("x").exists());
+        assert!(git.commit_patch(path, "nope").is_err());
+        let _ = first;
+    }
+    #[test]
+    fn cherry_picks_several_commits_and_undoes_the_last_operation() {
+        let (dir, git, first, second) = diverged("dog");
+        let path = dir.path().to_str().unwrap();
+        let head = |git: &GitService| git.text(dir.path(), &["rev-parse", "HEAD"]).unwrap();
+        let before = head(&git);
+        let mut pick = request("cherry_pick_many", None, &[]);
+        pick.oids = vec![first.clone(), second.clone()];
+        git.mutate(path, pick).unwrap();
+        assert_eq!(
+            git.text(dir.path(), &["log", "--format=%s", "-3"]).unwrap(),
+            "feature-b\nfeature-a\nmain"
+        );
+        let mut twice = request("cherry_pick_many", None, &[]);
+        twice.oids = vec![first.clone(), first.clone()];
+        assert!(git.mutate(path, twice).is_err());
+
+        // The pick can be undone, keeping local changes.
+        let undo = git.snapshot(path).unwrap().undo.unwrap();
+        assert_eq!(undo.label, "cherry-pick");
+        std::fs::write(dir.path().join("notes"), "keep me").unwrap();
+        assert_eq!(
+            git.mutate(path, request("undo", Some("0"), &[]))
+                .unwrap_err()
+                .code,
+            "stale_request"
+        );
+        git.mutate(path, request("undo", Some(&undo.id), &[]))
+            .unwrap();
+        assert_eq!(head(&git), before);
+        assert!(dir.path().join("notes").exists());
+        assert!(git.snapshot(path).unwrap().undo.is_none());
+
+        // A deleted branch, and an annotated tag, come back as they were.
+        let mut force = request("branch_delete", Some("feature"), &[]);
+        force.force = true;
+        git.mutate(path, force).unwrap();
+        let undo = git.snapshot(path).unwrap().undo.unwrap();
+        assert_eq!(undo.label, "deletion of branch feature");
+        git.mutate(path, request("undo", Some(&undo.id), &[]))
+            .unwrap();
+        assert_eq!(
+            git.text(dir.path(), &["rev-parse", "feature"]).unwrap(),
+            second
+        );
+        git.run(dir.path(), &["tag", "-a", "v2", "-m", "Two"])
+            .unwrap();
+        let object = git
+            .text(dir.path(), &["rev-parse", "refs/tags/v2"])
+            .unwrap();
+        git.mutate(path, request("tag_delete", Some("v2"), &[]))
+            .unwrap();
+        let undo = git.snapshot(path).unwrap().undo.unwrap();
+        git.mutate(path, request("undo", Some(&undo.id), &[]))
+            .unwrap();
+        assert_eq!(
+            git.text(dir.path(), &["rev-parse", "refs/tags/v2"])
+                .unwrap(),
+            object
+        );
+
+        // A merge that was then moved past (a new commit) can no longer be undone.
+        git.mutate(path, request("merge", Some("feature"), &[]))
+            .unwrap_or_default();
+        if git.snapshot(path).unwrap().operation.is_none() {
+            assert!(git.snapshot(path).unwrap().undo.is_some());
+            git.mutate(path, request("stage", None, &["notes"]))
+                .unwrap();
+            git.mutate(path, request("commit", Some("notes"), &[]))
+                .unwrap();
+            assert!(git.snapshot(path).unwrap().undo.is_none());
+        }
+
+        // A reset can be undone (forward), and a pushed merge cannot.
+        let remote = tempfile::tempdir().unwrap();
+        git.run(remote.path(), &["init", "--bare"]).unwrap();
+        git.run(
+            dir.path(),
+            &["remote", "add", "origin", remote.path().to_str().unwrap()],
+        )
+        .unwrap();
+        let tip = head(&git);
+        git.mutate(path, request("reset_to", Some(&before), &[]))
+            .unwrap();
+        let undo = git.snapshot(path).unwrap().undo.unwrap();
+        git.mutate(path, request("undo", Some(&undo.id), &[]))
+            .unwrap();
+        assert_eq!(head(&git), tip);
+        git.run(
+            dir.path(),
+            &["commit", "-qm", "staged leftovers", "--allow-empty"],
+        )
+        .unwrap();
+        git.mutate(path, request("revert", Some(&second), &[]))
+            .unwrap();
+        git.run(dir.path(), &["push", "-q", "origin", "HEAD:main"])
+            .unwrap();
+        git.run(dir.path(), &["fetch", "-q", "origin"]).unwrap();
+        let undo = git.snapshot(path).unwrap().undo.unwrap();
+        assert_eq!(
+            git.mutate(path, request("undo", Some(&undo.id), &[]))
+                .unwrap_err()
+                .code,
+            "already_pushed"
+        );
+    }
+    #[test]
+    fn bisects_to_the_first_bad_commit() {
+        let (dir, git) = repo();
+        let path = dir.path().to_str().unwrap();
+        let mut oids = vec![];
+        for n in 0..8 {
+            std::fs::write(dir.path().join("n"), n.to_string()).unwrap();
+            git.run(dir.path(), &["add", "n"]).unwrap();
+            git.run(dir.path(), &["commit", "-qm", &format!("c{n}")])
+                .unwrap();
+            oids.push(git.text(dir.path(), &["rev-parse", "HEAD"]).unwrap());
+        }
+        // A tracked change blocks starting; good must be older than bad.
+        std::fs::write(dir.path().join("n"), "dirty").unwrap();
+        assert!(git
+            .mutate(path, request("bisect_start", Some(&oids[0]), &[]))
+            .is_err());
+        git.run(dir.path(), &["checkout", "--", "n"]).unwrap();
+        let mut backwards = request("bisect_start", Some(&oids[7]), &[]);
+        backwards.base = Some(oids[0].clone());
+        assert!(git.mutate(path, backwards).is_err());
+        assert!(git.mutate(path, request("bisect_good", None, &[])).is_err());
+
+        git.mutate(path, request("bisect_start", Some(&oids[0]), &[]))
+            .unwrap();
+        // The first bad commit is c5: values of 5 and up are "bad".
+        for _ in 0..8 {
+            let state = git.snapshot(path).unwrap().bisect.unwrap();
+            if state.first_bad.is_some() {
+                break;
+            }
+            let n: u32 = std::fs::read_to_string(dir.path().join("n"))
+                .unwrap()
+                .parse()
+                .unwrap();
+            let step = if n >= 5 { "bisect_bad" } else { "bisect_good" };
+            git.mutate(path, request(step, None, &[])).unwrap();
+        }
+        let state = git.snapshot(path).unwrap().bisect.unwrap();
+        assert_eq!(state.first_bad.as_deref(), Some(oids[5].as_str()));
+        git.mutate(path, request("bisect_reset", None, &[]))
+            .unwrap();
+        let snapshot = git.snapshot(path).unwrap();
+        assert!(snapshot.bisect.is_none());
+        assert_eq!(snapshot.branch, "main");
+    }
+    #[test]
+    fn discarded_files_go_to_the_trash() {
+        let (dir, git) = repo();
+        let path = dir.path().to_str().unwrap();
+        std::fs::write(dir.path().join("tracked"), "one").unwrap();
+        git.run(dir.path(), &["add", "tracked"]).unwrap();
+        git.run(dir.path(), &["commit", "-qm", "one"]).unwrap();
+        std::fs::write(dir.path().join("tracked"), "edited work").unwrap();
+        std::fs::write(dir.path().join("new"), "new work").unwrap();
+        let trash = git.trash_dir.lock().unwrap().clone().unwrap();
+        let trashed = || {
+            std::fs::read_dir(&trash)
+                .unwrap()
+                .filter_map(|entry| std::fs::read_to_string(entry.unwrap().path()).ok())
+                .collect::<Vec<_>>()
+        };
+        git.mutate(path, request("discard_file", None, &["tracked", "new"]))
+            .unwrap();
+        assert_eq!(
+            std::fs::read_to_string(dir.path().join("tracked")).unwrap(),
+            "one"
+        );
+        assert!(!dir.path().join("new").exists());
+        let saved = trashed();
+        assert!(saved.contains(&"edited work".to_string()));
+        assert!(saved.contains(&"new work".to_string()));
     }
 }

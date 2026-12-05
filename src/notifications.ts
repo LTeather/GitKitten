@@ -1,5 +1,11 @@
 import type { Mutation } from './types';
 
+/** Where discarded files go on this system. */
+export const trashName = () =>
+  typeof navigator !== 'undefined' && /Windows/i.test(navigator.userAgent)
+    ? 'Recycle Bin'
+    : 'Trash';
+const trashNote = () => `The previous versions are in the ${trashName()}.`;
 const plural = (count: number, word: string) => `${count} ${word}${count === 1 ? '' : 's'}`;
 const files = (request: Mutation) => plural(request.paths?.length ?? 0, 'file');
 const short = (value = '') =>
@@ -33,7 +39,19 @@ export function mutationSuccess(request: Mutation): string | null {
     case 'remote_branch_delete':
       return `Deleted ${value.replace(/^refs\/remotes\//, '')} from the remote.`;
     case 'tag_create':
-      return `Created tag ${value}.`;
+      return request.target?.trim() ? `Created annotated tag ${value}.` : `Created tag ${value}.`;
+    case 'discard_file':
+      return `Discarded changes in ${files(request)}. ${trashNote()}`;
+    case 'undo':
+      return 'Undone.';
+    case 'cherry_pick_many':
+      return `Cherry-picked ${plural(request.oids?.length ?? 0, 'commit')}.`;
+    case 'patch_apply':
+      return 'Applied the patch to your working files.';
+    case 'bisect_start':
+      return 'Bisect started. Test the checked-out commit, then mark it good or bad.';
+    case 'bisect_reset':
+      return 'Bisect finished.';
     case 'remote_add':
       return `Added remote ${value}.`;
     case 'remote_rename':

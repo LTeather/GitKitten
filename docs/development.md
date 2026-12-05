@@ -111,6 +111,21 @@ builds explicitly minify the generated CSS with Lightning CSS through
   rebase, show history, create a branch from them, copy the name, delete. Items
   that cannot run are disabled with the reason as their tooltip. Menu rules live in
   `src/menus.ts`.
+- Ctrl/Shift-click commits to cherry-pick several at once (oldest first, validated
+  IDs, no merges). Keyboard: Shift+arrows, Space and Esc pick; Menu/Shift+F10 opens actions. Copy a commit as a `git format-patch` patch, or apply a pasted or chosen-file
+  patch to the working files with `git apply` (atomic, 5 MB limit; Git refuses paths
+  outside the repository).
+- Undo the last merge, pull, cherry-pick, revert, rebase, rewrite, reword, reset,
+  or branch/tag deletion. The backend journals one entry per worktree for the session
+  and checks it still applies (same branch, tip unchanged, no operation in progress).
+  Branch moves use `reset --keep` (`--soft` to undo a reset) and are refused when
+  the dropped commits are on a remote, except commits a pull brought in.
+- Bisect from a known-good commit to HEAD with good/bad/skip marks and a found-commit
+  banner; requires no tracked changes. History search can also find commits that
+  added or removed text (`git log -S`, bounded to 200 results).
+- Annotated tags with an optional message. Discarding whole files moves the current
+  versions to the system Trash/Recycle Bin first (`trash` crate); tests redirect this
+  to a temporary folder.
 - Rebase the current branch onto another branch while preserving merges.
   Squash, fixup, reorder or drop commits from a commit's menu; pushed history
   requires explicit confirmation. This runs Git's interactive rebase with validated

@@ -161,7 +161,9 @@ export function installSandbox() {
         case 'linked':
           return repoAt(args.path).linked();
         case 'search_history':
-          return repoAt(args.path).search(String(args.query ?? ''));
+          return repoAt(args.path).search(String(args.query ?? ''), !!args.content);
+        case 'commit_patch':
+          return repoAt(args.path).formatPatch(String(args.oid ?? ''));
         case 'unpushed_tags':
           return repoAt(args.path).unpushedTags();
         case 'signing':

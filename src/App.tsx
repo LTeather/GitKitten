@@ -31,6 +31,7 @@ import {
   RefreshCw,
   Search,
   Settings as SettingsIcon,
+  Undo2,
   X,
 } from 'lucide-react';
 import { api, desktop } from './api';
@@ -45,6 +46,9 @@ import { useAuthorAvatars } from './hooks/useAuthorAvatars';
 import { CloneDialog } from './components/CloneDialog';
 import { RemotesDialog } from './components/RemotesDialog';
 import { RewordDialog } from './components/RewordDialog';
+import { TagDialog } from './components/TagDialog';
+import { PatchDialog } from './components/PatchDialog';
+import { BisectBar } from './components/BisectBar';
 import { RewriteDialog } from './components/RewriteDialog';
 import { PublishRepositoryDialog } from './components/PublishRepositoryDialog';
 import type { DragPayload } from './dragging';
@@ -65,6 +69,7 @@ import { ContextMenu, useContextMenu } from './components/ContextMenu';
 import {
   commitMenu,
   isPushed,
+  pickedMenu,
   refMenu,
   rewriteRange,
   undoBlocker,
@@ -168,6 +173,10 @@ export default function App() {
   const [confirmSignOut, setConfirmSignOut] = useState(false);
   const [remotesOpen, setRemotesOpen] = useState(false);
   const [rewording, setRewording] = useState<Commit | null>(null);
+  const [tagging, setTagging] = useState<{ title: string; base?: string } | null>(null);
+  const [patching, setPatching] = useState(false);
+  // Commits picked with Ctrl/Shift-click in the graph.
+  const [picked, setPicked] = useState<string[]>([]);
   // Commits open in the squash, reorder and drop dialog, oldest first.
   const [rewriting, setRewriting] = useState<Commit[] | null>(null);
   const [publishing, setPublishing] = useState(false);
@@ -404,6 +413,7 @@ export default function App() {
       setError('');
       setGithubVisible(false);
       setSelectedStash(null);
+      setPicked([]);
       setPullRequest(null);
       setComparing(null);
       pendingCommit.current = null;
@@ -482,6 +492,7 @@ export default function App() {
     const tags = request.action === 'push' ? tagsToPush : [];
     if (tags.length) request = { ...request, tags };
     const done = await repo.mutate(request);
+    if (done && request.action === 'cherry_pick_many') setPicked([]);
     if (done && root && request.value) {
       if (request.action === 'tag_create') addPendingTag(root, request.value);
       if (['tag_delete', 'tag_push'].includes(request.action))
@@ -539,11 +550,19 @@ export default function App() {
   }
 
   function input(action: string, title: string, placeholder: string, base?: string) {
+    // Tags have their own dialog, with an optional message for annotated tags.
+    if (action === 'tag_create') return setTagging({ title, base });
     setDialogValue('');
     setDialog({ kind: 'input', action, title, placeholder, base });
   }
   function confirm(title: string, message: string, request: Mutation) {
     setDialog({ kind: 'confirm', title, message, request });
+  }
+  /** Undo the last operation the backend recorded, after confirming. */
+  function undoLastOperation() {
+    const undo = snapshot?.undo;
+    if (!undo || repo.busy || snapshot.operation) return;
+    confirm(`Undo ${undo.label}?`, undo.detail, { action: 'undo', value: undo.id });
   }
 
   // The branch tip, offered for undo under the changes while it is unpushed.
@@ -598,6 +617,12 @@ export default function App() {
         setSidebarTab('changes');
         setRestoredMessage(message);
       })(),
+    copyPatch: (commit) =>
+      void api
+        .commitPatch(repo.path, commit.oid)
+        .then((patch) => navigator.clipboard.writeText(patch))
+        .then(() => toast.success('Copied the patch.'))
+        .catch((error) => reportError(errorMessage(error))),
     confirm,
     input,
     showHistory: (reference) => {
@@ -711,6 +736,15 @@ export default function App() {
       if (snapshot && !repo.loading && !repo.busy && matchesShortcut(event, 'refresh')) {
         event.preventDefault();
         void repo.refresh();
+      }
+      // Ctrl+Z in a text field stays the field's own undo.
+      const typing =
+        event.target instanceof HTMLInputElement ||
+        event.target instanceof HTMLTextAreaElement ||
+        (event.target instanceof HTMLElement && event.target.isContentEditable);
+      if (snapshot?.undo && !typing && matchesShortcut(event, 'undo')) {
+        event.preventDefault();
+        undoLastOperation();
       }
       if (snapshot && matchesShortcut(event, 'find')) {
         event.preventDefault();
@@ -985,6 +1019,7 @@ export default function App() {
                   }}
                   onRemotes={() => setRemotesOpen(true)}
                   onLinked={() => setLinkedOpen(true)}
+                  onApplyPatch={() => setPatching(true)}
                 />
               </div>
               <div
@@ -1127,6 +1162,17 @@ export default function App() {
                     />
                     <kbd>⌘ F</kbd>
                   </div>
+                  {snapshot.undo && (
+                    <button
+                      className="undo-operation"
+                      data-tooltip={`Undo ${snapshot.undo.label} · ${snapshot.undo.detail}`}
+                      aria-label={`Undo ${snapshot.undo.label}`}
+                      disabled={!!repo.busy || !!snapshot.operation}
+                      onClick={undoLastOperation}
+                    >
+                      <Undo2 size={16} />
+                    </button>
+                  )}
                   <button
                     data-tooltip="Refresh repository"
                     aria-label="Refresh repository"
@@ -1136,6 +1182,20 @@ export default function App() {
                     <RefreshCw className={repo.loading ? 'spinning' : ''} size={15} />
                   </button>
                 </div>
+                {snapshot.bisect && (
+                  <BisectBar
+                    bisect={snapshot.bisect}
+                    commits={commits}
+                    busy={!!repo.busy}
+                    onMutate={mutate}
+                    onShow={(oid) => {
+                      if (!commits.some((item) => item.oid === oid)) repo.setReference(oid);
+                      setSelected(oid);
+                      setSidebarTab('changes');
+                      setGithubVisible(false);
+                    }}
+                  />
+                )}
                 <CommitGraph
                   avatarFor={avatarFor}
                   commits={commits}
@@ -1149,7 +1209,9 @@ export default function App() {
                   }}
                   hasMore={repo.hasMore}
                   onLoadMore={repo.loadMore}
-                  onSearchAll={(text) => api.searchHistory(repo.path, text)}
+                  onSearchAll={(text, content) => api.searchHistory(repo.path, text, content)}
+                  picked={picked}
+                  onPick={setPicked}
                   onFound={(commit) => {
                     // Not loaded yet: show history from that commit.
                     if (!commits.some((item) => item.oid === commit.oid))
@@ -1161,6 +1223,17 @@ export default function App() {
                   loading={repo.loading}
                   query={query}
                   onCommitMenu={(commit, event) => {
+                    if (picked.length > 1 && picked.includes(commit.oid)) {
+                      // History lists newest first; picks apply oldest first.
+                      const chosen = commits.filter((item) => picked.includes(item.oid)).reverse();
+                      menus.open(
+                        event,
+                        `Actions for ${chosen.length} commits`,
+                        pickedMenu(chosen, snapshot, !!repo.busy, menuActions, () => setPicked([])),
+                      );
+                      return;
+                    }
+                    setPicked([]);
                     setSelected(commit.oid);
                     setSidebarTab('changes');
                     setGithubVisible(false);
@@ -1391,6 +1464,18 @@ export default function App() {
           }}
           onClose={() => setLinkedOpen(false)}
         />
+      )}
+      {tagging && (
+        <TagDialog
+          title={tagging.title}
+          base={tagging.base}
+          busy={!!repo.busy}
+          onMutate={mutate}
+          onClose={() => setTagging(null)}
+        />
+      )}
+      {patching && (
+        <PatchDialog busy={!!repo.busy} onMutate={mutate} onClose={() => setPatching(false)} />
       )}
       {rewording && repo.path && (
         <RewordDialog

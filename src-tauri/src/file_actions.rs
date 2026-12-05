@@ -222,14 +222,19 @@ pub fn mutate(
             ));
         }
         let literal = format!(":(literal){file}");
+        // The working copy goes to the Trash first, so a discard can be recovered;
+        // if that fails, nothing has changed.
         if change.index == "?" {
-            fs::remove_file(path).map_err(io_error)?;
+            git.discard_to_trash(&path)?;
         } else if change.index == "A" {
             git.run(root, &["rm", "--cached", "-f", "--", &literal])?;
-            if path.exists() {
-                fs::remove_file(path).map_err(io_error)?;
+            if path.is_file() {
+                git.discard_to_trash(&path)?;
             }
         } else {
+            if path.is_file() {
+                git.discard_to_trash(&path)?;
+            }
             git.run(
                 root,
                 &[

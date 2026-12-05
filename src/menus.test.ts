@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { MenuItem } from './components/ContextMenu';
 import { demoCommits, demoSnapshot } from './demo';
-import { commitMenu, refMenu, type MenuActions } from './menus';
+import { commitMenu, pickedMenu, refMenu, type MenuActions } from './menus';
 import type { Snapshot } from './types';
 
 const actions = (): MenuActions => ({
@@ -169,6 +169,7 @@ describe('commit menu', () => {
       'Create tag…',
       'Cherry-pick commit…',
       'Revert changes in commit…',
+      'Start bisect from here…',
       'Check out commit…',
       '—',
       'Copy SHA',
@@ -265,5 +266,69 @@ describe('commit menu', () => {
     expect(find(merge, 'Revert changes in commit…').disabled).toMatch(/Merge commits/);
     const tagged = demoCommits.find((item) => item.oid === ref('refs/tags/v0.8.0').oid)!;
     expect(labels(commitMenu(tagged, demoSnapshot, false, actions()))).toContain('Copy tag v0.8.0');
+  });
+});
+
+describe('bisect, patches and picked commits', () => {
+  const commit = (index: number) => demoCommits[index];
+  it('starts a bisect from an older commit with a clean tree, not during one', () => {
+    const a = actions();
+    const clean = { ...demoSnapshot, files: [] };
+    const start = find(commitMenu(commit(2), clean, false, a), 'Start bisect from here…');
+    expect(start.disabled).toBeFalsy();
+    start.onSelect();
+    expect(a.confirm).toHaveBeenCalledWith('Start bisect?', expect.any(String), {
+      action: 'bisect_start',
+      value: commit(2).oid,
+    });
+    const dirty = {
+      ...demoSnapshot,
+      files: [{ ...demoSnapshot.files[0], index: 'M', worktree: ' ' }],
+    };
+    expect(
+      find(commitMenu(commit(2), dirty, false, a), 'Start bisect from here…').disabled,
+    ).toMatch(/stash/);
+    const bisecting = {
+      ...clean,
+      bisect: { bad: null, good: [], skipped: [], remaining: 4, firstBad: null, current: null },
+    };
+    expect(
+      find(commitMenu(commit(2), bisecting, false, a), 'Start bisect from here…').disabled,
+    ).toMatch(/already/);
+  });
+
+  it('copies a commit as a patch, except merges', () => {
+    const a = { ...actions(), copyPatch: vi.fn() };
+    find(commitMenu(commit(2), demoSnapshot, false, a), 'Copy as patch').onSelect();
+    expect(a.copyPatch).toHaveBeenCalledWith(commit(2));
+    const merge = { ...commit(2), parents: ['a'.repeat(40), 'b'.repeat(40)] };
+    expect(find(commitMenu(merge, demoSnapshot, false, a), 'Copy as patch').disabled).toMatch(
+      /Merge/,
+    );
+  });
+
+  it('cherry-picks several commits oldest first, refusing merges', () => {
+    const a = actions();
+    const clear = vi.fn();
+    const chosen = [commit(3), commit(2)];
+    const items = pickedMenu(chosen, demoSnapshot, false, a, clear);
+    expect(labels(items)).toEqual([
+      'Cherry-pick 2 commits…',
+      'Copy 2 SHAs',
+      '—',
+      'Clear selection',
+    ]);
+    find(items, 'Cherry-pick 2 commits…').onSelect();
+    expect(a.confirm).toHaveBeenCalledWith('Cherry-pick 2 commits?', expect.any(String), {
+      action: 'cherry_pick_many',
+      oids: [commit(3).oid, commit(2).oid],
+    });
+    find(items, 'Clear selection').onSelect();
+    expect(clear).toHaveBeenCalled();
+    const merge = { ...commit(2), parents: ['a'.repeat(40), 'b'.repeat(40)] };
+    expect(
+      find(pickedMenu([merge, commit(3)], demoSnapshot, false, a, clear), 'Cherry-pick 2 commits…')
+        .disabled,
+    ).toMatch(/Merge/);
   });
 });

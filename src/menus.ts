@@ -23,6 +23,8 @@ export interface MenuActions {
   rewriteCommits?: (commit: Commit) => void;
   /** Open the new pull request form for the current branch. */
   createPullRequest?: () => void;
+  /** Copy a commit as a `git format-patch` patch. */
+  copyPatch?: (commit: Commit) => void;
 }
 
 const DETACHED = 'Detached HEAD';
@@ -441,6 +443,21 @@ export function commitMenu(
         ),
     },
     {
+      label: 'Start bisect from here…',
+      disabled:
+        unavailable ||
+        (snapshot.bisect && 'A bisect is already in progress.') ||
+        (tip && 'Mark an older commit as good; the current commit is tested as bad.') ||
+        (snapshot.files.some((file) => file.index !== '?') &&
+          'Commit or stash your changes before bisecting.'),
+      onSelect: () =>
+        actions.confirm(
+          'Start bisect?',
+          `Find the commit that introduced a problem: ${label} is marked good and the current commit bad. GitKitten checks out commits in between, one at a time, for you to test and mark good or bad.`,
+          { action: 'bisect_start', value: commit.oid },
+        ),
+    },
+    {
       label: 'Check out commit…',
       disabled: unavailable,
       onSelect: () =>
@@ -452,11 +469,61 @@ export function commitMenu(
     },
     'separator',
     { label: 'Copy SHA', onSelect: () => actions.copy(commit.oid, 'commit SHA') },
+    ...(actions.copyPatch
+      ? [
+          {
+            label: 'Copy as patch',
+            disabled: merge && 'Merge commits cannot be exported as a patch.',
+            onSelect: () => actions.copyPatch!(commit),
+          },
+        ]
+      : []),
     {
       label: tags.length ? `Copy tag ${tags[0]}` : 'Copy tag',
       disabled: !tags.length && 'This commit has no tags.',
       onSelect: () => actions.copy(tags[0], 'tag name'),
     },
     { label: 'View on GitHub', onSelect: () => actions.viewOnGitHub(commit.oid) },
+  ];
+}
+
+/**
+ * Actions for several commits picked with Ctrl/Shift-click in the graph,
+ * which arrive oldest first so they apply in history order.
+ */
+export function pickedMenu(
+  commits: Commit[],
+  snapshot: Snapshot,
+  busy: boolean,
+  actions: MenuActions,
+  clear: () => void,
+): MenuItem[] {
+  const count = `${commits.length} commits`;
+  const tips = new Set(snapshot.references.filter((ref) => ref.current).map((ref) => ref.oid));
+  return [
+    {
+      label: `Cherry-pick ${count}…`,
+      disabled:
+        blocked(snapshot, busy) ||
+        (commits.some((commit) => commit.parents.length !== 1) &&
+          'Merge and root commits cannot be cherry-picked.') ||
+        (commits.some((commit) => tips.has(commit.oid)) &&
+          'The tip of the current branch is already on it.') ||
+        (commits.length > 100 && 'Pick at most 100 commits at a time.'),
+      onSelect: () =>
+        actions.confirm(
+          `Cherry-pick ${count}?`,
+          `Apply ${count} to ${snapshot.branch} as new commits, oldest first: ${commits
+            .map((commit) => commit.oid.slice(0, 7))
+            .join(', ')}. If one conflicts, resolve it and continue, or abort to undo them all.`,
+          { action: 'cherry_pick_many', oids: commits.map((commit) => commit.oid) },
+        ),
+    },
+    {
+      label: `Copy ${count.replace('commits', 'SHAs')}`,
+      onSelect: () => actions.copy(commits.map((commit) => commit.oid).join('\n'), 'commit SHAs'),
+    },
+    'separator',
+    { label: 'Clear selection', onSelect: clear },
   ];
 }

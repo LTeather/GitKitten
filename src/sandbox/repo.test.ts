@@ -516,3 +516,80 @@ describe('sandbox history, tags and worktrees', () => {
     expect(error(() => run(r, 'submodule_update', 'lib'))).toMatch(/submodule/);
   });
 });
+
+describe('sandbox undo, bisect, patches and picks', () => {
+  it('undoes the last operation once, keeping local changes', () => {
+    const r = repo();
+    run(r, 'branch_create', 'feature');
+    commit(r, 'dog.txt', 'bark\n', 'Bark');
+    commit(r, 'dog.txt', 'sit\n', 'Sit');
+    const [sit, bark] = r.history(2).map((c) => c.oid);
+    run(r, 'checkout', 'main');
+    const before = r.headOid();
+    r.mutate({ action: 'cherry_pick_many', oids: [bark, sit] });
+    expect(r.history(3, 'main').map((c) => c.subject)).toEqual(['Sit', 'Bark', 'base']);
+    const undo = r.snapshot().undo!;
+    expect(undo.label).toBe('cherry-pick');
+    r.worktree['notes.txt'] = 'keep\n';
+    expect(error(() => r.mutate({ action: 'undo', value: 'nope' }))).toMatch(/nothing to undo/);
+    r.mutate({ action: 'undo', value: undo.id });
+    expect(r.headOid()).toBe(before);
+    expect(r.worktree['notes.txt']).toBe('keep\n');
+    expect(r.snapshot().undo).toBeNull();
+
+    r.mutate({ action: 'branch_delete', value: 'feature', force: true });
+    expect(r.snapshot().undo!.label).toBe('deletion of branch feature');
+    r.mutate({ action: 'undo', value: r.snapshot().undo!.id });
+    expect(r.refs.get('refs/heads/feature')).toBe(sit);
+  });
+
+  it('bisects to the first bad commit and returns to the branch', () => {
+    const r = repo({ 'n.txt': '0\n' });
+    const oids = [r.headOid()!];
+    for (let n = 1; n < 8; n++) {
+      commit(r, 'n.txt', `${n}\n`, `c${n}`);
+      oids.push(r.headOid()!);
+    }
+    r.mutate({ action: 'bisect_start', value: oids[0] });
+    for (let step = 0; step < 8 && !r.snapshot().bisect!.firstBad; step++) {
+      const n = Number(r.worktree['n.txt']);
+      r.mutate({ action: n >= 5 ? 'bisect_bad' : 'bisect_good' });
+    }
+    expect(r.snapshot().bisect!.firstBad).toBe(oids[5]);
+    r.mutate({ action: 'bisect_reset' });
+    expect(r.snapshot()).toMatchObject({ branch: 'main', bisect: null });
+    expect(r.worktree['n.txt']).toBe('7\n');
+  });
+
+  it('exports a commit as a patch that applies to the working files, all or nothing', () => {
+    const r = repo();
+    commit(r, 'cat.txt', file(30, { 3: 'three', 28: 'twenty-eight' }), 'Edit cat');
+    commit(r, 'new.txt', 'hello', 'Add new');
+    const [added, edited] = r.history(2).map((c) => c.oid);
+    const patchText = r.formatPatch(edited) + r.formatPatch(added);
+    expect(patchText).toContain('Subject: [PATCH] Edit cat');
+    r.mutate({ action: 'reset_to', value: r.history(3)[2].oid });
+    run(r, 'discard_file', undefined, ['cat.txt', 'new.txt']);
+    r.mutate({ action: 'patch_apply', value: patchText });
+    expect(r.worktree['cat.txt']).toBe(file(30, { 3: 'three', 28: 'twenty-eight' }));
+    expect(r.worktree['new.txt']).toBe('hello');
+    // Applying twice fails without changing anything.
+    expect(error(() => r.mutate({ action: 'patch_apply', value: patchText }))).toMatch(
+      /does not apply/,
+    );
+    expect(error(() => r.mutate({ action: 'patch_apply', value: 'hello' }))).toMatch(/diff --git/);
+  });
+
+  it('searches changes like git log -S and keeps annotated tag messages', () => {
+    const r = repo();
+    commit(r, 'dog.txt', 'woof\nfetch the ball\n', 'Teach a trick');
+    commit(r, 'dog.txt', 'woof\n', 'Forget it');
+    expect(r.search('FETCH THE', true).map((c) => c.subject)).toEqual([
+      'Forget it',
+      'Teach a trick',
+    ]);
+    expect(r.search('trick', true)).toEqual([]);
+    r.mutate({ action: 'tag_create', value: 'v1', target: 'First release' });
+    expect(r.tagMessages.get('v1')).toBe('First release');
+  });
+});

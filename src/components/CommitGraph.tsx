@@ -156,8 +156,14 @@ interface Props {
   onCommitMenu: (commit: Commit, event: MouseEvent<HTMLElement>) => void;
   /** Right-click on a branch or tag label within a row. */
   onRefMenu: (ref: Reference, event: MouseEvent<HTMLElement>) => void;
-  /** Search all of history, beyond the loaded commits. */
-  onSearchAll?: (query: string) => Promise<Commit[]>;
+  /**
+   * Search all of history, beyond the loaded commits; with `content`, for
+   * commits that added or removed the text.
+   */
+  onSearchAll?: (query: string, content: boolean) => Promise<Commit[]>;
+  /** Commits picked with Ctrl/Shift-click for actions on several at once. */
+  picked?: string[];
+  onPick?: (oids: string[]) => void;
   /** Show a commit found by searching all of history. */
   onFound?: (commit: Commit) => void;
 }
@@ -177,10 +183,43 @@ export function CommitGraph({
   onRefMenu,
   onSearchAll,
   onFound,
+  picked = [],
+  onPick,
 }: Props) {
   // Results of searching all history, for the query they answer.
-  const [found, setFound] = useState<{ query: string; commits: Commit[] | null } | null>(null);
+  const [found, setFound] = useState<{
+    query: string;
+    content: boolean;
+    commits: Commit[] | null;
+  } | null>(null);
   const results = found?.query === query ? found.commits : undefined;
+  const pickedSet = useMemo(() => new Set(picked), [picked]);
+  /** Ctrl/Cmd-click toggles a commit; Shift-click picks the range from the selected one. */
+  function pick(oid: string, event: MouseEvent<HTMLElement>) {
+    if (!onPick || !(event.ctrlKey || event.metaKey || event.shiftKey)) {
+      onPick?.([]);
+      onSelect(oid);
+      return;
+    }
+    if (event.shiftKey && selected) {
+      const from = commits.findIndex((commit) => commit.oid === selected);
+      const to = commits.findIndex((commit) => commit.oid === oid);
+      if (from >= 0 && to >= 0) {
+        const [a, b] = from < to ? [from, to] : [to, from];
+        onPick(commits.slice(a, b + 1).map((commit) => commit.oid));
+        return;
+      }
+    }
+    const current = picked.length ? picked : selected ? [selected] : [];
+    onPick(current.includes(oid) ? current.filter((item) => item !== oid) : [...current, oid]);
+  }
+  function searchAll(content: boolean) {
+    if (!onSearchAll) return;
+    setFound({ query, content, commits: null });
+    void onSearchAll(query, content)
+      .then((commits) => setFound({ query, content, commits }))
+      .catch(() => setFound(null));
+  }
   const rows = useMemo(() => layoutGraph(commits), [commits]);
   const refsByCommit = useMemo(() => indexReferences(references), [references]);
   const matches = useMemo(() => matchingCommits(commits, query), [commits, query]);
@@ -266,13 +305,33 @@ export function CommitGraph({
   const matching = (commit: Commit) => matches.has(commit.oid);
   const matchCount = matches.size;
 
-  function selectNext(direction: number) {
+  // Where a Shift+arrow range started.
+  const anchor = useRef<string | null>(null);
+  function selectNext(direction: number, extend = false) {
     const current = commits.findIndex((c) => c.oid === selected);
     const index = Math.max(0, Math.min(commits.length - 1, current + direction));
-    if (commits[index]) {
-      onSelect(commits[index].oid);
-      scroll.current?.scrollTo({ top: Math.max(0, index * ROW_HEIGHT - 100) });
+    if (!commits[index]) return;
+    if (extend && onPick && selected) {
+      // Shift+arrow picks the range from where it started, like Shift-click.
+      if (!picked.length || !anchor.current) anchor.current = selected;
+      const from = commits.findIndex((c) => c.oid === anchor.current);
+      const [a, b] = from < index ? [from, index] : [index, from];
+      onPick(commits.slice(a, b + 1).map((commit) => commit.oid));
+    } else if (picked.length) {
+      onPick?.([]);
     }
+    onSelect(commits[index].oid);
+    scroll.current?.scrollTo({ top: Math.max(0, index * ROW_HEIGHT - 100) });
+  }
+  /** Open the selected commit's menu from the keyboard, anchored to its row. */
+  function openSelectedMenu() {
+    // With several commits picked, the menu is theirs even if the selection is not one.
+    const target =
+      picked.length > 1 && !(selected && pickedSet.has(selected)) ? picked[0] : selected;
+    const row = target
+      ? scroll.current?.querySelector<HTMLElement>(`[data-oid="${target}"]`)
+      : null;
+    row?.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true }));
   }
 
   return (
@@ -325,19 +384,28 @@ export function CommitGraph({
               {' · '}
               <button
                 disabled={results === null}
-                onClick={() => {
-                  setFound({ query, commits: null });
-                  void onSearchAll(query)
-                    .then((commits) => setFound({ query, commits }))
-                    .catch(() => setFound(null));
-                }}
+                onClick={() => searchAll(false)}
+                data-tooltip="Messages, authors and commit IDs in every branch and tag"
               >
-                {results === null ? 'Searching…' : 'Search all history'}
+                {results === null && !found?.content ? 'Searching…' : 'Search all history'}
+              </button>
+              {' · '}
+              <button
+                disabled={results === null}
+                onClick={() => searchAll(true)}
+                data-tooltip="Commits that added or removed this text in a file (git log -S)"
+              >
+                {results === null && found?.content ? 'Searching…' : 'Search changes'}
               </button>
             </>
           )}
           {results && (
-            <ul className="search-results" aria-label="Matches in all history">
+            <ul
+              className="search-results"
+              aria-label={
+                found?.content ? 'Commits that changed this text' : 'Matches in all history'
+              }
+            >
               {!results.length && <li className="subtle-empty">No commits match.</li>}
               {results.map((commit) => (
                 <li key={commit.oid}>
@@ -365,9 +433,25 @@ export function CommitGraph({
         tabIndex={0}
         aria-label="Commit history"
         onKeyDown={(event) => {
+          if (event.target !== event.currentTarget) return;
           if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
             event.preventDefault();
-            selectNext(event.key === 'ArrowDown' ? 1 : -1);
+            selectNext(event.key === 'ArrowDown' ? 1 : -1, event.shiftKey);
+          } else if (event.key === ' ' && selected && onPick) {
+            // Space adds the selected commit to the picks, or takes it out.
+            event.preventDefault();
+            anchor.current = selected;
+            onPick(
+              pickedSet.has(selected)
+                ? picked.filter((oid) => oid !== selected)
+                : [...picked, selected],
+            );
+          } else if (event.key === 'Escape' && picked.length) {
+            event.preventDefault();
+            onPick?.([]);
+          } else if (event.key === 'ContextMenu' || (event.shiftKey && event.key === 'F10')) {
+            event.preventDefault();
+            openSelectedMenu();
           }
         }}
         onScroll={(event) => setScrollTop(event.currentTarget.scrollTop)}
@@ -389,11 +473,12 @@ export function CommitGraph({
             return (
               <button
                 key={commit.oid}
-                className={`commit-row ${isSelected ? 'selected' : ''} ${query && !matching(commit) ? 'dimmed' : ''}`}
+                className={`commit-row ${isSelected ? 'selected' : ''} ${pickedSet.has(commit.oid) ? 'picked' : ''} ${query && !matching(commit) ? 'dimmed' : ''}`}
                 style={
                   { top: index * ROW_HEIGHT, height: ROW_HEIGHT, '--lane': lane } as CSSProperties
                 }
-                onClick={() => onSelect(commit.oid)}
+                data-oid={commit.oid}
+                onClick={(event) => pick(commit.oid, event)}
                 onContextMenu={(event) => onCommitMenu(commit, event)}
                 draggable
                 onDragStart={(event) =>
@@ -403,7 +488,7 @@ export function CommitGraph({
                     label: commit.subject,
                   })
                 }
-                aria-pressed={isSelected}
+                aria-pressed={picked.length ? pickedSet.has(commit.oid) : isSelected}
                 aria-haspopup="menu"
               >
                 <span className={`ref-cell ${first ? 'has-refs' : ''}`}>
@@ -584,7 +669,9 @@ export function CommitGraph({
         <span>
           <i className="status-dot" /> {commits.length.toLocaleString()} commits loaded
         </span>
-        <span>↑ ↓ navigate · click to inspect</span>
+        <span data-tooltip="Ctrl/Shift-click, Shift+↑ ↓ or Space picks several commits; the Menu key or Shift+F10 opens actions">
+          ↑ ↓ navigate · click to inspect · Space or Shift to pick several
+        </span>
       </div>
     </div>
   );

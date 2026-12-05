@@ -43,8 +43,8 @@ test('creates a branch or tag at a commit and checks out or reverts it', async (
   await page.getByRole('radio', { name: /Bring my changes/ }).check();
   await page.getByRole('button', { name: 'Switch branch', exact: true }).click();
   await open('Create tag…');
-  await page.getByRole('dialog').getByRole('textbox').fill('v0.9.0');
-  await page.getByRole('button', { name: 'Continue' }).click();
+  await page.getByRole('dialog').getByRole('textbox', { name: 'Tag name' }).fill('v0.9.0');
+  await page.getByRole('button', { name: 'Create tag' }).click();
   await open('Revert changes in commit…');
   await expect(page.getByRole('dialog')).toContainText('undoes');
   await page.getByRole('button', { name: 'Confirm' }).click();
