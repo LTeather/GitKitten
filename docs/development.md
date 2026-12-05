@@ -346,7 +346,8 @@ normal app use; retry from Settings.
    ```
 
    The tag is the release version. CI sets the npm, Tauri and Cargo versions in
-   its build checkout automatically; no manual version edits are needed.
+   its build checkout automatically; no manual version edits are needed. Local
+   builds also take their version from the latest tag in their history.
    The tag shown is an example, not an instruction to reuse an existing release.
    Choose a new stable version higher than the published one.
 
@@ -398,9 +399,13 @@ Linux automatic updates use AppImage; `.deb` users should use package installati
 - `src-tauri/src/repository_watch.rs`: debounced worktree/Git directory notifications.
 - `src-tauri/src/lib.rs`: Tauri command contracts, settings and service wiring.
 - `src/productionWebview.ts`, `src-tauri/tauri.dev.conf.json`: release browser guards
-  and the development-only DevTools override. `vite.config.ts` injects
-  `__APP_VERSION__` from `package.json`; tagged release builds synchronize that
-  version with Cargo and Tauri before packaging.
+  and the development-only DevTools override.
+- `scripts/app-version.mjs`, `scripts/tauri.mjs`: the app version is the highest
+  stable `vMAJOR.MINOR.PATCH` tag in HEAD's history. `vite.config.ts` injects it
+  as `__APP_VERSION__`, and the npm `tauri`, `desktop` and `build:*` scripts pass
+  it to the Tauri CLI with `--config`, so local builds match the latest release.
+  Without Git or tags it falls back to `package.json`; tagged release builds
+  synchronize npm, Cargo and Tauri versions before packaging.
 - `tests/ui/`: browser tests with mocked desktop IPC plus real browser sandbox flows;
   neither accesses live accounts or real repositories.
 

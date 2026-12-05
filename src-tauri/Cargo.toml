@@ -1,6 +1,6 @@
 [package]
 name = "gitkitten"
-version = "0.1.0"
+version = "0.2.0"
 description = "A friendly visual Git client"
 edition = "2021"
 

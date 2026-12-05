@@ -1,12 +1,12 @@
 import { readFileSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { versionFromTag } from './app-version.mjs';
 
 export function prepareRelease(root, tag) {
   // Stable tags only: prereleases must not reach the stable update feed.
-  const match = /^v((?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*))$/.exec(tag || '');
-  if (!match) throw new Error('Use a stable version tag such as v0.2.0.');
-  const version = match[1];
+  const version = versionFromTag(tag);
+  if (!version) throw new Error('Use a stable version tag such as v0.2.0.');
   const files = new Map();
   for (const name of ['package.json', 'package-lock.json', 'src-tauri/tauri.conf.json']) {
     const data = JSON.parse(readFileSync(resolve(root, name), 'utf8'));

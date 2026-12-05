@@ -32,7 +32,7 @@ branch exploration; preserve that direction and GitKitten's own branding.
 - Rust formatting: `cargo fmt --manifest-path src-tauri/Cargo.toml --check`.
 - Rust tests: `cargo test --manifest-path src-tauri/Cargo.toml --locked`.
 - Rust linting: `cargo clippy --manifest-path src-tauri/Cargo.toml --locked -- -D warnings`.
-- Release-version script tests: `node --test scripts/release-version.test.mjs`.
+- Release and version script tests: `node --test scripts/*.test.mjs`.
 
 ## Code map
 
