@@ -161,6 +161,16 @@ export default function App() {
     }
   }, [auth.account, auth.checking, repo.close]);
 
+  // Signing in or out from Settings finishes the task there, so close it.
+  const signedInAs = auth.account?.login ?? null;
+  const previousAccount = useRef(signedInAs);
+  useEffect(() => {
+    const changed = previousAccount.current !== signedInAs;
+    previousAccount.current = signedInAs;
+    if (changed && !auth.checking)
+      setDialog((current) => (current?.kind === 'settings' ? null : current));
+  }, [signedInAs, auth.checking]);
+
   // A stopped merge, rebase or cherry-pick is resolved from the changes panel.
   const operation = snapshot?.operation ?? null;
   useEffect(() => {

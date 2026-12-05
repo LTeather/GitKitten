@@ -67,8 +67,9 @@ test('settings and home share sign-in state, and sign-out closes the workspace',
   const settings = page.getByRole('dialog', { name: 'Settings' });
   await expect(page.getByText('OAuth client ID')).toHaveCount(0);
   await settings.getByRole('button', { name: 'Sign in with GitHub' }).click();
-  await expect(settings.getByText('Connected as kitten-developer')).toBeVisible();
-  await settings.getByRole('button', { name: 'Close dialog' }).click();
+  // Finishing sign-in closes Settings; the account menu shows who is signed in.
+  await expect(settings).toBeHidden();
+  await expect(page.getByRole('button', { name: 'Account menu', exact: true })).toBeVisible();
   await page.getByRole('button', { name: /cat \/projects\/cat/ }).click();
   await expect(page.getByRole('heading', { name: 'Commit history' })).toBeVisible();
   await page.getByRole('button', { name: 'Account menu', exact: true }).click();
@@ -81,7 +82,8 @@ test('settings and home share sign-in state, and sign-out closes the workspace',
   await expect(settings.getByText('Connected as kitten-developer')).toBeVisible();
   await settings.getByRole('button', { name: 'Sign out', exact: true }).click();
   await confirm.getByRole('button', { name: 'Sign out', exact: true }).click();
-  await settings.getByRole('button', { name: 'Close dialog' }).click();
+  // Confirming sign-out closes Settings too.
+  await expect(settings).toBeHidden();
   await expectRepositoryActionsLocked(page);
   await expect(page.getByRole('heading', { name: 'Commit history' })).toHaveCount(0);
 });
