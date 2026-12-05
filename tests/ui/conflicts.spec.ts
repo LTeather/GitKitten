@@ -42,6 +42,19 @@ for (const theme of ['dark', 'light'] as const) {
     expect(Math.abs(legend.y + legend.height / 2 - filename.y - filename.height / 2)).toBeLessThan(
       2,
     );
+    const textBottoms = await editor.locator('.conflict-file-topline').evaluate((row) => {
+      const bottom = (element: Element) => {
+        const range = document.createRange();
+        range.selectNodeContents(element);
+        return range.getBoundingClientRect().bottom;
+      };
+      return {
+        filename: bottom(row.querySelector('.conflict-file-name')!),
+        labels: [...row.querySelectorAll('.merge-legend span')].map(bottom),
+      };
+    });
+    for (const bottom of textBottoms.labels)
+      expect(Math.abs(bottom - textBottoms.filename)).toBeLessThan(1);
     await expect(editor.locator('.code-editor-line-backgrounds .merge-line-conflict')).toHaveCount(
       5,
     );
@@ -62,6 +75,9 @@ for (const theme of ['dark', 'light'] as const) {
     await expect(editor.locator('.code-editor-highlight img')).toHaveCount(0);
     await expect(save).toBeEnabled();
     await page.screenshot({ path: `test-results/three-way-syntax-${theme}.png` });
+    await editor
+      .locator('.diff-heading')
+      .screenshot({ path: `test-results/merge-header-${theme}.png` });
     await save.click();
     expect((await mutations(page))[0]).toEqual({
       action: 'conflict_resolve',

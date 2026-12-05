@@ -4526,7 +4526,8 @@ button.blame-commit:hover {
   flex-shrink: 0;
   margin: 0;
   color: var(--tone-d5dce8);
-  font-size: 10px;
+  font-size: 11px;
+  line-height: 16px;
   border-left: 3px solid var(--merge-row-line);
   background: var(--merge-row-bg);
   padding: 4px 6px;
@@ -4542,6 +4543,10 @@ button.blame-commit:hover {
   min-width: 60px;
   max-width: 260px;
   flex: 0 1 auto;
+}
+.conflict-editor .diff-heading .conflict-file-name {
+  font-size: 11px;
+  line-height: 16px;
 }
 .merge-source-meta {
   min-height: 30px;
