@@ -39,22 +39,12 @@ for (const theme of ['dark', 'light'] as const) {
     const filename = (await editor.locator('.conflict-file-name').boundingBox())!;
     const legend = (await editor.getByLabel('Diff highlight legend').boundingBox())!;
     expect(legend.x - filename.x - filename.width).toBeGreaterThanOrEqual(20);
-    expect(Math.abs(legend.y + legend.height / 2 - filename.y - filename.height / 2)).toBeLessThan(
-      2,
-    );
-    const textBottoms = await editor.locator('.conflict-file-topline').evaluate((row) => {
-      const bottom = (element: Element) => {
-        const range = document.createRange();
-        range.selectNodeContents(element);
-        return range.getBoundingClientRect().bottom;
-      };
-      return {
-        filename: bottom(row.querySelector('.conflict-file-name')!),
-        labels: [...row.querySelectorAll('.merge-legend span')].map(bottom),
-      };
-    });
-    for (const bottom of textBottoms.labels)
-      expect(Math.abs(bottom - textBottoms.filename)).toBeLessThan(1);
+    for (const button of await editor.locator('.diff-heading > button').all()) {
+      const bounds = (await button.boundingBox())!;
+      expect(Math.abs(legend.y + legend.height / 2 - bounds.y - bounds.height / 2)).toBeLessThan(1);
+    }
+    const header = (await editor.locator('.diff-heading').boundingBox())!;
+    expect(Math.abs(filename.y - header.y - 14)).toBeLessThan(1);
     await expect(editor.locator('.code-editor-line-backgrounds .merge-line-conflict')).toHaveCount(
       5,
     );

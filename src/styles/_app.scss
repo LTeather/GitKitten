@@ -4539,6 +4539,18 @@ button.blame-commit:hover {
   gap: 24px;
   min-width: 0;
 }
+.conflict-editor .diff-heading > .conflict-file-heading:has(+ .merge-legend) {
+  flex: 0 1 auto;
+  max-width: 260px;
+  margin-right: 18px;
+  .conflict-file-topline {
+    min-height: 24px;
+  }
+}
+.conflict-editor .diff-heading > .merge-legend {
+  flex: 0 1 auto;
+  margin-right: auto;
+}
 .conflict-file-name {
   min-width: 60px;
   max-width: 260px;
