@@ -627,13 +627,12 @@ export default function App() {
             snapshot={snapshot}
             recentRepositories={environment.settings.recentRepositories}
             busy={!!repo.busy}
-            fetching={['fetch', 'pull', 'pull merge'].includes(repo.busy)}
+            fetching={['fetch', 'pull', 'pull ff only'].includes(repo.busy)}
             onOpen={chooseRepository}
             onClone={() => clone()}
             onRecent={openRepository}
             onMutate={mutate}
             onInput={input}
-            onConfirm={confirm}
             onRefMenu={openRefMenu}
             brand={brand}
             actions={headerActions}

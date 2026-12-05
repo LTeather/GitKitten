@@ -72,8 +72,10 @@ and release instructions.
 - Keep conflict saves guarded against changes since opening. GitHub writes use
   the fixed `github_pull` create/review/merge actions; merges must send the reviewed
   head SHA and respect repository permissions and allowed merge methods.
-- Keep pull fast-forward-only by default. Preserve explicit merge actions and the
-  absence of a force-push action. Preserve existing local PR branches on checkout;
+- Pull works like GitHub Desktop: fast-forward when possible, otherwise merge, or
+  rebase when Git's `pull.rebase` is set; fast-forward-only pull stays available
+  from the sync menu. Preserve explicit merge actions and the absence of a
+  force-push action. Preserve existing local PR branches on checkout;
   fetched PR updates remain available through remote refs for an explicit merge.
 - Preserve the GitHub sign-in gate across repository entry points and shortcuts.
   Signing out must close the active repository view.

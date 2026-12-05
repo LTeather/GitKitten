@@ -64,7 +64,7 @@ const RULES: { test: RegExp; describe: (text: string) => FriendlyError }[] = [
     describe: () => ({
       title: 'Branches have diverged',
       message:
-        'Your branch and its upstream both have new commits, so a fast-forward pull is not possible. Use "Pull with merge…" to combine them.',
+        'Your branch and its upstream both have new commits, so a fast-forward-only pull is not possible. Use Pull to merge them.',
     }),
   },
   {

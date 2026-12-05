@@ -2375,6 +2375,68 @@ input[type='checkbox']:disabled {
   align-items: stretch;
   gap: 12px;
 }
+/* The merge button with an arrow that picks the method, as in GitHub Desktop. */
+.merge-split {
+  position: relative;
+  display: flex;
+}
+.merge-split > .primary:first-of-type {
+  flex: 1;
+  border-radius: 6px 0 0 6px;
+}
+.merge-split > .merge-method-toggle {
+  padding: 0 12px;
+  border-left-color: color-mix(in srgb, var(--accent-contrast) 25%, transparent);
+  border-radius: 0 6px 6px 0;
+}
+.merge-methods {
+  position: absolute;
+  z-index: 5;
+  left: 0;
+  right: 0;
+  bottom: calc(100% + 6px);
+  display: flex;
+  flex-direction: column;
+  padding: 4px;
+  background: var(--tone-222a37);
+  border: 1px solid var(--tone-3a4558);
+  border-radius: 8px;
+  box-shadow: 0 12px 35px var(--shadow-popover);
+}
+.merge-methods > button {
+  justify-content: flex-start;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 10px 12px;
+  text-align: left;
+}
+.merge-methods > button + button {
+  border-top-color: var(--line);
+  border-radius: 0 0 6px 6px;
+}
+.merge-methods > button:hover,
+.merge-methods > button:focus-visible {
+  background: color-mix(in srgb, var(--accent) 14%, transparent);
+}
+.merge-methods > button[aria-checked='true'] {
+  background: color-mix(in srgb, var(--accent) 25.1%, transparent);
+}
+.merge-method-check {
+  width: 14px;
+  flex-shrink: 0;
+  padding-top: 1px;
+  color: var(--accent);
+}
+.merge-methods strong {
+  display: block;
+  font-weight: 600;
+}
+.merge-methods small {
+  display: block;
+  margin-top: 2px;
+  font-size: 11px;
+  white-space: normal;
+}
 .merge-summary {
   margin: 0;
   font-size: 12px;

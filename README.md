@@ -34,7 +34,7 @@ is built with React and TypeScript, backed by Rust and Tauri 2.
 | ------------------------------------------------------------------------ | --------------------------------------------------------- | ---------------------------------------------------- |
 | Colourful commit graph with branch filters and search                    | Unified and split diffs, commit details and changed files | Create, review and merge GitHub pull requests        |
 | Local branches, remote references, tags and stashes                      | Commit whole files, individual hunks or single lines      | Clone private repositories and check out PR branches |
-| Open, create and clone repositories                                      | Resolve conflicts in-app or with your external merge tool | Fetch, fast-forward pull, push and explicit merges   |
+| Open, create and clone repositories                                      | Resolve conflicts in-app or with your external merge tool | Fetch, pull, push, merge, squash and rebase          |
 | Right-click commits and branches to cherry-pick, revert, rebase and more | Continue, skip or abort stopped rebases and cherry-picks  | Undo your last commit until it is pushed             |
 | File history and line-by-line blame                                      | Discard single lines or hunks of a change                 | Push and delete tags, and manage remotes             |
 | Amend the last commit or reset to an earlier one while unpushed          | Credit co-authors; GitHub-verified commits are marked     | Stash just the files you choose                      |

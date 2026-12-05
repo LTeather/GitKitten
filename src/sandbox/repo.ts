@@ -617,37 +617,93 @@ export class SandboxRepo {
     return '';
   }
 
+  /**
+   * Like Git, a merge or pull may run with uncommitted changes as long as none
+   * of them touch a file the merge changes; those carry over untouched.
+   */
   private mergeRef(name: string, label: string) {
     const other = this.resolve(name);
     const head = this.headOid() ?? fail('fatal: You have no commits yet.');
     if (this.store.isAncestor(other, head)) return 'Already up to date.';
-    this.requireClean('merge');
-    if (this.store.isAncestor(head, other)) {
-      const keep = this.untracked();
+    const ours = this.headTree();
+    const fastForward = this.store.isAncestor(head, other);
+    const base = this.store.mergeBase(head, other);
+    const result = fastForward
+      ? null
+      : mergeTrees(base ? this.store.get(base).tree : {}, ours, this.store.get(other).tree, {
+          ours: 'HEAD',
+          theirs: label,
+        });
+    const incoming = result ? result.tree : this.store.get(other).tree;
+    const touched = new Set(
+      [...Object.keys(incoming), ...Object.keys(ours), ...(result?.conflicts.keys() ?? [])].filter(
+        (path) => incoming[path] !== ours[path] || result?.conflicts.has(path),
+      ),
+    );
+    const blocked = this.status().filter((file) => touched.has(file.path));
+    if (blocked.length)
+      fail(
+        `error: Your local changes to the following files would be overwritten by merge:\n${blocked
+          .map((file) => `\t${file.path}`)
+          .join('\n')}\nPlease commit your changes or stash them before you merge.\nAborting`,
+      );
+    // Uncommitted changes (untracked files included), to put back afterwards.
+    const changed = (tree: Tree) =>
+      [...new Set([...Object.keys(tree), ...Object.keys(ours)])]
+        .filter((path) => tree[path] !== ours[path])
+        .map((path) => [path, tree[path]] as const);
+    const local = { index: changed(this.index), worktree: changed(this.worktree) };
+    const restore = () => {
+      for (const [path, text] of local.index)
+        if (text === undefined) delete this.index[path];
+        else this.index[path] = text;
+      for (const [path, text] of local.worktree)
+        if (text === undefined) delete this.worktree[path];
+        else this.worktree[path] = text;
+    };
+
+    if (!result) {
       this.setHead(other);
-      this.reset(this.store.get(other).tree, keep);
+      this.reset(incoming, {});
+      restore();
       return `Fast-forward to ${short(other)}`;
     }
-    const base = this.store.mergeBase(head, other);
-    const result = mergeTrees(
-      base ? this.store.get(base).tree : {},
-      this.headTree(),
-      this.store.get(other).tree,
-      {
-        ours: 'HEAD',
-        theirs: label,
-      },
-    );
     const conflict = this.applyMerge(
       result,
       'Automatic merge failed; fix conflicts and then commit the result.',
     );
+    restore();
     if (conflict) {
       this.operation = { kind: 'merge', other, label };
       fail(conflict);
     }
     this.commit(result.tree, `Merge branch '${label}'`, [head, other]);
     return 'Merge made by the sandbox.';
+  }
+
+  /** Like `git merge --squash` and a commit: one ordinary commit, no merge parent. */
+  private squashRef(name: string, label: string) {
+    const other = this.resolve(name);
+    const head = this.headOid() ?? fail('fatal: You have no commits yet.');
+    if (this.status().length)
+      fail('Commit or stash your changes before squashing a branch.', 'invalid_request');
+    if (this.store.isAncestor(other, head))
+      fail('This branch has nothing to squash into the current one.', 'invalid_request');
+    const base = this.store.mergeBase(head, other);
+    const result = mergeTrees(
+      base ? this.store.get(base).tree : {},
+      this.headTree(),
+      this.store.get(other).tree,
+      { ours: 'HEAD', theirs: label },
+    );
+    const conflict = this.applyMerge(
+      result,
+      'Squash commit -- not updating HEAD\nAutomatic merge failed; fix conflicts and then commit the result.',
+    );
+    if (conflict)
+      fail(`${conflict} Resolve the conflicted files, then commit them to finish the squash.`);
+    this.commit(result.tree, `Squashed commit of '${label}'`, [head]);
+    return '';
   }
 
   checkoutPr(number: number, head: string) {
@@ -1025,14 +1081,14 @@ export class SandboxRepo {
       case 'fetch':
         return this.fetch();
       case 'pull':
-      case 'pull_merge': {
+      case 'pull_ff_only': {
         const branch = this.branch() ?? fail('You are not currently on a branch.');
         const upstream =
           this.upstreams.get(branch) ??
           fail('There is no tracking information for the current branch.');
         this.fetch();
-        if (request.action === 'pull_merge')
-          return this.mergeRef(`refs/remotes/${upstream}`, upstream);
+        // Like GitHub Desktop: fast-forward when possible, otherwise merge.
+        if (request.action === 'pull') return this.mergeRef(`refs/remotes/${upstream}`, upstream);
         const other = this.resolve(`refs/remotes/${upstream}`);
         if (this.store.isAncestor(other, head())) return 'Already up to date.';
         if (!this.store.isAncestor(head(), other))
@@ -1047,6 +1103,8 @@ export class SandboxRepo {
         return this.push(value);
       case 'merge':
         return this.mergeRef(value, value.replace(/^refs\/(heads|remotes|tags)\//, ''));
+      case 'merge_squash':
+        return this.squashRef(value, value.replace(/^refs\/(heads|remotes|tags)\//, ''));
       case 'merge_continue':
       case 'merge_abort':
         if (this.operation?.kind !== 'merge') fail('No merge is in progress.', 'invalid_request');

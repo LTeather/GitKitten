@@ -49,7 +49,7 @@ export function mutationSuccess(request: Mutation): string | null {
     case 'fetch':
       return 'Fetched from remote.';
     case 'pull':
-    case 'pull_merge':
+    case 'pull_ff_only':
       return 'Pulled latest changes.';
     case 'push':
       return 'Pushed to remote.';
@@ -57,6 +57,8 @@ export function mutationSuccess(request: Mutation): string | null {
       return 'Branch published.';
     case 'merge':
       return value ? `Merged ${value}.` : 'Merge complete.';
+    case 'merge_squash':
+      return `Squashed ${value} into one commit.`;
     case 'reset_to':
       return `Reset to ${value}. Later changes are back in your working changes.`;
     case 'commit_undo':

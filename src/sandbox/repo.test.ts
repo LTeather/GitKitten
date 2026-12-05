@@ -221,11 +221,45 @@ describe('sandbox repository', () => {
     expect(error(() => run(r, 'push'))).toMatch(/rejected/);
     run(r, 'fetch');
     expect(r.snapshot()).toMatchObject({ ahead: 1, behind: 1 });
-    expect(error(() => run(r, 'pull'))).toMatch(/Not possible to fast-forward/);
-    run(r, 'pull_merge');
+    expect(error(() => run(r, 'pull_ff_only'))).toMatch(/Not possible to fast-forward/);
+    run(r, 'pull');
+    expect(r.history(1)[0].parents).toHaveLength(2);
     run(r, 'push');
     expect(r.snapshot()).toMatchObject({ ahead: 0, behind: 0 });
     expect(r.worktree['x.txt']).toBe('x\n');
+  });
+
+  it('pulls with unrelated uncommitted changes and keeps them, like Git', () => {
+    const r = repo();
+    r.remote = { url: 'https://github.com/kitten/cat.git', refs: new Map() };
+    run(r, 'push', 'origin');
+    const teammate = (tree: Tree, parent: string) => {
+      const oid = r.store.create(tree, 'Teammate', [parent], me);
+      r.remote!.refs.set('main', oid);
+      return oid;
+    };
+    const tip = r.remote.refs.get('main')!;
+    teammate({ ...r.store.get(tip).tree, 'x.txt': 'x\n' }, tip);
+    r.worktree['cat.txt'] = file(30, { 3: 'mine' });
+    r.worktree['notes.txt'] = 'untracked\n';
+    run(r, 'pull');
+    expect(r.worktree['x.txt']).toBe('x\n');
+    expect(r.worktree['cat.txt']).toBe(file(30, { 3: 'mine' }));
+    expect(r.status().map((f) => f.path)).toEqual(['cat.txt', 'notes.txt']);
+
+    // A diverged pull merges, still keeping the unrelated edit.
+    commit(r, 'dog.txt', 'local\n');
+    const remoteTip = r.remote.refs.get('main')!;
+    teammate({ ...r.store.get(remoteTip).tree, 'y.txt': 'y\n' }, remoteTip);
+    run(r, 'pull');
+    expect(r.history(1)[0].parents).toHaveLength(2);
+    expect(r.worktree['cat.txt']).toBe(file(30, { 3: 'mine' }));
+
+    // A local change to a file the pull changes is refused, naming the file.
+    const next = r.remote.refs.get('main')!;
+    teammate({ ...r.store.get(next).tree, 'cat.txt': 'theirs\n' }, next);
+    expect(error(() => run(r, 'pull'))).toMatch(/overwritten by merge:\n\tcat.txt/);
+    expect(r.worktree['cat.txt']).toBe(file(30, { 3: 'mine' }));
   });
 });
 

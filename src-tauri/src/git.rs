@@ -422,6 +422,36 @@ impl GitService {
         let bytes = self.run(&root, &args)?;
         Ok(parse_history(&bytes))
     }
+    /// Squash a branch's changes into one new commit on the current branch,
+    /// using the message Git prepares. Needs a clean tree, so the commit holds
+    /// only the branch's changes; conflicts are left to resolve and commit.
+    fn merge_squash(&self, root: &Path, snapshot: &Snapshot, value: &str) -> Result<String> {
+        validate_ref(value)?;
+        if !snapshot.files.is_empty() {
+            return Err(AppError::new(
+                "invalid_request",
+                "Commit or stash your changes before squashing a branch.",
+            ));
+        }
+        self.run(root, &["merge", "--squash", "--end-of-options", value])
+            .map_err(|error| {
+                AppError::new(
+                    &error.code,
+                    format!(
+                        "{} Resolve the conflicted files, then commit them to finish the squash.",
+                        error.message
+                    ),
+                )
+            })?;
+        let staged = self.run(root, &["diff", "--cached", "--quiet"]).is_err();
+        if !staged {
+            return Err(AppError::new(
+                "invalid_request",
+                "This branch has nothing to squash into the current one.",
+            ));
+        }
+        self.text(root, &["-c", "core.editor=true", "commit", "--no-edit"])
+    }
     /// Commits on `reference` that HEAD does not have: what merging it brings in.
     pub fn merge_count(&self, path: &str, reference: &str) -> Result<u64> {
         validate_ref(reference)?;
@@ -733,6 +763,9 @@ impl GitService {
         ) {
             return crate::conflicts::resolve(self, &root, &snapshot, &request);
         }
+        if request.action == "merge_squash" {
+            return self.merge_squash(&root, &snapshot, value);
+        }
         if request.action == "discard_lines" {
             let lines = request
                 .hunks
@@ -970,8 +1003,19 @@ impl GitService {
                     ));
                 }
             }
-            "pull" => vec!["pull", "--ff-only"],
-            "pull_merge" => vec!["-c", "core.editor=true", "pull", "--no-rebase", "--no-edit"],
+            // Like GitHub Desktop: fast-forward when possible, otherwise merge,
+            // or rebase when the repository's pull.rebase setting asks for it.
+            "pull" => {
+                let rebase = self
+                    .text(&root, &["config", "--get", "pull.rebase"])
+                    .is_ok_and(|setting| matches!(setting.trim(), "true" | "merges"));
+                if rebase {
+                    vec!["pull", "--rebase"]
+                } else {
+                    vec!["-c", "core.editor=true", "pull", "--no-rebase", "--no-edit"]
+                }
+            }
+            "pull_ff_only" => vec!["pull", "--ff-only"],
             "push" => {
                 if snapshot.upstream.is_some() {
                     vec!["push"]
@@ -2183,6 +2227,39 @@ mod tests {
         (dir, git, first, second)
     }
     #[test]
+    fn squash_merges_a_branch_into_one_commit() {
+        let (dir, git, _, _) = diverged("dog");
+        let path = dir.path().to_str().unwrap();
+        std::fs::write(dir.path().join("dirty"), "x").unwrap();
+        assert!(git
+            .mutate(path, request("merge_squash", Some("feature"), &[]))
+            .is_err());
+        std::fs::remove_file(dir.path().join("dirty")).unwrap();
+        assert_eq!(
+            git.mutate(path, request("merge_squash", Some("-x"), &[]))
+                .unwrap_err()
+                .code,
+            "invalid_ref"
+        );
+        let before = git.text(dir.path(), &["rev-parse", "HEAD"]).unwrap();
+        git.mutate(path, request("merge_squash", Some("feature"), &[]))
+            .unwrap();
+        // One ordinary commit, with the branch's files and no merge parent.
+        let parents = git
+            .text(dir.path(), &["rev-list", "--parents", "-n", "1", "HEAD"])
+            .unwrap();
+        assert_eq!(parents.split_whitespace().nth(1), Some(before.as_str()));
+        assert_eq!(parents.split_whitespace().count(), 2);
+        assert_eq!(
+            std::fs::read_to_string(dir.path().join("kitten")).unwrap(),
+            "feature-b"
+        );
+        assert!(git.snapshot(path).unwrap().files.is_empty());
+        assert!(git
+            .mutate(path, request("merge_squash", Some("feature"), &[]))
+            .is_err());
+    }
+    #[test]
     fn counts_the_commits_a_merge_would_bring_in() {
         let (dir, git, _, _) = diverged("dog");
         let path = dir.path().to_str().unwrap();
@@ -2708,6 +2785,49 @@ b
         );
     }
 
+    #[test]
+    fn pull_merges_diverged_work_and_fast_forward_only_refuses() {
+        let (dir, git) = repo();
+        let path = dir.path().to_str().unwrap();
+        let remote = tempfile::tempdir().unwrap();
+        git.run(remote.path(), &["init", "--bare"]).unwrap();
+        let url = remote.path().to_str().unwrap();
+        git.run(dir.path(), &["remote", "add", "origin", url])
+            .unwrap();
+        let commit = |root: &Path, file: &str, text: &str| {
+            std::fs::write(root.join(file), text).unwrap();
+            let path = root.to_str().unwrap();
+            git.mutate(path, request("stage", None, &[file])).unwrap();
+            git.mutate(path, request("commit", Some(text), &[]))
+                .unwrap();
+        };
+        commit(dir.path(), "cat", "base");
+        git.mutate(path, request("push", Some("origin"), &[]))
+            .unwrap();
+        // A teammate pushes from their own clone while we commit locally.
+        let other = tempfile::tempdir().unwrap();
+        git.run(other.path(), &["clone", "-b", "main", url, "."])
+            .unwrap();
+        for (key, value) in [("user.name", "Teammate"), ("user.email", "t@example.com")] {
+            git.run(other.path(), &["config", key, value]).unwrap();
+        }
+        commit(other.path(), "dog", "theirs");
+        git.run(other.path(), &["push"]).unwrap();
+        commit(dir.path(), "kitten", "ours");
+        git.mutate(path, request("fetch", None, &[])).unwrap();
+
+        assert!(git
+            .mutate(path, request("pull_ff_only", None, &[]))
+            .is_err());
+        git.mutate(path, request("pull", None, &[])).unwrap();
+        let parents = git
+            .text(dir.path(), &["rev-list", "--parents", "-n", "1", "HEAD"])
+            .unwrap();
+        assert_eq!(parents.split_whitespace().count(), 3);
+        assert!(dir.path().join("dog").exists());
+        let snapshot = git.snapshot(path).unwrap();
+        assert_eq!((snapshot.ahead, snapshot.behind), (2, 0));
+    }
     #[test]
     fn undoes_only_the_unpushed_tip_and_keeps_its_changes_staged() {
         let (dir, git) = repo();

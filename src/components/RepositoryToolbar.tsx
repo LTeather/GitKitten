@@ -15,7 +15,6 @@ interface Props {
   onRecent: (path: string) => Promise<void>;
   onMutate: (request: Mutation) => Promise<boolean>;
   onInput: (action: string, title: string, placeholder: string) => void;
-  onConfirm: (title: string, message: string, request: Mutation) => void;
   onRefMenu: (ref: Reference, event: MouseEvent<HTMLElement>) => void;
   /** The app's logo, shown after the sync control now that there is no header. */
   brand?: ReactNode;
@@ -38,7 +37,6 @@ export function RepositoryToolbar({
   onRecent,
   onMutate,
   onInput,
-  onConfirm,
   onRefMenu,
   brand,
   actions,
@@ -65,7 +63,7 @@ export function RepositoryToolbar({
 
   async function run(request: Mutation) {
     if (await onMutate(request)) {
-      if (['fetch', 'pull', 'pull_merge'].includes(request.action)) {
+      if (['fetch', 'pull', 'pull_ff_only'].includes(request.action)) {
         const timestamp = new Date().toISOString();
         setLastFetch(timestamp);
         localStorage.setItem(`gitkitten.fetch.${snapshot.root}`, timestamp);
@@ -175,21 +173,16 @@ export function RepositoryToolbar({
             )}
             <button
               disabled={blocked || !snapshot.upstream}
+              data-tooltip="Merges when your branch has diverged, or rebases if Git's pull.rebase is set"
               onClick={() => void run({ action: 'pull' })}
             >
-              Pull (fast-forward only)
+              Pull
             </button>
             <button
               disabled={blocked || !snapshot.upstream}
-              onClick={() =>
-                onConfirm(
-                  'Pull with merge?',
-                  'Fetch and merge upstream changes into your current branch?',
-                  { action: 'pull_merge' },
-                )
-              }
+              onClick={() => void run({ action: 'pull_ff_only' })}
             >
-              Pull with merge…
+              Pull (fast-forward only)
             </button>
             <button
               disabled={blocked || state.action === 'none'}

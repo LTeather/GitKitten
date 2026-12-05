@@ -71,7 +71,8 @@ Git transport still uses your configured SSH agent or Git credential helper.
 - Local branch creation/checkout/deletion, tags, fetch, pull and push. Stashes have
   a file/diff preview, including untracked files and supported images, before
   apply/pop/drop; destructive actions verify the stash's expected identity.
-- Fast-forward pull by default; explicit merge actions for divergent branches.
+- Pull like GitHub Desktop: fast-forward when possible, otherwise merge (or rebase
+  when `pull.rebase` is set); fast-forward-only pull from the sync menu.
 - Conflict editor: choose current, incoming or both for each conflict, edit by
   hand, or keep a whole version (including accepting a deletion). Saving writes
   the file and stages it, and is refused if the file changed on disk after it was

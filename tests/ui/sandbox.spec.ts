@@ -113,6 +113,38 @@ test('merges a branch chosen from the branch picker', async ({ page }) => {
   await expect(page.locator('.operation-notice')).toContainText('Merge in progress');
 });
 
+test('squash-merges a branch chosen with the merge method arrow', async ({ page }) => {
+  await openSample(page);
+  await page.getByRole('tab', { name: 'Branches', exact: true }).click();
+  await page
+    .getByRole('button', { name: 'Stash changes including untracked files', exact: true })
+    .click();
+  await page.getByRole('button', { name: 'Continue' }).click();
+
+  await page.getByLabel('Current branch', { exact: true }).click();
+  await page.getByRole('button', { name: 'Choose a branch to merge into main' }).click();
+  const dialog = page.getByRole('dialog', { name: 'Merge into main' });
+  await dialog.getByRole('option', { name: /fix\/passenger-routing/ }).click();
+  await dialog.getByRole('button', { name: 'Choose merge method' }).click();
+  const methods = dialog.getByRole('menu', { name: 'Merge method' });
+  await expect(
+    methods.getByRole('menuitemradio', { name: /Create a merge commit/ }),
+  ).toHaveAttribute('aria-checked', 'true');
+  await methods.getByRole('menuitemradio', { name: /Squash and merge/ }).click();
+  await expect(methods).toBeHidden();
+  await expect(dialog.getByRole('status')).toHaveText(
+    /This will squash \d+ commits? from fix\/passenger-routing into one commit on main\./,
+  );
+  await dialog
+    .getByRole('button', { name: 'Squash and merge fix/passenger-routing into main' })
+    .click();
+  await expect(dialog).toBeHidden();
+  await expect(toast(page, 'Squashed fix/passenger-routing into one commit.')).toBeVisible();
+  await expect(
+    page.getByRole('button', { name: /Squashed commit of 'fix\/passenger-routing'/ }),
+  ).toBeVisible();
+});
+
 test('a branch the current one already contains cannot be merged', async ({ page }) => {
   await openSample(page);
   await page.getByRole('tab', { name: 'Branches', exact: true }).click();

@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { Check, ChevronDown } from 'lucide-react';
 import { api } from '../api';
 import { errorMessage, shortRef, type Mutation, type Reference, type Snapshot } from '../types';
 import { BranchFilter, BranchList } from './BranchPicker';
@@ -17,15 +18,43 @@ type Count =
   | { status: 'ready'; commits: number }
   | { status: 'error'; message: string };
 
-/** Pick a branch and merge it into the current one with a merge commit. */
+type Method = 'merge' | 'merge_squash' | 'rebase';
+const METHODS: { method: Method; label: string; description: string }[] = [
+  {
+    method: 'merge',
+    label: 'Create a merge commit',
+    description:
+      'The commits from the selected branch will be added to the current branch via a merge commit.',
+  },
+  {
+    method: 'merge_squash',
+    label: 'Squash and merge',
+    description:
+      'The commits in the selected branch will be combined into one commit in the current branch.',
+  },
+  {
+    method: 'rebase',
+    label: 'Rebase',
+    description:
+      'The commits from the current branch will be replayed on top of the selected branch. This rewrites its history; GitKitten does not force-push.',
+  },
+];
+
+/** Pick a branch and bring its commits into the current one. */
 export function MergeDialog({ snapshot, busy, onMutate, onClose }: Props) {
   const [query, setQuery] = useState('');
   const [selected, setSelected] = useState<Reference | null>(null);
   const [count, setCount] = useState<Count | null>(null);
+  const [method, setMethod] = useState<Method>('merge');
+  const [choosing, setChoosing] = useState(false);
   const [merging, setMerging] = useState(false);
   const filter = useRef<HTMLInputElement>(null);
+  const methodMenu = useRef<HTMLDivElement>(null);
   // The dialog focuses its close button on opening; start in the filter instead.
   useEffect(() => filter.current?.focus(), []);
+  useEffect(() => {
+    if (choosing) methodMenu.current?.querySelector<HTMLElement>('[aria-checked="true"]')?.focus();
+  }, [choosing]);
 
   // Recount when the choice or the branch tips move; a stale answer never lands.
   const tip = snapshot.references.find((ref) => ref.name === selected?.name)?.oid;
@@ -47,13 +76,19 @@ export function MergeDialog({ snapshot, busy, onMutate, onClose }: Props) {
     if (!selected) return;
     setMerging(true);
     // Conflicts and failures surface in the workspace and toasts, not here.
-    await onMutate({ action: 'merge', value: selected.name });
+    await onMutate({ action: method, value: selected.name });
     setMerging(false);
     onClose();
   }
 
   const name = selected ? shortRef(selected.name) : '';
   const upToDate = count?.status === 'ready' && count.commits === 0;
+  const commits =
+    count?.status === 'ready'
+      ? `${count.commits} ${count.commits === 1 ? 'commit' : 'commits'}`
+      : '';
+  const chosen = METHODS.find((item) => item.method === method)!;
+  const disabled = !selected || busy || merging || upToDate || count?.status === 'loading';
   return (
     <Modal title={`Merge into ${snapshot.branch}`} className="merge-dialog" onClose={onClose}>
       <div className="merge-dialog-body">
@@ -80,27 +115,98 @@ export function MergeDialog({ snapshot, busy, onMutate, onClose }: Props) {
             <>
               This branch is up to date with <strong>{name}</strong>.
             </>
+          ) : method === 'merge_squash' ? (
+            <>
+              This will squash <strong>{commits}</strong> from <strong>{name}</strong> into one
+              commit on <strong>{snapshot.branch}</strong>.
+            </>
+          ) : method === 'rebase' ? (
+            <>
+              This will replay <strong>{snapshot.branch}</strong> on top of{' '}
+              <strong>{commits}</strong> from <strong>{name}</strong>.
+            </>
           ) : (
             <>
-              This will merge{' '}
-              <strong>
-                {count.commits} {count.commits === 1 ? 'commit' : 'commits'}
-              </strong>{' '}
-              from <strong>{name}</strong> into <strong>{snapshot.branch}</strong>.
+              This will merge <strong>{commits}</strong> from <strong>{name}</strong> into{' '}
+              <strong>{snapshot.branch}</strong>.
             </>
           )}
         </p>
-        <button
-          className="primary"
-          disabled={!selected || busy || merging || upToDate || count?.status === 'loading'}
-          onClick={() => void merge()}
+        <div
+          className="merge-split"
+          onBlur={(event) => {
+            if (!event.currentTarget.contains(event.relatedTarget)) setChoosing(false);
+          }}
+          onKeyDown={(event) => {
+            if (event.key === 'Escape' && choosing) {
+              // Close the menu, not the dialog.
+              event.preventDefault();
+              event.stopPropagation();
+              setChoosing(false);
+            }
+          }}
         >
-          {merging
-            ? 'Merging…'
-            : selected && !upToDate
-              ? `Merge ${name} into ${snapshot.branch}`
-              : 'Create a merge commit'}
-        </button>
+          {choosing && (
+            <div
+              className="merge-methods"
+              role="menu"
+              aria-label="Merge method"
+              ref={methodMenu}
+              onKeyDown={(event) => {
+                if (!['ArrowDown', 'ArrowUp'].includes(event.key)) return;
+                event.preventDefault();
+                const items = Array.from(
+                  event.currentTarget.querySelectorAll<HTMLElement>('[role="menuitemradio"]'),
+                );
+                const at = items.indexOf(document.activeElement as HTMLElement);
+                const step = event.key === 'ArrowUp' ? -1 : 1;
+                items[(at + step + items.length) % items.length]?.focus();
+              }}
+            >
+              {METHODS.map((item) => (
+                <button
+                  key={item.method}
+                  role="menuitemradio"
+                  aria-checked={item.method === method}
+                  onClick={() => {
+                    setMethod(item.method);
+                    setChoosing(false);
+                  }}
+                >
+                  <span className="merge-method-check">
+                    {item.method === method && <Check size={14} />}
+                  </span>
+                  <span>
+                    <strong>{item.label}</strong>
+                    <small>{item.description}</small>
+                  </span>
+                </button>
+              ))}
+            </div>
+          )}
+          <button className="primary" disabled={disabled} onClick={() => void merge()}>
+            {merging
+              ? 'Working…'
+              : selected && !upToDate
+                ? method === 'rebase'
+                  ? `Rebase ${snapshot.branch} onto ${name}`
+                  : method === 'merge_squash'
+                    ? `Squash and merge ${name} into ${snapshot.branch}`
+                    : `Merge ${name} into ${snapshot.branch}`
+                : chosen.label}
+          </button>
+          <button
+            className="primary merge-method-toggle"
+            aria-label="Choose merge method"
+            aria-haspopup="menu"
+            aria-expanded={choosing}
+            // Darkened with the button beside it until there is a branch to merge.
+            disabled={disabled}
+            onClick={() => setChoosing((open) => !open)}
+          >
+            <ChevronDown size={14} />
+          </button>
+        </div>
       </div>
     </Modal>
   );
