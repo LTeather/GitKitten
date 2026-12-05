@@ -88,13 +88,20 @@ export function DiffViewer({
   const virtual = rowCount > 500;
   const firstRow = virtual ? Math.max(0, Math.floor(viewport.top / 20) - 10) : 0;
   const visibleRows = virtual ? Math.ceil(viewport.height / 20) + 20 : rowCount;
+  // Rows stay in normal flow (a top padding stands in for the rows above) so the
+  // diff widens to its longest line and row backgrounds follow horizontal scroll.
+  // Every code cell is at least that wide, so virtual rows agree on one width.
+  const longestLine = useMemo(
+    () =>
+      shown.reduce(
+        (longest, line) => Math.max(longest, line.text.replace(/\t/g, '    ').length),
+        0,
+      ),
+    [shown],
+  );
   const positionRow = (index: number, node: React.ReactNode) =>
     virtual ? (
-      <div
-        className="virtual-diff-row"
-        key={index}
-        style={{ position: 'absolute', top: index * 20, left: 0, right: 0, height: 20 }}
-      >
+      <div className="virtual-diff-row" key={index} style={{ height: 20 }}>
         {node}
       </div>
     ) : (
@@ -411,8 +418,13 @@ export function DiffViewer({
           <SourcePreview key={selection.file.path} text={diff.text} tokens={sourceTokens} />
         ) : (
           <div
-            className="diff-code"
-            style={virtual ? { height: rowCount * 20, position: 'relative' } : undefined}
+            className={`diff-code${split ? ' split-diff' : ''}`}
+            style={
+              {
+                '--diff-chars': longestLine,
+                ...(virtual ? { height: rowCount * 20, paddingTop: firstRow * 20 } : {}),
+              } as React.CSSProperties
+            }
           >
             {split
               ? rows.slice(firstRow, firstRow + visibleRows).map((row, offset) =>

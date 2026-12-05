@@ -3478,6 +3478,16 @@ span.line-toggle {
   min-width: 100%;
   border-bottom: 1px solid var(--tone-273140);
 }
+/* Unified rows share the longest line's width so tints span the whole scroll.
+   Split cells keep scrolling individually. */
+.diff-code:not(.split-diff) {
+  width: max-content;
+}
+.diff-code > .diff-line > code,
+.diff-code > .virtual-diff-row > .diff-line > code {
+  flex: 1 0 auto;
+  min-width: calc(var(--diff-chars, 0) * 1ch + 20px);
+}
 
 .change-item.row-selected {
   background: color-mix(in srgb, var(--accent) 11%, transparent);

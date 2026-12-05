@@ -69,6 +69,19 @@ test('large history and whole-file diffs keep DOM and memory bounded', async ({ 
   const diff = page.getByRole('region', { name: 'File diff' });
   await expect(diff.locator('.virtual-diff-row').first()).toBeVisible();
   expect(await diff.locator('.virtual-diff-row').count()).toBeLessThan(100);
+  // Scrolled fully right, the first rows' tints still reach the edge of the view.
+  const reach = await diff.locator('.diff-content').evaluate((node) => {
+    node.scrollLeft = node.scrollWidth;
+    const row = node.querySelector('.diff-line.add')!.getBoundingClientRect();
+    const result = {
+      overflow: node.scrollWidth - node.clientWidth,
+      right: row.right - node.getBoundingClientRect().left - node.clientWidth,
+    };
+    node.scrollLeft = 0;
+    return result;
+  });
+  expect(reach.overflow).toBeGreaterThan(500);
+  expect(reach.right).toBeGreaterThanOrEqual(-1);
   await diff.locator('.diff-content').evaluate((node) => (node.scrollTop = node.scrollHeight));
   await expect(diff.locator('.diff-line').last()).toContainText('row50000');
   const lastLine = diff.getByRole('checkbox', {

@@ -210,7 +210,12 @@ mockIPC(
           return {
             text:
               '@@ -0,0 +1,50000 @@\n' +
-              Array.from({ length: 50000 }, (_, i) => `+const row${i + 1} = ${i};`).join('\n'),
+              // The last, unrendered line is the widest; every row must span it.
+              Array.from({ length: 50000 }, (_, i) =>
+                i === 49999
+                  ? `+const row50000 = '${'x'.repeat(400)}';`
+                  : `+const row${i + 1} = ${i};`,
+              ).join('\n'),
             binary: false,
             truncated: false,
           };
