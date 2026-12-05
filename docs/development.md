@@ -275,6 +275,22 @@ require the matching Rust target (`rustup target add aarch64-apple-darwin` or
 example `npm run build:windows -- --no-sign` for an unsigned local package.
 
 Installers appear under `src-tauri/target[/TARGET]/release/bundle/`.
+
+### Local test builds
+
+To install a test build alongside the production app, use the local variants:
+
+```sh
+npm run build:local:windows
+npm run build:local:mac
+npm run build:local:linux
+```
+
+They apply `src-tauri/tauri.local.conf.json`, which packages **GitKitten Local**
+(`gitkitten-local`) with its own identifier. It therefore installs to a separate
+location and keeps separate settings, window state and GitHub sign-in vault
+entry. The local build never checks for updates, so it cannot be replaced by a
+production release.
 The **Build and test GitKitten** workflow builds all four desktop targets and
 uploads artifacts. It does not run on pushes or pull requests; start it manually
 from the Actions tab. Automatic builds happen only through the tag-triggered

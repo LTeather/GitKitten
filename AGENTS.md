@@ -19,6 +19,9 @@ branch exploration; preserve that direction and GitKitten's own branding.
   `npm run build:mac:arm64`, `npm run build:mac:x64`, `npm run build:linux`.
   `npm run build` builds only the frontend. Desktop development applies
   `src-tauri/tauri.dev.conf.json`; release builds keep DevTools disabled.
+- Side-by-side local test installers: `npm run build:local:windows`,
+  `npm run build:local:mac`, `npm run build:local:linux`. They apply
+  `src-tauri/tauri.local.conf.json` (separate identifier, no updater).
 - Browser preview: `npm run dev`, at `http://127.0.0.1:1420`. Outside Tauri the app
   runs against the in-memory sandbox in `src/sandbox/`, which simulates Git and GitHub
   with sample data. Never give browser mode real Git, filesystem or network access.

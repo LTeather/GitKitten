@@ -1,0 +1,27 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "GitKitten Local",
+  "mainBinaryName": "gitkitten-local",
+  "identifier": "dev.gitkitten.desktop.localtest",
+  "app": {
+    "windows": [
+      {
+        "title": "GitKitten Local",
+        "devtools": false,
+        "visible": false,
+        "width": 1440,
+        "height": 920,
+        "minWidth": 1060,
+        "minHeight": 680
+      }
+    ]
+  },
+  "bundle": {
+    "createUpdaterArtifacts": false
+  },
+  "plugins": {
+    "updater": {
+      "pubkey": ""
+    }
+  }
+}
