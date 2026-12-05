@@ -17,13 +17,23 @@ The app normally defaults to System mode; set Dark explicitly for documentation.
 3. Open **Account menu → Settings**, choose **Theme: Dark**, and confirm
    **Accent colour: Default**. Close Settings. With Playwright, check that `html`
    has `data-theme="dark"` and its `--accent-fill` style is `#ad98ff`.
-4. Capture these views without creating commits or changing sample content:
+4. Capture the workspace, diff and PR views before changing the sample repository.
+   The merge-editor capture deliberately creates a conflict in the sandbox only:
 
    | File                           | View                                                                                                                           |
    | ------------------------------ | ------------------------------------------------------------------------------------------------------------------------------ |
    | `docs/images/workspace.png`    | Changes tab with file checkboxes, Amend/Undo controls and the labelled commit graph                                            |
    | `docs/images/split-diff.png`   | Select `src/components/FlightBoard.tsx`, then choose Split diff; show line and hunk checkboxes                                 |
    | `docs/images/pull-request.png` | Close the diff, open Branches → Pull requests, expand “Light up the gates” (#14); include CI checks, review and merge controls |
+   | `docs/images/merge-editor.png` | Three-way conflict view with Base, Current, Incoming and the editable resolved result                                          |
+
+   For the merge image, close GitHub, open **Branches**, stash all working changes
+   with the message `Before merging`, and confirm a merge of `feature/flight-board`
+   into `main` from its context menu. Open the conflicted
+   `src/components/FlightBoard.tsx` file and choose **Three-way view**. Leave the
+   conflict unresolved so the source differences and result markers are visible.
+   Use a 1920 × 1100 viewport for this image so the filename and three source panes
+   fit; the other images use 1600 × 1100. Never reproduce this on a real repository.
 
 5. Wait for the launch screen to disappear, fonts to load, and PR checks/details to
    finish loading. Move the pointer into empty space to avoid
@@ -39,6 +49,15 @@ The existing Playwright dependency can capture these views with
 with `npx playwright install chromium` if needed. Use a fresh context for each
 capture session; avoid reusing personal browser storage. Screenshots should record
 the running UI rather than composited or generated mockups.
+
+Theme and accent controls use the shared `ChoicePicker`: select the menu item
+with `data-value="dark"`, then verify **Theme: Dark** and **Accent colour: Default**.
+Wait for the appearance save to complete before closing Settings. A capture script
+should block requests to external origins and assert there are no page errors.
+
+The README keeps the main workspace image visible and the other views in an
+expandable gallery. Keep captions short; workflow instructions belong in the
+[user guide](workflows.md).
 
 ## Sandbox boundaries
 

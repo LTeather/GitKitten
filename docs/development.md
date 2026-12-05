@@ -9,6 +9,10 @@ Rust, React and TypeScript, with an original purple kitten identity. Its product
 direction blends GitHub Desktop's focused change workflow with GitKraken's visual
 history and branch exploration. See [everyday workflows](workflows.md) for usage.
 
+Keep the public README brief: its role is to show potential users the main
+capabilities and how to start. Operation details belong in [workflows](workflows.md),
+build/release details here, and measured workloads in [performance](performance.md).
+
 ## Run locally
 
 Install Node.js 24+, a current stable Rust toolchain (1.94+), and Git 2.35+.
@@ -147,7 +151,7 @@ builds explicitly minify the generated CSS with Lightning CSS through
 - Choice lists share `ChoicePicker`, including Theme and Accent. Keep its menu
   keyboard support, focus restoration, custom tooltips and viewport positioning
   when adding options. Free-form worktree branch names remain a separate input.
-- Repository tabs/workspaces use local layout storage, separate from settings and
+- Repository workspaces use local layout storage, separate from settings and
   tokens. Workspace fetches use the same serialized mutation service as other Git
   actions. The activity log persists only operation metadata; Git output remains
   in memory because it may contain credentials or hook output.
@@ -466,10 +470,25 @@ Linux automatic updates use AppImage; `.deb` users should use package installati
 - `src/sandbox/`: isolated in-memory Git/GitHub backend and seed data.
 - `src/api.ts` and `src/types.ts`: typed desktop bridge and shared frontend models.
 - `src/graph.ts` and `src/diff.ts`: pure graph/diff algorithms with unit tests.
+- `src/historyIndex.ts`: reference grouping, loaded search indexes, graph lane
+  widths and visible diff rows. Preserve original diff identities when virtualizing.
+- `src/mergeDiff.ts`, `src/mergeNavigation.ts`, `src/wordDiff.ts`: bounded comparisons
+  against Base, corresponding-line mapping, navigation and word highlights.
+- `src/components/CodeEditor.tsx`, `src/components/MergeSource.tsx`: editable and
+  read-only syntax layers, virtualized line numbers and merge-pane scrolling.
+- `src/components/ChoicePicker.tsx`: shared themed choice menus with accessible
+  labels, keyboard navigation and dismissal behavior.
+- `src/branchPolicy.ts`, `src/hooks/useBranchPolicy.ts`: branch-protection policy
+  lookup and advisory warnings; missing rules are not proof of an unprotected branch.
+- `src/activity.ts`, `src/components/WorkspaceDialog.tsx`: operation metadata and
+  local repository groups. Detailed operation output stays in memory.
 - `src-tauri/src/git.rs`: direct Git execution, structured parsing and serialized mutations.
 - `src-tauri/src/github.rs`: GitHub OAuth, API access and OS-vault storage.
 - `src-tauri/src/credentials.rs`: authenticated loopback ASKPASS bridge.
 - `src-tauri/src/selected_commit.rs`: temporary-index commits and index reconciliation.
+- `src-tauri/src/history_tools.rs`: guarded operation undo, bisect, bounded patch
+  import/export and Trash-backed whole-file discards. Tests redirect Trash into
+  temporary directories rather than using the real operating-system Trash.
 - `src-tauri/src/conflicts.rs`: conflict parsing, validation and guarded saves.
 - `src-tauri/src/image_preview.rs`, `src-tauri/src/file_actions.rs`: image limits and
   validated file opening, ignore and discard operations.
@@ -491,6 +510,19 @@ Backend mutations acquire a lock keyed by the common Git directory, including
 linked worktrees. Frontend request generations prevent stale history/details from
 overwriting a newly selected repository or commit. Filesystem notifications are
 debounced; status reads disable optional Git locks to avoid refresh loops.
+
+## Performance validation
+
+See [performance checks](performance.md) for the existing measured workloads and
+their limits. `node scripts/benchmark.mjs` creates a temporary repository and runs
+local Git/frontend workloads without network access. `--baseline` compares the
+older repeated graph scans. Do not interpret these timings as desktop-wide memory
+measurements or product guarantees.
+
+When changing graph/diff virtualization, exercise
+`npm run test:ui -- tests/ui/repository-checks.spec.ts`. Merge editor changes also
+need the relevant `tests/ui/conflicts.spec.ts` checks: scrolling, navigation,
+syntax layers, word highlights and stale-save guards are part of the behavior.
 
 ## Branding
 

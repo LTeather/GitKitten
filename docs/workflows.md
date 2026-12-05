@@ -41,8 +41,7 @@ The graph shows reference labels, parent connections and author avatars/initials
 Search highlights loaded history; use **Search all history** to find older commits
 by message, author or ID, or **Search changes** to find commits that added or
 removed some text in a file (`git log -S`).
-Select a
-commit for details and changed files. Switch to **Branches** for local branches,
+Select a commit for details and changed files. Switch to **Branches** for local branches,
 remotes, tags and stashes, or use the toolbar's searchable branch picker.
 
 Right-click a branch to compare it with the current branch, merge, rebase or
@@ -177,19 +176,25 @@ that server's public OAuth client ID with device flow enabled, then sign in agai
 
 Use **Ctrl** on Windows/Linux or **⌘** on macOS with these keys:
 
-| Keys    | Action                       |
-| ------- | ---------------------------- |
-| O       | Open repository              |
-| R       | Refresh repository           |
-| F       | Find in history              |
-| Enter   | Submit commit or dialog form |
-| B       | Switch branch                |
-| Shift+N | New branch                   |
-| P       | Push/publish branch          |
-| Shift+P | Pull                         |
-| /       | Show keyboard shortcuts      |
+| Keys    | Action                                  |
+| ------- | --------------------------------------- |
+| O       | Open repository                         |
+| R       | Refresh repository                      |
+| F       | Find in history                         |
+| Enter   | Submit commit or dialog form            |
+| B       | Switch branch                           |
+| Shift+N | New branch                              |
+| P       | Push/publish branch                     |
+| Shift+P | Pull                                    |
+| Z       | Undo last operation outside text fields |
+| /       | Show keyboard shortcuts                 |
 
 Repository shortcuts need an open repository. Global repository actions do not
 run behind dialogs or context menus. Arrow keys navigate focused history and
 menus. Recent repositories, layout and per-repository views are remembered; an
 existing account session can reopen the last repository on launch.
+
+For preview sizes, Git version requirements and supported operations, see the
+[current boundaries](development.md#current-boundaries). Native credentials,
+signing, terminal/file opening and updater installation require the desktop app;
+the browser sandbox simulates the supported workflows in memory.
