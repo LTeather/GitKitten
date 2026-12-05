@@ -14,6 +14,70 @@ pub const CLIENT_ID: &str = "Ov23liXRUZbjSpp5PmJx";
 #[derive(Default)]
 pub struct GitHub {
     pub pending: Mutex<Option<DeviceSession>>,
+    /// Held while renewing, so parallel requests never spend the same
+    /// single-use refresh token twice.
+    renewing: tauri::async_runtime::Mutex<()>,
+}
+
+/// What the OS vault holds. Expiring tokens (8 hours) come with a refresh
+/// token (6 months) that is exchanged for a new pair before the access token
+/// lapses; each renewal restarts both clocks, so regular use keeps the account
+/// signed in. Tokens that never expire are stored without the optional fields.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+struct Credential {
+    access_token: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    refresh_token: Option<String>,
+    /// Unix seconds when the access token stops working.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    expires_at: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    client_id: Option<String>,
+}
+
+/// Renew this long before the access token expires.
+const RENEW_MARGIN: u64 = 5 * 60;
+
+impl Credential {
+    /// Read a token response from GitHub's OAuth endpoint.
+    fn from_response(value: &Value, client_id: &str, now: u64) -> Option<Self> {
+        let access_token = value["access_token"].as_str()?.to_owned();
+        let refresh_token = value["refresh_token"]
+            .as_str()
+            .filter(|token| !token.is_empty())
+            .map(str::to_owned);
+        Some(Self {
+            expires_at: value["expires_in"]
+                .as_u64()
+                .filter(|seconds| *seconds > 0)
+                .map(|seconds| now + seconds),
+            client_id: refresh_token.as_ref().map(|_| client_id.to_owned()),
+            refresh_token,
+            access_token,
+        })
+    }
+    /// Read the vault entry; earlier versions stored the bare token.
+    fn parse(stored: &str) -> Self {
+        serde_json::from_str(stored).unwrap_or_else(|_| Self {
+            access_token: stored.to_owned(),
+            refresh_token: None,
+            expires_at: None,
+            client_id: None,
+        })
+    }
+    fn renewable(&self) -> bool {
+        self.refresh_token.is_some() && self.client_id.is_some()
+    }
+    fn due(&self, now: u64) -> bool {
+        self.renewable() && self.expires_at.is_some_and(|at| at <= now + RENEW_MARGIN)
+    }
+}
+
+fn now() -> u64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|elapsed| elapsed.as_secs())
+        .unwrap_or(0)
 }
 pub struct DeviceSession {
     client_id: String,
@@ -39,14 +103,31 @@ fn vault() -> Result<keyring::Entry> {
     keyring::Entry::new(TOKEN_SERVICE, "github.com")
         .map_err(|e| AppError::new("credential_vault", e))
 }
-fn token() -> Result<String> {
+fn load() -> Result<Credential> {
     vault()?
         .get_password()
+        .map(|stored| Credential::parse(&stored))
         .map_err(|_| AppError::new("github_signed_out", "Connect GitHub in Settings."))
+}
+fn save(credential: &Credential) -> Result<()> {
+    let stored =
+        serde_json::to_string(credential).map_err(|e| AppError::new("credential_vault", e))?;
+    vault()?.set_password(&stored).map_err(|e| {
+        AppError::new(
+            "credential_vault",
+            format!("Unable to save token securely: {e}"),
+        )
+    })
+}
+fn expired() -> AppError {
+    AppError::new(
+        "github_expired",
+        "Your GitHub session has ended. Sign in again in Settings.",
+    )
 }
 
 pub fn require_sign_in() -> Result<()> {
-    token().map(|_| ())
+    load().map(|_| ())
 }
 
 async fn read_response(response: reqwest::Response) -> Result<Value> {
@@ -132,17 +213,12 @@ impl GitHub {
             .json(&json!({"client_id":client_id,"device_code":device_code,"grant_type":"urn:ietf:params:oauth:grant-type:device_code"}))
             .send().await.map_err(|e| AppError::new("network", e))?;
         let value = read_response(response).await?;
-        if let Some(access_token) = value["access_token"].as_str() {
+        if let Some(credential) = Credential::from_response(&value, &client_id, now()) {
             let mut pending = self.pending.lock().map_err(crate::git::io_error)?;
             if pending.as_ref().map(|session| session.device_code.as_str()) != Some(&device_code) {
                 return Err(AppError::new("github_cancelled", "Sign-in was cancelled."));
             }
-            vault()?.set_password(access_token).map_err(|e| {
-                AppError::new(
-                    "credential_vault",
-                    format!("Unable to save token securely: {e}"),
-                )
-            })?;
+            save(&credential)?;
             *pending = None;
             return Ok(json!({"status":"connected"}));
         }
@@ -176,7 +252,7 @@ impl GitHub {
         number: Option<u32>,
     ) -> Result<Value> {
         let path = read_path(resource, page, owner, repo, number)?;
-        send(client().get(format!("{API}{path}"))).await
+        self.send(client().get(format!("{API}{path}"))).await
     }
 
     /// What GitHub knows about one commit: its author's avatar and whether
@@ -184,7 +260,9 @@ impl GitHub {
     pub async fn commit_github(&self, owner: &str, repo: &str, oid: &str) -> Result<CommitGitHub> {
         crate::git::validate_oid(oid)?;
         let path = repo_path(Some(owner), Some(repo))?;
-        let value = send(client().get(format!("{API}{path}/commits/{oid}"))).await?;
+        let value = self
+            .send(client().get(format!("{API}{path}/commits/{oid}")))
+            .await?;
         Ok(commit_github_info(&value))
     }
 
@@ -196,26 +274,89 @@ impl GitHub {
         repo: &str,
     ) -> Result<std::collections::HashMap<String, String>> {
         let path = repo_path(Some(owner), Some(repo))?;
-        let value = send(client().get(format!("{API}{path}/commits?per_page=100"))).await?;
+        let value = self
+            .send(client().get(format!("{API}{path}/commits?per_page=100")))
+            .await?;
         Ok(author_avatar_map(&value))
     }
 
     /// Create, review or merge a pull request. Only these three writes exist.
     pub async fn write(&self, owner: &str, repo: &str, action: PullAction) -> Result<Value> {
         let (method, path, body) = write_plan(owner, repo, &action)?;
-        send(client().request(method, format!("{API}{path}")).json(&body)).await
+        self.send(client().request(method, format!("{API}{path}")).json(&body))
+            .await
+    }
+
+    /// Send an API request, renewing the access token first when it is about
+    /// to expire. A 401 means GitHub did not act on the request, so it is
+    /// retried once after renewing, which also covers a wrong system clock.
+    async fn send(&self, request: reqwest::RequestBuilder) -> Result<Value> {
+        let mut credential = load()?;
+        if credential.due(now()) {
+            credential = self.renew(&credential).await?;
+        }
+        let retry = request.try_clone();
+        let response = authorized(request, &credential.access_token).await?;
+        if response.status() == reqwest::StatusCode::UNAUTHORIZED && credential.renewable() {
+            if let Some(retry) = retry {
+                let renewed = self.renew(&credential).await?;
+                return read_response(authorized(retry, &renewed.access_token).await?).await;
+            }
+        }
+        read_response(response).await
+    }
+
+    /// Exchange `stale`'s refresh token for a new token pair. Runs one at a
+    /// time; when another request has already renewed `stale`, its result is
+    /// used instead, because GitHub accepts each refresh token only once.
+    async fn renew(&self, stale: &Credential) -> Result<Credential> {
+        let _renewing = self.renewing.lock().await;
+        let current = load()?;
+        if current.access_token != stale.access_token {
+            return Ok(current);
+        }
+        let (Some(refresh_token), Some(client_id)) = (&current.refresh_token, &current.client_id)
+        else {
+            return Err(expired());
+        };
+        // Device-flow tokens are renewed without a client secret.
+        let response = client()
+            .post("https://github.com/login/oauth/access_token")
+            .header("Accept", "application/json")
+            .json(&json!({
+                "client_id": client_id,
+                "grant_type": "refresh_token",
+                "refresh_token": refresh_token,
+            }))
+            .send()
+            .await
+            .map_err(|e| AppError::new("network", e))?;
+        let value = read_response(response).await?;
+        let Some(renewed) = Credential::from_response(&value, client_id, now()) else {
+            // GitHub refused the refresh token (revoked, or unused for six
+            // months), so the session cannot come back without signing in.
+            if load().ok().as_ref() == Some(&current) {
+                let _ = vault()?.delete_credential();
+            }
+            return Err(expired());
+        };
+        // Signing out while renewing must not bring the account back.
+        if load().ok().as_ref() != Some(&current) {
+            return Err(expired());
+        }
+        save(&renewed)?;
+        Ok(renewed)
     }
 }
 
-async fn send(request: reqwest::RequestBuilder) -> Result<Value> {
-    let response = request
-        .bearer_auth(token()?)
+async fn authorized(request: reqwest::RequestBuilder, token: &str) -> Result<reqwest::Response> {
+    request
+        .bearer_auth(token)
         .header("Accept", "application/vnd.github+json")
         .header("X-GitHub-Api-Version", "2022-11-28")
         .send()
         .await
-        .map_err(|e| AppError::new("network", e))?;
-    read_response(response).await
+        .map_err(|e| AppError::new("network", e))
 }
 
 fn repo_path(owner: Option<&str>, repo: Option<&str>) -> Result<String> {
@@ -434,6 +575,45 @@ pub fn parse_remote(remote: &str) -> Option<(String, String)> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn expiring_tokens_keep_what_renewal_needs() {
+        let response = json!({
+            "access_token": "ghu_new",
+            "expires_in": 28800,
+            "refresh_token": "ghr_new",
+            "refresh_token_expires_in": 15897600,
+            "token_type": "bearer",
+        });
+        let credential = Credential::from_response(&response, "Iv23client", 1_000).unwrap();
+        assert_eq!(credential.access_token, "ghu_new");
+        assert_eq!(credential.refresh_token.as_deref(), Some("ghr_new"));
+        assert_eq!(credential.expires_at, Some(29_800));
+        assert_eq!(credential.client_id.as_deref(), Some("Iv23client"));
+        assert!(!credential.due(29_800 - RENEW_MARGIN - 1));
+        assert!(credential.due(29_800 - RENEW_MARGIN));
+        // The vault entry round-trips.
+        let stored = serde_json::to_string(&credential).unwrap();
+        assert_eq!(Credential::parse(&stored), credential);
+    }
+
+    #[test]
+    fn lasting_and_legacy_tokens_are_never_renewed() {
+        let lasting =
+            Credential::from_response(&json!({"access_token": "gho_x"}), "Ov23client", 5).unwrap();
+        assert_eq!(
+            serde_json::to_string(&lasting).unwrap(),
+            r#"{"access_token":"gho_x"}"#
+        );
+        assert!(!lasting.renewable() && !lasting.due(u64::MAX - RENEW_MARGIN));
+        // Earlier versions stored the bare token.
+        let legacy = Credential::parse("gho_legacy");
+        assert_eq!(legacy.access_token, "gho_legacy");
+        assert!(!legacy.renewable());
+        // Refusals carry no access token.
+        assert!(
+            Credential::from_response(&json!({"error": "bad_refresh_token"}), "c", 0).is_none()
+        );
+    }
     #[test]
     fn github_remote_detection_is_host_specific() {
         assert_eq!(
