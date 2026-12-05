@@ -13,6 +13,9 @@ concurrency:
 
 jobs:
   release:
+    permissions:
+      contents: write
+      id-token: write
     strategy:
       fail-fast: false
       # Each target merges its platform into the same latest.json asset.
@@ -53,11 +56,51 @@ jobs:
         if: runner.os == 'Linux'
         run: sudo apt-get update && sudo apt-get install -y libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev patchelf libdbus-1-dev
       - run: npm ci
+      - name: Configure optional publisher signing
+        id: signing
+        run: node scripts/configure-release-signing.mjs
+        env:
+          GITKITTEN_REQUIRE_PUBLISHER_SIGNING: ${{ vars.GITKITTEN_REQUIRE_PUBLISHER_SIGNING }}
+          AZURE_CLIENT_ID: ${{ vars.AZURE_CLIENT_ID }}
+          AZURE_TENANT_ID: ${{ vars.AZURE_TENANT_ID }}
+          AZURE_SUBSCRIPTION_ID: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+          AZURE_SIGNING_ENDPOINT: ${{ vars.AZURE_SIGNING_ENDPOINT }}
+          AZURE_SIGNING_ACCOUNT: ${{ vars.AZURE_SIGNING_ACCOUNT }}
+          AZURE_SIGNING_CERTIFICATE_PROFILE: ${{ vars.AZURE_SIGNING_CERTIFICATE_PROFILE }}
+          APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
+          APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
+          APPLE_SIGNING_IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY }}
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_PASSWORD: ${{ secrets.APPLE_PASSWORD }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+      - name: Install signing runtime
+        if: runner.os == 'Windows' && steps.signing.outputs.enabled == 'true'
+        uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: '8.0.x'
+      - name: Authenticate Windows publisher through OIDC
+        if: runner.os == 'Windows' && steps.signing.outputs.enabled == 'true'
+        uses: azure/login@v3
+        with:
+          client-id: ${{ vars.AZURE_CLIENT_ID }}
+          tenant-id: ${{ vars.AZURE_TENANT_ID }}
+          subscription-id: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+      - name: Prepare Windows signing tools
+        if: runner.os == 'Windows' && steps.signing.outputs.enabled == 'true'
+        shell: pwsh
+        run: ./scripts/setup-windows-signing.ps1
+        env:
+          AZURE_SIGNING_ENDPOINT: ${{ vars.AZURE_SIGNING_ENDPOINT }}
+          AZURE_SIGNING_ACCOUNT: ${{ vars.AZURE_SIGNING_ACCOUNT }}
+          AZURE_SIGNING_CERTIFICATE_PROFILE: ${{ vars.AZURE_SIGNING_CERTIFICATE_PROFILE }}
       - name: Set app version from tag
         run: node scripts/release-version.mjs
       - run: npm run check
+      - run: node --test scripts/*.test.mjs
       - run: node scripts/configure-updater.mjs
-      - uses: tauri-apps/tauri-action@v0
+      - name: Package release (Windows, Linux or unsigned macOS)
+        if: runner.os != 'macOS' || steps.signing.outputs.enabled != 'true'
+        uses: tauri-apps/tauri-action@v0
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         with:
@@ -68,6 +111,49 @@ jobs:
           includeUpdaterJson: true
           updaterJsonPreferNsis: true
           args: --target ${{ matrix.target }} --bundles ${{ matrix.bundle }} -- --locked
+      # Keep Apple variables absent, rather than empty, for unsigned builds.
+      - name: Package signed and notarized macOS release
+        if: runner.os == 'macOS' && steps.signing.outputs.enabled == 'true'
+        uses: tauri-apps/tauri-action@v0
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
+          APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
+          APPLE_SIGNING_IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY }}
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_PASSWORD: ${{ secrets.APPLE_PASSWORD }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+        with:
+          tagName: ${{ github.ref_name }}
+          releaseName: GitKitten ${{ github.ref_name }}
+          releaseDraft: true
+          prerelease: false
+          includeUpdaterJson: true
+          updaterJsonPreferNsis: true
+          args: --target ${{ matrix.target }} --bundles ${{ matrix.bundle }} -- --locked
+      - name: Verify Windows publisher signatures
+        if: runner.os == 'Windows' && steps.signing.outputs.enabled == 'true'
+        shell: pwsh
+        env:
+          BUILD_TARGET: ${{ matrix.target }}
+        run: |
+          $root = Join-Path 'src-tauri/target' "$env:BUILD_TARGET/release"
+          $installers = @(Get-ChildItem -LiteralPath (Join-Path $root 'bundle/nsis') -Filter '*.exe')
+          if (!$installers.Count) { throw 'No Windows installer was built.' }
+          $files = @((Get-Item -LiteralPath (Join-Path $root 'gitkitten.exe'))) + $installers
+          foreach ($file in $files) {
+            $signature = Get-AuthenticodeSignature -LiteralPath $file.FullName
+            if ($signature.Status -ne 'Valid') { throw "Invalid publisher signature: $($file.Name)" }
+          }
+      - name: Verify macOS signature and notarization ticket
+        if: runner.os == 'macOS' && steps.signing.outputs.enabled == 'true'
+        env:
+          BUILD_TARGET: ${{ matrix.target }}
+        run: |
+          app="src-tauri/target/$BUILD_TARGET/release/bundle/macos/GitKitten.app"
+          codesign --verify --deep --strict "$app"
+          xcrun stapler validate "$app"
+          spctl --assess --type execute --verbose "$app"
 
   publish:
     needs: release

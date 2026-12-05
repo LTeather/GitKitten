@@ -12,6 +12,8 @@ async function desktop(page: Page) {
   });
   await page.goto('/');
   await expect(page.getByRole('heading', { name: 'Commit history' })).toBeVisible();
+  // Restored history can render before the launch gate releases keyboard input.
+  await expect(page.locator('.app-shell')).not.toHaveAttribute('inert');
 }
 
 const mutations = (page: Page) => page.evaluate(() => (window as any).__gitkittenTest.mutations);

@@ -75,8 +75,8 @@ builds explicitly minify the generated CSS with Lightning CSS through
 - Amend, undo and reset only rewrite commits no remote branch contains; reset keeps
   the removed commits' changes staged. Remote tag pushes and deletions, remote
   management and partial stashes are fixed actions validated in Rust.
-- File history passes a literal pathspec to `git log` (renames are not followed, as
-  `--follow` cannot combine with the graph's parent rewriting). Blame parses
+- File history passes a literal pathspec to `git log --follow`, following renames
+  from HEAD or the selected branch. Blame parses
   `git blame --porcelain` for working files up to 2 MB.
 - Open in editor uses the chosen editor's URL scheme, or starts a chosen absolute
   program path directly with the file as its only argument, never through a shell.
@@ -139,7 +139,8 @@ builds explicitly minify the generated CSS with Lightning CSS through
   listed, added on an existing branch, opened and removed subject to Git's checks.
   The linked-repository dialog shows recursive submodule status and can open,
   initialize or update individual submodules, update them all recursively, and
-  download Git LFS files when Git LFS is installed.
+  add or remove submodules with guarded removal. When Git LFS is installed, it can
+  initialize LFS locally, manage tracking patterns and download LFS files.
 - Drag a commit onto the current branch to cherry-pick it, or a branch to merge it.
 - Diff context and whitespace options are display-only. They disable hunk/line
   controls and must never prune commit selections against a filtered patch.
@@ -258,7 +259,7 @@ returned as data URLs rather than expanding the webview policy dynamically.
 npm run check
 npm run build
 npm run format:check
-node --test scripts/release-version.test.mjs
+node --test scripts/*.test.mjs
 npx playwright install chromium
 npm run test:ui
 cargo fmt --manifest-path src-tauri/Cargo.toml --check
@@ -310,8 +311,82 @@ The **Build and test GitKitten** workflow builds all four desktop targets and
 uploads artifacts. It does not run on pushes or pull requests; start it manually
 from the Actions tab. Automatic builds happen only through the tag-triggered
 release workflow.
-Artifacts are unsigned for internal use. macOS signing/notarization and Windows
-signing can be added using Tauri's standard release environment configuration.
+Artifacts from this manual workflow are unsigned for internal use. Tagged releases
+also work without publisher signing; signing and notarization are optional.
+
+### Publisher signing and notarization
+
+Publisher signing is optional and separate from the updater key below. With no
+publisher configuration, tagged releases continue to build and publish all four
+platforms, using the existing updater signatures. Windows publisher signing and
+macOS notarization are skipped. These packages can show operating-system trust
+warnings; signing does not need to be set up to continue releasing.
+
+Once a platform's publisher configuration is supplied, the workflow requires the
+complete configuration and verifies its signatures. Partial configuration fails
+with the missing variable names rather than silently falling back to unsigned
+packages. To require publisher signing for both Windows and macOS, set repository
+Actions variable `GITKITTEN_REQUIRE_PUBLISHER_SIGNING` to `true`. Leave it unset or
+`false` to keep signing optional. No accounts or credentials are created by the
+workflow; the following setup is only needed to opt into publisher signing.
+
+For Windows, the workflow uses [Azure Artifact Signing](https://learn.microsoft.com/en-us/azure/artifact-signing/how-to-signing-integrations)
+through Tauri's custom signing command. Create an Artifact Signing account, complete
+publisher identity validation, and create a **Public Trust** certificate profile.
+Create an Entra application/service principal and assign it the **Artifact Signing
+Certificate Profile Signer** role for that profile. Configure a GitHub Actions
+federated credential with issuer `https://token.actions.githubusercontent.com`,
+audience `api://AzureADTokenExchange`, and subject
+`repo:OWNER/REPOSITORY:ref:refs/tags/TAG` for the exact release tag. Add a credential
+for each subsequent tag, or use an appropriately restricted flexible federated
+credential policy for release tags. The workflow uses OIDC; no Azure client secret
+or exportable Windows private key is required.
+
+Set these repository **Actions variables**:
+
+| Variable                            | Value                                          |
+| ----------------------------------- | ---------------------------------------------- |
+| `AZURE_CLIENT_ID`                   | Application/client ID of the Entra application |
+| `AZURE_TENANT_ID`                   | Entra directory/tenant ID                      |
+| `AZURE_SUBSCRIPTION_ID`             | Subscription containing the signing account    |
+| `AZURE_SIGNING_ENDPOINT`            | Account's regional HTTPS endpoint              |
+| `AZURE_SIGNING_ACCOUNT`             | Artifact Signing account name                  |
+| `AZURE_SIGNING_CERTIFICATE_PROFILE` | Public Trust certificate profile name          |
+
+The endpoint must match the account's region, for example
+`https://weu.codesigning.azure.net`. The workflow installs the pinned Microsoft
+Artifact Signing client and uses the runner's x64 Windows SDK SignTool with SHA-256
+and RFC 3161 timestamps. Tauri signs the application, uninstaller and installer
+during packaging, before the updater signature is created. The signing command
+verifies each signature; a final check verifies the application and installer.
+Signing establishes publisher identity; new releases can still show SmartScreen
+reputation warnings. See [Tauri's Windows signing guide](https://v2.tauri.app/distribute/sign/windows/).
+
+For macOS, use an Apple Developer account with a **Developer ID Application**
+certificate and its private key exported as a password-protected `.p12`. Configure
+these repository **Actions secrets**, following [Tauri's macOS signing guide](https://v2.tauri.app/distribute/sign/macos/):
+
+| Secret                       | Value                                                          |
+| ---------------------------- | -------------------------------------------------------------- |
+| `APPLE_CERTIFICATE`          | Base64 contents of the exported `.p12`                         |
+| `APPLE_CERTIFICATE_PASSWORD` | Password protecting the `.p12`                                 |
+| `APPLE_SIGNING_IDENTITY`     | Full `Developer ID Application: Publisher (TEAMID)` identity   |
+| `APPLE_ID`                   | Apple account email                                            |
+| `APPLE_PASSWORD`             | App-specific password for notarization, not the login password |
+| `APPLE_TEAM_ID`              | Apple Developer team ID                                        |
+
+Tauri imports the certificate into its temporary build keychain, signs and
+notarizes both Mac architectures, and staples the application ticket. The workflow
+checks the code signature, stapled ticket and Gatekeeper assessment before the
+release's publish job can run. When signing is configured or explicitly required,
+missing credentials, ad-hoc identities, failed signing or failed notarization stop
+publication. Failed jobs may leave draft
+assets; do not publish those drafts manually. Never commit certificates or keys,
+or paste them into issue reports or chat.
+
+After account setup, validate a signed release on clean Windows and macOS machines.
+Local checks cannot prove publisher verification, OIDC access or Apple's notary
+service is configured successfully.
 
 ## Automatic updates (no hosted website)
 
@@ -332,7 +407,9 @@ normal app use; retry from Settings.
    `GITKITTEN_UPDATER_PUBLIC_KEY`. Add the private-key contents as Actions secret
    `TAURI_SIGNING_PRIVATE_KEY`, and its password as secret
    `TAURI_SIGNING_PRIVATE_KEY_PASSWORD` (empty if no password).
-3. Use a public GitHub repository for release downloads. The configured endpoint is
+3. Use a public GitHub repository for release downloads. Publisher signing and
+   notarization are optional; see [setup](#publisher-signing-and-notarization) when
+   you are ready to enable them. The configured endpoint is
    `https://github.com/LTeather/GitKitten/releases/latest/download/latest.json`.
    If the source repository is private, publish assets to a separate public release
    repository and change both the endpoint and the release action's `owner`/`repo`
@@ -440,14 +517,16 @@ Text diff previews are limited to 2 MB. Supported image previews are limited to
 10 MB per image; other binary content is not rendered. Non-UTF-8
 filenames on Unix are not supported; use Git directly for those paths.
 
-File history uses a literal pathspec and does not follow renames. Blame is bounded
+File history uses a literal pathspec and follows renames from HEAD or the selected
+branch, subject to Git's rename detection. Blame is bounded
 to 2 MB. Branch comparison is bounded and uses merge-base changes, as a pull request
 does; it is not an unrestricted repository-wide diff tool.
 
-Worktrees support add/open/remove. Submodules expose status, open and individual or
-recursive initialization/update, without submodule add/remove management.
-LFS download requires a separately installed/configured Git LFS; the app does not
-install it or manage tracking patterns.
+Worktrees support add/open/remove. Submodules expose status, open, add/remove and
+individual or recursive initialization/update. Removal refuses modified or
+untracked checkout files and retains stored module history. Git LFS must be
+installed separately; GitKitten can initialize it locally, manage tracking patterns
+and download LFS files. Tracking patterns do not migrate existing committed files.
 
 Interactive history edits require a clean working tree and a valid first-parent
 range. Pushed rewrites/rewording require explicit confirmation. Merges are preserved;

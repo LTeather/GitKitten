@@ -102,8 +102,9 @@ builds. The packaging workflow targets these platforms:
 | Linux x64                     | `.AppImage` and `.deb` |
 
 If a release is not available for your platform, [run from source](#run-from-source).
-Windows code signing and macOS notarization are not configured in the checked-in
-workflows.
+Releases can be built without Windows publisher signing or macOS notarization.
+The release workflow also supports optional publisher signing when accounts and
+credentials are configured; see the [release setup](docs/development.md#publisher-signing-and-notarization).
 
 1. Install [Git](https://git-scm.com/downloads) if it is not already available.
 2. Launch GitKitten and choose **Sign in with GitHub**. Authorize the app in your

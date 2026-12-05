@@ -378,6 +378,8 @@ mockIPC(
         return;
       case 'watch_repository':
         return;
+      case 'signing':
+        return { enabled: false, format: 'openpgp', key: '' };
       case 'save_settings':
         if (state.saveSettingsDelay)
           await new Promise((resolve) => setTimeout(resolve, state.saveSettingsDelay));

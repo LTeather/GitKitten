@@ -7,8 +7,13 @@ test('appearance follows system, saves immediately and survives reload without s
   await page.emulateMedia({ colorScheme: 'light' });
   await openWorkspace(page);
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'light');
+  // The icon map is a lazy chunk with hundreds of SVG imports. A cold Vite
+  // server can take longer than the default assertion timeout to compile it.
+  await expect(page.locator('.file-icon img').first()).toBeVisible({ timeout: 15000 });
   for (const icon of await page.locator('.file-icon').all()) {
     await expect(icon.locator('img:visible')).toHaveCount(1);
+    await expect(icon.locator('img')).toHaveJSProperty('complete', true);
+    await expect(icon.locator('img')).not.toHaveJSProperty('naturalWidth', 0);
   }
   await page.getByRole('button', { name: 'Account menu' }).click();
   await page.getByRole('menuitem', { name: 'Settings' }).click();
@@ -35,6 +40,7 @@ test('appearance follows system, saves immediately and survives reload without s
   await page.getByRole('button', { name: 'Account menu' }).click();
   await page.getByRole('menuitem', { name: 'Settings' }).click();
   await expect(page.getByRole('button', { name: 'Accent colour: White' })).toBeVisible();
+  await expect(page.getByRole('alert')).toHaveCount(0);
   await page.screenshot({ path: 'test-results/appearance-light-white.png' });
 });
 
