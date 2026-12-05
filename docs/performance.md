@@ -1,0 +1,36 @@
+# Performance checks
+
+Run `node scripts/benchmark.mjs` with Node 24+ and Git installed. It generates
+10,000 commits in a disposable temporary repository and removes only that folder.
+There is no network access. Frontend workloads use 50,000 commits, 10,000 refs
+and 50,000 source lines. `--baseline` reproduces the previous repeated graph scans.
+
+Measured on the development Windows machine, Node 26.12.1, December 5, 2026:
+
+| Workload | Median |
+| --- | ---: |
+| Layout 50,000 commits | 10.8 ms |
+| Prepare 30 scroll windows, previous scans | 294.4 ms |
+| Prepare 30 scroll windows, indexed refs/matches | 10.4 ms |
+| Compare 50,000 source lines | 4.9 ms |
+| Parse 50,000 diff lines | 2.9 ms |
+| Git history, 10,000 commits | 98.2 ms |
+| Git literal search, 10,000 commits | 81.7 ms |
+| Git whole-file diff, 50,000 lines | 72.6 ms |
+
+The script reports median/max of three runs and heap deltas, which are affected
+by garbage collection and are not peak memory. Machine and cache state affect
+timings. Native Git numbers include process startup and output collection.
+
+`npm run test:ui -- tests/ui/repository-checks.spec.ts` also exercises 50,000
+commits and a 50,000-line diff with mocked desktop IPC. It bounds visible graph
+and diff rows below 100, verifies bottom-of-file line selection across unified
+and split views, and checks Chromium JavaScript heap below 250 MiB. A focused run
+used 95.8 MiB and rendered 45 diff rows. This is renderer JavaScript heap, not
+total desktop process memory. The fixture must open within 15 seconds, including
+test setup and sign-in; these generous regression limits are not product SLAs.
+
+Graph reference grouping, width calculation and loaded search results are cached
+between scrolls. Refreshes reuse identical commit arrays. Large diffs render only
+the viewport plus overscan while keeping original hunk/line identities for commit
+selection. Syntax preview and merge comparison limits remain in force.

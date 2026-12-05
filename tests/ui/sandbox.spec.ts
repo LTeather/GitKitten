@@ -436,11 +436,14 @@ test('narrows history to one file and blames its lines', async ({ page }) => {
   await expect(
     page.getByRole('heading', { name: /History of src\/components\/FlightBoard\.tsx/ }),
   ).toBeVisible();
-  // Commits that never touched the file are gone.
+  // Commits that never touched the file are gone, and so are commits that
+  // touched it only on another branch: file history follows the current branch.
   await expect(page.getByRole('button', { name: /Tune runway spacing/ })).toHaveCount(0);
-  await expect(page.getByRole('button', { name: /Show live departure status/ })).toBeVisible();
+  await expect(page.getByRole('button', { name: /Rename the departure board/ })).toBeVisible();
+  await expect(page.getByRole('button', { name: /Show live departure status/ })).toHaveCount(0);
   await page.getByRole('button', { name: 'Show all history' }).click();
   await expect(page.getByRole('button', { name: /Tune runway spacing/ })).toBeVisible();
+  await expect(page.getByRole('button', { name: /Show live departure status/ })).toBeVisible();
 
   await file.click({ button: 'right' });
   await page.getByRole('menuitem', { name: 'Blame', exact: true }).click();

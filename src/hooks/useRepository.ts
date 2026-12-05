@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { listen } from '@tauri-apps/api/event';
 import { api, desktop } from '../api';
 import { errorMessage, type Commit, type Mutation, type Snapshot } from '../types';
+import { sameHistory } from '../historyIndex';
 
 export function useRepository(reportError: (message: string) => void) {
   const [path, setPath] = useState('');
@@ -47,7 +48,7 @@ export function useRepository(reportError: (message: string) => void) {
             ]);
             if (isCurrent()) {
               setSnapshot(next);
-              setCommits(history);
+              setCommits((previous) => (sameHistory(previous, history) ? previous : history));
             }
           } catch (error) {
             if (isCurrent()) reportError(errorMessage(error));

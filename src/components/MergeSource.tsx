@@ -3,17 +3,25 @@ import { highlightSource } from '../syntax';
 import { SourcePreview } from './SourcePreview';
 import type { MergeComparison, MergeLineMarks } from '../mergeDiff';
 import { LineCounts } from './LineCounts';
+import type { TextRange } from '../wordDiff';
+import type { CodeScroll } from '../mergeNavigation';
 
 export function MergeSource({
   path,
   text,
   lineMarks,
   comparison,
+  wordMarks,
+  scrollRequest,
+  onSourceScroll,
 }: {
   path: string;
   text: string | null;
   lineMarks?: MergeLineMarks;
   comparison?: MergeComparison | null;
+  wordMarks?: Record<number, TextRange[]>;
+  scrollRequest?: CodeScroll;
+  onSourceScroll?: (line: number, left: number) => void;
 }) {
   const tokens = useMemo(() => highlightSource(text ?? '', path), [text, path]);
   return text === null ? (
@@ -32,7 +40,15 @@ export function MergeSource({
           </span>
         )}
       </div>
-      <SourcePreview key={path} text={text} tokens={tokens} lineMarks={lineMarks} />
+      <SourcePreview
+        key={path}
+        text={text}
+        tokens={tokens}
+        lineMarks={lineMarks}
+        wordMarks={wordMarks}
+        scrollRequest={scrollRequest}
+        onSourceScroll={onSourceScroll}
+      />
     </>
   );
 }

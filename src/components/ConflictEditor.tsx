@@ -13,6 +13,8 @@ import { CodeEditor } from './CodeEditor';
 import { MergeSource } from './MergeSource';
 import { compareMergeLines, threeWayMarks, unresolvedLineMarks } from '../mergeDiff';
 import { LineCounts } from './LineCounts';
+import { correspondingLine, rangeStarts, type CodeScroll } from '../mergeNavigation';
+import { mergeTextRanges, type TextRange } from '../wordDiff';
 
 interface Props {
   path: string;
@@ -49,6 +51,19 @@ export function ConflictEditor({ path, busy, load, onMutate, onConfirm, onClose 
   const [threeWay, setThreeWay] = useState(false);
   const [saving, setSaving] = useState(false);
   const request = useRef(0);
+  const [syncScrolling, setSyncScrolling] = useState(true);
+  const [wordHighlights, setWordHighlights] = useState(true);
+  const [scrollTarget, setScrollTarget] = useState<{
+    source: string;
+    base: number;
+    result?: number;
+    left: number;
+    revision: number;
+  } | null>(null);
+  const activePane = useRef<string | null>(null);
+  const revision = useRef(0);
+  const navigationLine = useRef(-1);
+  const [navigationStatus, setNavigationStatus] = useState('');
 
   function reload() {
     const current = ++request.current;
@@ -56,6 +71,9 @@ export function ConflictEditor({ path, busy, load, onMutate, onConfirm, onClose 
     setLoadError('');
     setChoices([]);
     setManual(null);
+    navigationLine.current = -1;
+    setScrollTarget(null);
+    setNavigationStatus('');
     load()
       .then((next) => {
         if (current !== request.current) return;
@@ -96,6 +114,75 @@ export function ConflictEditor({ path, busy, load, onMutate, onConfirm, onClose 
     () => ({ ...resultComparison?.next, ...unresolvedLineMarks(result ?? '') }),
     [resultComparison, result],
   );
+  const unresolved = useMemo(() => rangeStarts(unresolvedLineMarks(result ?? '')), [result]);
+  const changes = useMemo(
+    () =>
+      [
+        ...new Set([...(resultComparison?.edits.map((edit) => edit.start) ?? []), ...unresolved]),
+      ].sort((a, b) => a - b),
+    [resultComparison, unresolved],
+  );
+  const baseWords = useMemo(() => {
+    const words: Record<number, TextRange[]> = {};
+    for (const comparison of [sourceMarks?.current, sourceMarks?.incoming])
+      if (comparison)
+        for (const [line, ranges] of Object.entries(comparison.baseWords))
+          words[Number(line)] = mergeTextRanges([...(words[Number(line)] ?? []), ...ranges]);
+    return words;
+  }, [sourceMarks]);
+  const comparisonFor = (pane: string) =>
+    pane === 'result'
+      ? resultComparison
+      : pane === 'base'
+        ? null
+        : sourceMarks?.[pane as 'current' | 'incoming'];
+  function requestFor(pane: string): CodeScroll | undefined {
+    if (!scrollTarget || scrollTarget.source === pane || (!syncScrolling && pane !== 'result'))
+      return;
+    return {
+      line:
+        pane === 'result' && scrollTarget.result != null
+          ? scrollTarget.result
+          : correspondingLine(comparisonFor(pane), scrollTarget.base),
+      left: scrollTarget.left,
+      revision: scrollTarget.revision,
+    };
+  }
+  function scrolled(pane: string, line: number, left: number) {
+    if (!syncScrolling || activePane.current !== pane) return;
+    navigationLine.current = correspondingLine(
+      resultComparison,
+      correspondingLine(comparisonFor(pane), line, true),
+    );
+    setScrollTarget({
+      source: pane,
+      base: correspondingLine(comparisonFor(pane), line, true),
+      left,
+      revision: ++revision.current,
+    });
+  }
+  function navigate(kind: 'change' | 'unresolved', direction: number) {
+    const positions = kind === 'change' ? changes : unresolved;
+    if (!positions.length) return;
+    const line = navigationLine.current;
+    let index =
+      direction > 0
+        ? positions.findIndex((position) => position > line)
+        : positions.reduce((last, position, index) => (position < line ? index : last), -1);
+    if (index < 0) index = direction > 0 ? 0 : positions.length - 1;
+    navigationLine.current = positions[index];
+    activePane.current = null;
+    setScrollTarget({
+      source: 'navigation',
+      base: correspondingLine(resultComparison, positions[index], true),
+      result: positions[index],
+      left: 0,
+      revision: ++revision.current,
+    });
+    setNavigationStatus(
+      `${kind === 'change' ? 'Change' : 'Unresolved conflict'} ${index + 1} of ${positions.length}`,
+    );
+  }
 
   async function save() {
     if (file?.text == null || result === null || markersLeft) return;
@@ -188,16 +275,77 @@ export function ConflictEditor({ path, busy, load, onMutate, onConfirm, onClose 
         ) : !file ? (
           <div className="empty-state">Loading conflict…</div>
         ) : threeWay && file.versions ? (
-          <div className="merge-comparison">
+          <div
+            className="merge-comparison"
+            onWheelCapture={(event) => {
+              activePane.current =
+                (event.target as Element).closest<HTMLElement>('[data-merge-pane]')?.dataset
+                  .mergePane ?? null;
+            }}
+            onPointerDownCapture={(event) => {
+              activePane.current =
+                (event.target as Element).closest<HTMLElement>('[data-merge-pane]')?.dataset
+                  .mergePane ?? null;
+            }}
+            onKeyDownCapture={(event) => {
+              activePane.current =
+                (event.target as Element).closest<HTMLElement>('[data-merge-pane]')?.dataset
+                  .mergePane ?? null;
+            }}
+          >
+            <div className="merge-navigation" role="group" aria-label="Merge navigation">
+              <div className="button-row">
+                <button disabled={!changes.length} onClick={() => navigate('change', -1)}>
+                  Previous change
+                </button>
+                <button disabled={!changes.length} onClick={() => navigate('change', 1)}>
+                  Next change
+                </button>
+                <button disabled={!unresolved.length} onClick={() => navigate('unresolved', -1)}>
+                  Previous unresolved
+                </button>
+                <button disabled={!unresolved.length} onClick={() => navigate('unresolved', 1)}>
+                  Next unresolved
+                </button>
+              </div>
+              <label>
+                <input
+                  type="checkbox"
+                  checked={syncScrolling}
+                  onChange={(event) => setSyncScrolling(event.target.checked)}
+                />
+                Sync scrolling
+              </label>
+              <label>
+                <input
+                  type="checkbox"
+                  checked={wordHighlights}
+                  onChange={(event) => setWordHighlights(event.target.checked)}
+                />
+                Word highlights
+              </label>
+              <span role="status" aria-live="polite">
+                {navigationStatus}
+              </span>
+            </div>
             <div className="merge-sources">
               {(['base', 'current', 'incoming'] as const).map((side) => (
-                <section key={side} aria-label={`${side} version`}>
+                <section key={side} aria-label={`${side} version`} data-merge-pane={side}>
                   <h3>{side === 'base' ? 'Base' : side === 'current' ? 'Current' : 'Incoming'}</h3>
                   <MergeSource
                     path={path}
                     text={file.versions?.[side] ?? null}
                     comparison={side === 'base' ? undefined : sourceMarks?.[side]}
                     lineMarks={side === 'base' ? sourceMarks?.base : sourceMarks?.[side]?.next}
+                    wordMarks={
+                      wordHighlights
+                        ? side === 'base'
+                          ? baseWords
+                          : sourceMarks?.[side]?.nextWords
+                        : undefined
+                    }
+                    scrollRequest={requestFor(side)}
+                    onSourceScroll={(line, left) => scrolled(side, line, left)}
                   />
                 </section>
               ))}
@@ -226,6 +374,10 @@ export function ConflictEditor({ path, busy, load, onMutate, onConfirm, onClose 
               value={result ?? ''}
               disabled={disabled}
               lineMarks={resultMarks}
+              wordMarks={wordHighlights ? resultComparison?.nextWords : undefined}
+              pane="result"
+              scrollRequest={requestFor('result')}
+              onSourceScroll={(line, left) => scrolled('result', line, left)}
               onChange={setManual}
             />
             {markersLeft && (

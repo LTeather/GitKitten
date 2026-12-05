@@ -5,6 +5,88 @@ const mutations = (page: Page) => page.evaluate(() => (window as any).__gitkitte
 const original = (page: Page) =>
   page.evaluate(() => (window as any).__gitkittenTest.conflictFile.text as string);
 
+test('merge navigation cycles unresolved blocks, synchronizes panes and toggles word highlights', async ({
+  page,
+}) => {
+  const errors: string[] = [];
+  page.on('pageerror', (error) => errors.push(error.message));
+  const lines = Array.from({ length: 180 }, (_, i) => `export const row${i} = ${i};\n`);
+  const base = lines.join('');
+  const current = lines
+    .map((line, i) => (i === 30 || i === 110 ? line.replace(' = ', ' = 10 + ') : line))
+    .join('');
+  const incoming = lines
+    .map((line, i) => (i === 30 || i === 110 ? line.replace(' = ', ' = 20 + ') : line))
+    .join('');
+  const text = lines
+    .map((line, i) =>
+      i === 30 || i === 110
+        ? `<<<<<<< HEAD\n${line.replace(' = ', ' = 10 + ')}=======\n${line.replace(' = ', ' = 20 + ')}>>>>>>> incoming\n`
+        : line,
+    )
+    .join('');
+  const editor = await openConflict(page, {
+    conflictFile: {
+      text,
+      binary: false,
+      tooLarge: false,
+      ours: true,
+      theirs: true,
+      versions: { base, current, incoming },
+    },
+  });
+  await editor.getByRole('button', { name: 'Three-way view', exact: true }).click();
+  await editor.getByRole('button', { name: 'Next unresolved', exact: true }).click();
+  await expect(editor.getByRole('status')).toHaveText('Unresolved conflict 1 of 2');
+  await expect
+    .poll(() =>
+      editor.getByRole('textbox', { name: /Resolved contents/ }).evaluate((node) => node.scrollTop),
+    )
+    .toBeGreaterThan(500);
+  await expect(
+    editor
+      .getByRole('region', { name: 'current version', exact: true })
+      .locator('.word-change')
+      .first(),
+  ).toBeVisible();
+  await editor.getByRole('checkbox', { name: 'Word highlights', exact: true }).uncheck();
+  await expect(editor.locator('.word-change')).toHaveCount(0);
+  await editor.getByRole('checkbox', { name: 'Word highlights', exact: true }).check();
+  await editor.getByRole('button', { name: 'Next unresolved', exact: true }).click();
+  await expect(editor.getByRole('status')).toHaveText('Unresolved conflict 2 of 2');
+  await page.screenshot({ path: 'test-results/merge-navigation.png' });
+  await editor.getByRole('button', { name: 'Next unresolved', exact: true }).click();
+  await expect(editor.getByRole('status')).toHaveText('Unresolved conflict 1 of 2');
+  const source = editor
+    .getByRole('region', { name: 'base version', exact: true })
+    .locator('.numbered-source');
+  await source.click();
+  await source.evaluate((node) => (node.scrollTop = 1400));
+  await expect
+    .poll(() =>
+      editor
+        .getByRole('region', { name: 'current version', exact: true })
+        .locator('.numbered-source')
+        .evaluate((node) => node.scrollTop),
+    )
+    .toBe(1400);
+  await editor.getByRole('checkbox', { name: 'Sync scrolling', exact: true }).uncheck();
+  const before = await editor
+    .getByRole('region', { name: 'current version', exact: true })
+    .locator('.numbered-source')
+    .evaluate((node) => node.scrollTop);
+  await source.click();
+  await source.evaluate((node) => (node.scrollTop = 2000));
+  await expect(
+    editor
+      .getByRole('region', { name: 'current version', exact: true })
+      .locator('.numbered-source'),
+  ).toHaveJSProperty('scrollTop', before);
+  await editor.getByRole('textbox', { name: /Resolved contents/ }).fill(current);
+  await expect(editor.getByRole('button', { name: 'Next unresolved', exact: true })).toBeDisabled();
+  expect(errors).toEqual([]);
+});
+
 async function openConflict(page: Page, options: Record<string, unknown> = {}) {
   await openWorkspace(page, { operation: 'merge', conflicts: true, ...options });
   await page.getByRole('button', { name: 'src/Gate.tsx', exact: true }).click();

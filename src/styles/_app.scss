@@ -4588,3 +4588,96 @@ button.blame-commit:hover {
   color: var(--muted);
   font-size: 11px;
 }
+.merge-navigation {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  padding: 7px 0;
+  font-size: 11px;
+}
+.repository-checks {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  flex: 0 0 auto;
+  min-height: 36px;
+  padding: 5px 16px;
+  border-bottom: 1px solid var(--line);
+  background: var(--surface);
+  color: var(--muted);
+  font-size: 11px;
+  .choice-picker {
+    width: 175px;
+  }
+  button {
+    font-size: 11px;
+  }
+  small {
+    margin-left: auto;
+    font-size: 10px;
+  }
+  .branch-protection {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding-right: 12px;
+    border-right: 1px solid var(--line);
+    color: var(--tone-d6dce8);
+  }
+  .merge-risk {
+    color: var(--merge-conflict-line);
+  }
+  details {
+    position: relative;
+  }
+  summary {
+    cursor: pointer;
+  }
+  details > div {
+    position: absolute;
+    top: 24px;
+    left: 0;
+    z-index: 20;
+    width: 320px;
+    max-height: 240px;
+    overflow: auto;
+    padding: 12px;
+    border: 1px solid var(--line);
+    border-radius: 8px;
+    background: var(--surface);
+    color: var(--tone-d6dce8);
+    box-shadow: 0 8px 24px var(--shadow-soft);
+    overflow-wrap: anywhere;
+  }
+}
+.protected-branch-body {
+  padding: 8px 24px 18px;
+  color: var(--tone-abb9ce);
+  line-height: 1.6;
+  p {
+    margin: 10px 0;
+  }
+  ul {
+    padding-left: 18px;
+  }
+}
+.merge-navigation label {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  white-space: nowrap;
+}
+.merge-navigation input {
+  margin: 0;
+  accent-color: var(--accent);
+}
+.merge-navigation [role='status'] {
+  color: var(--muted);
+}
+.syntax-code .word-change {
+  background: color-mix(in srgb, var(--accent) 25%, transparent);
+  border-bottom: 1px solid var(--accent);
+  border-radius: 2px;
+}

@@ -51,6 +51,21 @@ export function DiffViewer({
   onDiscardLines,
 }: Props) {
   const [split, setSplit] = useState(false);
+  const content = useRef<HTMLDivElement>(null);
+  const [viewport, setViewport] = useState({ top: 0, height: 800 });
+  useEffect(() => {
+    const node = content.current;
+    if (!node) return;
+    const observer = new ResizeObserver(() =>
+      setViewport((current) => ({ ...current, height: node.clientHeight })),
+    );
+    observer.observe(node);
+    return () => observer.disconnect();
+  }, []);
+  useEffect(() => {
+    content.current?.scrollTo({ top: 0, left: 0 });
+    setViewport((current) => ({ ...current, top: 0 }));
+  }, [selection.file.path, selection.oid, split]);
   const lines = useMemo(
     () => (selection.source === 'untracked' ? [] : parseDiff(diff?.text || '')),
     [diff, selection.source],
@@ -69,6 +84,22 @@ export function DiffViewer({
     return keep.length ? keep : lines;
   }, [lines]);
   const rows = useMemo(() => splitDiff(shown), [shown]);
+  const rowCount = split ? rows.length : shown.length;
+  const virtual = rowCount > 500;
+  const firstRow = virtual ? Math.max(0, Math.floor(viewport.top / 20) - 10) : 0;
+  const visibleRows = virtual ? Math.ceil(viewport.height / 20) + 20 : rowCount;
+  const positionRow = (index: number, node: React.ReactNode) =>
+    virtual ? (
+      <div
+        className="virtual-diff-row"
+        key={index}
+        style={{ position: 'absolute', top: index * 20, left: 0, right: 0, height: 20 }}
+      >
+        {node}
+      </div>
+    ) : (
+      node
+    );
   // Each line's hunk (-1 before the first) and position within it, counting the
   // hunk's @@ line as 0, as commit requests identify lines.
   const place = useMemo(() => {
@@ -356,7 +387,14 @@ export function DiffViewer({
           changes.
         </div>
       )}
-      <div className="diff-content">
+      <div
+        className="diff-content"
+        ref={content}
+        onScroll={(event) => {
+          const top = event.currentTarget.scrollTop;
+          setViewport((current) => ({ ...current, top }));
+        }}
+      >
         {!diff ? (
           <div className="empty-state">Loading diff…</div>
         ) : diff.image ? (
@@ -372,23 +410,31 @@ export function DiffViewer({
         ) : selection.source === 'untracked' ? (
           <SourcePreview key={selection.file.path} text={diff.text} tokens={sourceTokens} />
         ) : (
-          <div className="diff-code">
+          <div
+            className="diff-code"
+            style={virtual ? { height: rowCount * 20, position: 'relative' } : undefined}
+          >
             {split
-              ? rows.map(
-                  (row, i) =>
-                    (row.left && row.left === row.right && hunkHeader(row.left, i)) || (
-                      <div className="split-row" key={i}>
+              ? rows.slice(firstRow, firstRow + visibleRows).map((row, offset) =>
+                  positionRow(
+                    firstRow + offset,
+                    (row.left &&
+                      row.left === row.right &&
+                      hunkHeader(row.left, firstRow + offset)) || (
+                      <div className="split-row" key={firstRow + offset}>
                         {cell(row.left, 'old')}
                         {cell(row.right, 'new')}
                       </div>
                     ),
+                  ),
                 )
-              : shown.map(
-                  (line, i) =>
-                    hunkHeader(line, i) || (
+              : shown.slice(firstRow, firstRow + visibleRows).map((line, offset) =>
+                  positionRow(
+                    firstRow + offset,
+                    hunkHeader(line, firstRow + offset) || (
                       <div
                         className={`diff-line ${line.kind} ${excludedLine(line) ? 'excluded' : ''}`}
-                        key={i}
+                        key={firstRow + offset}
                         onContextMenu={(event) => discardMenu(line, event)}
                       >
                         {lineToggle(line)}
@@ -408,6 +454,7 @@ export function DiffViewer({
                         </code>
                       </div>
                     ),
+                  ),
                 )}
           </div>
         )}

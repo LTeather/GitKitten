@@ -1,4 +1,5 @@
 /** Display-only annotations. Never used to build commit or resolution patches. */
+import { changedWords, type TextRange } from './wordDiff';
 export type MergeLineKind = 'added' | 'removed' | 'modified' | 'conflict';
 export type MergeLineMarks = Record<number, MergeLineKind>;
 export const mergeLineLabels: Record<MergeLineKind, string> = {
@@ -21,6 +22,8 @@ interface Edit {
   text: string;
 }
 export interface MergeComparison {
+  baseWords: Record<number, TextRange[]>;
+  nextWords: Record<number, TextRange[]>;
   base: MergeLineMarks;
   next: MergeLineMarks;
   edits: Edit[];
@@ -88,6 +91,9 @@ export function compareMergeLines(before: string, after: string): MergeCompariso
   }
   const base: MergeLineMarks = {},
     next: MergeLineMarks = {};
+  const baseWords: Record<number, TextRange[]> = {},
+    nextWords: Record<number, TextRange[]> = {};
+  let wordBudget = 500;
   let additions = 0,
     deletions = 0;
   for (const edit of edits) {
@@ -96,8 +102,15 @@ export function compareMergeLines(before: string, after: string): MergeCompariso
       next[i] = edit.to > edit.from ? 'modified' : 'added';
     additions += edit.end - edit.start;
     deletions += edit.to - edit.from;
+    if (!coarse)
+      for (let i = 0; i < Math.min(edit.to - edit.from, edit.end - edit.start, wordBudget); i++) {
+        const words = changedWords(a[edit.from + i], b[edit.start + i]);
+        baseWords[edit.from + i] = words.before;
+        nextWords[edit.start + i] = words.after;
+      }
+    wordBudget = Math.max(0, wordBudget - Math.min(edit.to - edit.from, edit.end - edit.start));
   }
-  return { base, next, edits, additions, deletions, coarse };
+  return { base, next, edits, additions, deletions, coarse, baseWords, nextWords };
 }
 
 function overlaps(a: Edit, b: Edit) {

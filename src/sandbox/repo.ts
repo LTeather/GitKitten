@@ -349,20 +349,70 @@ export class SandboxRepo {
   mergeCount(reference: string): number {
     return this.store.only(this.resolve(reference), this.headOid()).length;
   }
+  mergePreflight(target: string) {
+    if (this.operation) fail('Finish the current Git operation before checking a possible merge.');
+    if (
+      !this.refs.has(target) ||
+      !/^refs\/(heads|remotes)\//.test(target) ||
+      target.endsWith('/HEAD')
+    )
+      fail('Choose a listed local or remote branch.', 'invalid_ref');
+    const head = this.headOid() ?? fail('Create a commit before checking a merge.');
+    const other = this.resolve(target),
+      base = this.store.mergeBase(head, other);
+    if (!base) fail('The branches have no common history.');
+    const merged = mergeTrees(
+      this.store.get(base).tree,
+      this.store.get(head).tree,
+      this.store.get(other).tree,
+      { ours: 'HEAD', theirs: target },
+    );
+    const files = [...merged.conflicts.keys()].sort();
+    return {
+      head,
+      target: other,
+      clean: files.length === 0,
+      count: files.length,
+      files: files.slice(0, 200),
+    };
+  }
   history(limit: number, reference?: string | null, file?: string | null): Commit[] {
+    if (file) {
+      let oid = reference ? this.resolve(reference) : this.headOid();
+      let path = file;
+      const selected: StoredCommit[] = [];
+      while (oid && selected.length < limit) {
+        const commit = this.store.get(oid);
+        // Like Git's simplified file history, follow a TREESAME merge parent
+        // when the path came unchanged from that side of a merge.
+        const parentOid =
+          commit.parents.find(
+            (parent) => this.store.get(parent).tree[path] === commit.tree[path],
+          ) ?? commit.parents[0];
+        const parent = parentOid ? this.store.get(parentOid).tree : {};
+        if (parent[path] !== commit.tree[path]) {
+          selected.push(commit);
+          if (parent[path] === undefined && commit.tree[path] !== undefined) {
+            const old = Object.keys(parent).find(
+              (name) => commit.tree[name] === undefined && parent[name] === commit.tree[path],
+            );
+            if (old) path = old;
+          }
+        }
+        oid = parentOid ?? null;
+      }
+      return selected.map((commit) => ({
+        ...commit,
+        date: new Date(commit.date).toISOString(),
+        subject: subject(commit.message),
+      }));
+    }
     const starts = reference
       ? [this.resolve(reference)]
       : [...new Set([...this.refs.values(), this.headOid()].filter((oid): oid is string => !!oid))];
     const all = new Set<string>();
     for (const start of starts) for (const oid of this.store.ancestors(start)) all.add(oid);
-    // With a file, only commits that changed it against their first parent.
-    const touches = (oid: string) => {
-      const commit = this.store.get(oid);
-      const parent = commit.parents[0] ? this.store.get(commit.parents[0]).tree : {};
-      return parent[file!] !== commit.tree[file!];
-    };
     return [...all]
-      .filter((oid) => !file || touches(oid))
       .map((oid) => this.store.get(oid))
       .sort((a, b) => b.date - a.date)
       .slice(0, limit)

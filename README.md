@@ -183,8 +183,11 @@ Server needs an OAuth app with device flow on that server. Rewording or rewritin
 pushed history requires explicit confirmation. Rewrites preserve merges; ranges
 containing merges keep their order and merge commits cannot be dropped or squashed.
 Force push is only offered with a lease, when a branch and its upstream diverge.
-File history does not follow renames, and history/branch comparison results are
-bounded. Git LFS must be installed separately for repositories that use it;
+File history follows renames on the selected branch. History and branch comparison
+results remain bounded. Merge previews flag conflicting committed tips without
+changing working files or staging. GitHub protected branches show a warning before
+commit or push, with a new-branch option; available rules depend on account access.
+Git LFS must be installed separately for repositories that use it;
 adding tracking patterns does not migrate previously committed files.
 Operations that cannot be continued in GitKitten need to be finished in a terminal
 or the tool that started them.

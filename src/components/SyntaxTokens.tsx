@@ -1,9 +1,15 @@
-import type { SyntaxToken } from '../syntax';
+import { useMemo } from 'react';
+import { markSyntaxRanges, type SyntaxToken } from '../syntax';
+import type { TextRange } from '../wordDiff';
 
-export function SyntaxTokens({ tokens }: { tokens: SyntaxToken[] }) {
+export function SyntaxTokens({ tokens, ranges }: { tokens: SyntaxToken[]; ranges?: TextRange[] }) {
+  const marked = useMemo(
+    () => (ranges ? markSyntaxRanges(tokens, ranges) : tokens),
+    [tokens, ranges],
+  );
   return (
     <>
-      {tokens.map((token, index) =>
+      {marked.map((token, index) =>
         typeof token === 'string' ? (
           token
         ) : (

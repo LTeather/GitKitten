@@ -2,6 +2,8 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { splitSyntaxLines, type SyntaxToken } from '../syntax';
 import { SyntaxTokens } from './SyntaxTokens';
 import { mergeLineLabels, mergeLineSymbols, type MergeLineMarks } from '../mergeDiff';
+import type { TextRange } from '../wordDiff';
+import type { CodeScroll } from '../mergeNavigation';
 
 const LINE_HEIGHT = 20;
 
@@ -10,10 +12,16 @@ export function SourcePreview({
   text,
   tokens,
   lineMarks,
+  wordMarks,
+  scrollRequest,
+  onSourceScroll,
 }: {
   text: string;
   tokens: SyntaxToken[];
   lineMarks?: MergeLineMarks;
+  wordMarks?: Record<number, TextRange[]>;
+  scrollRequest?: CodeScroll;
+  onSourceScroll?: (line: number, left: number) => void;
 }) {
   const container = useRef<HTMLDivElement>(null);
   const [viewport, setViewport] = useState({ top: 0, height: 300 });
@@ -27,6 +35,13 @@ export function SourcePreview({
   );
   const first = Math.max(0, Math.floor(viewport.top / LINE_HEIGHT) - 8);
   const count = Math.ceil(viewport.height / LINE_HEIGHT) + 16;
+  useEffect(() => {
+    if (scrollRequest)
+      container.current?.scrollTo({
+        top: scrollRequest.line * LINE_HEIGHT,
+        left: scrollRequest.left,
+      });
+  }, [scrollRequest?.line, scrollRequest?.left, scrollRequest?.revision]);
 
   useEffect(() => {
     const node = container.current;
@@ -43,9 +58,15 @@ export function SourcePreview({
       className="untracked-preview numbered-source"
       ref={container}
       aria-label="Source code"
-      onScroll={(event) =>
-        setViewport((current) => ({ ...current, top: event.currentTarget.scrollTop }))
-      }
+      tabIndex={onSourceScroll ? 0 : undefined}
+      onScroll={(event) => {
+        const top = event.currentTarget.scrollTop;
+        setViewport((current) => ({ ...current, top }));
+        onSourceScroll?.(
+          event.currentTarget.scrollTop / LINE_HEIGHT,
+          event.currentTarget.scrollLeft,
+        );
+      }}
     >
       <div className="source-code">
         <div
@@ -81,7 +102,7 @@ export function SourcePreview({
                 {first + offset + 1}
               </span>
               <code className="syntax-code">
-                <SyntaxTokens tokens={line} />
+                <SyntaxTokens tokens={line} ranges={wordMarks?.[first + offset]} />
               </code>
             </div>
           ))}

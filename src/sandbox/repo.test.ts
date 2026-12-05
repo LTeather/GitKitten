@@ -3,6 +3,43 @@ import { splitHunks } from '../diff';
 import { ObjectStore, SandboxRepo, type Tree } from './repo';
 
 const me = { name: 'Demo Kitten', email: 'demo@gitkitten.test' };
+it('previews committed merges without changing staging, files or operation state', () => {
+  const r = repo();
+  const base = r.headOid()!;
+  const other = r.store.create(
+    { ...r.store.get(base).tree, 'cat.txt': 'incoming\n' },
+    'incoming',
+    [base],
+    me,
+  );
+  const head = r.store.create(
+    { ...r.store.get(base).tree, 'cat.txt': 'current\n' },
+    'current',
+    [base],
+    me,
+  );
+  r.refs.set('refs/heads/main', head);
+  r.refs.set('refs/heads/feature', other);
+  r.index['cat.txt'] = 'staged';
+  r.worktree['cat.txt'] = 'local';
+  const before = JSON.stringify([r.index, r.worktree, [...r.refs], r.operation]);
+  expect(r.mergePreflight('refs/heads/feature')).toEqual({
+    head,
+    target: other,
+    clean: false,
+    files: ['cat.txt'],
+    count: 1,
+  });
+  expect(JSON.stringify([r.index, r.worktree, [...r.refs], r.operation])).toBe(before);
+});
+it('follows file renames on the selected sandbox branch', () => {
+  const r = repo({ 'old.ts': 'const cat = 1;\n' });
+  const first = r.headOid()!;
+  const renamed = r.store.create({ 'new.ts': 'const cat = 1;\n' }, 'rename', [first], me);
+  r.refs.set('refs/heads/main', renamed);
+  expect(r.history(10, null, 'new.ts').map((c) => c.subject)).toEqual(['rename', 'base']);
+  expect(r.history(10, null, 'new*.ts')).toEqual([]);
+});
 
 it('manages LFS patterns and stages submodule additions and removals', () => {
   const r = repo();

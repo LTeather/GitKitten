@@ -1,11 +1,35 @@
 import { common, createLowlight } from 'lowlight';
 import type { RootContent } from 'hast';
 import type { DiffLine } from './diff';
+import type { TextRange } from './wordDiff';
 
 const highlighter = createLowlight(common);
 const MAX_HIGHLIGHT_LENGTH = 200_000;
 
 export type SyntaxToken = string | { classes: string[]; children: SyntaxToken[] };
+/** Split safe text tokens at word-change boundaries, retaining their syntax scopes. */
+export function markSyntaxRanges(tokens: SyntaxToken[], ranges: TextRange[]): SyntaxToken[] {
+  let offset = 0;
+  const visit = (list: SyntaxToken[]): SyntaxToken[] =>
+    list.flatMap((token): SyntaxToken[] => {
+      if (typeof token !== 'string') return [{ ...token, children: visit(token.children) }];
+      const start = offset;
+      offset += token.length;
+      const result: SyntaxToken[] = [];
+      let cursor = 0;
+      for (const [from, to] of ranges) {
+        const left = Math.max(0, from - start),
+          right = Math.min(token.length, to - start);
+        if (right <= left) continue;
+        if (left > cursor) result.push(token.slice(cursor, left));
+        result.push({ classes: ['word-change'], children: [token.slice(left, right)] });
+        cursor = right;
+      }
+      if (cursor < token.length) result.push(token.slice(cursor));
+      return result;
+    });
+  return ranges.length ? visit(tokens) : tokens;
+}
 export interface HighlightedDiffLine {
   old: SyntaxToken[];
   next: SyntaxToken[];

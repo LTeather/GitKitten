@@ -80,6 +80,19 @@ export interface RemoteStatus {
   /** Whether this check reached the remote. */
   fetched: boolean;
 }
+export interface MergePreflight {
+  head: string;
+  target: string;
+  clean: boolean;
+  files: string[];
+  count: number;
+}
+export interface BranchPolicy {
+  protected: boolean | null;
+  rules: string[];
+  rulesAvailable: boolean;
+  rulesTruncated: boolean;
+}
 export interface Commit {
   oid: string;
   parents: string[];

@@ -22,6 +22,15 @@ impl AppError {
     }
 }
 pub type Result<T> = std::result::Result<T, AppError>;
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MergePreflight {
+    pub head: String,
+    pub target: String,
+    pub clean: bool,
+    pub files: Vec<String>,
+    pub count: usize,
+}
 pub fn io_error(error: impl ToString) -> AppError {
     AppError::new("io", error)
 }
@@ -435,6 +444,66 @@ impl GitService {
             }
         }
     }
+    /// Preview a merge of committed tips. merge-tree writes only unreachable Git
+    /// objects, never refs, the real index, working files or operation state.
+    pub fn merge_preflight(&self, path: &str, target: &str) -> Result<MergePreflight> {
+        let root = self.root(path)?;
+        let lock = self.lock_for(&root)?;
+        let _guard = lock.lock().map_err(io_error)?;
+        let snapshot = self.snapshot(path)?;
+        if snapshot.operation.is_some() {
+            return Err(AppError::new(
+                "operation_in_progress",
+                "Finish the current Git operation before checking a possible merge.",
+            ));
+        }
+        let reference = snapshot
+            .references
+            .iter()
+            .find(|reference| {
+                reference.name == target
+                    && (target.starts_with("refs/heads/") || target.starts_with("refs/remotes/"))
+                    && !target.ends_with("/HEAD")
+            })
+            .ok_or_else(|| {
+                AppError::new("invalid_ref", "Choose a listed local or remote branch.")
+            })?;
+        let head = self.text(&root, &["rev-parse", "--verify", "HEAD^{commit}"])?;
+        validate_oid(&head)?;
+        validate_oid(&reference.oid)?;
+        let input = format!("{head} {}\n", reference.oid);
+        let output = self.run_with_input(&root, &["merge-tree", "--write-tree", "--stdin", "--name-only", "--no-messages"], input.as_bytes())
+            .map_err(|error| AppError::new("merge_check_unavailable", format!("Could not preview the merge. This feature needs Git with merge-tree --write-tree support (2.38 or newer). {}", error.message)))?;
+        let fields = output.split(|byte| *byte == 0).collect::<Vec<_>>();
+        let clean = match fields.first().copied() {
+            Some(b"1") => true,
+            Some(b"0") => false,
+            _ => {
+                return Err(AppError::new(
+                    "merge_check_unavailable",
+                    "Git returned an unsupported merge preview.",
+                ))
+            }
+        };
+        let tree = fields
+            .get(1)
+            .ok_or_else(|| AppError::new("merge_check_unavailable", "Missing merge result."))?;
+        validate_oid(&String::from_utf8_lossy(tree))?;
+        let paths = fields
+            .iter()
+            .skip(2)
+            .take_while(|path| !path.is_empty())
+            .map(|path| decode_path(path))
+            .collect::<Result<Vec<_>>>()?;
+        let count = paths.len();
+        Ok(MergePreflight {
+            head,
+            target: reference.oid.clone(),
+            clean,
+            files: paths.into_iter().take(200).collect(),
+            count,
+        })
+    }
     pub fn history(
         &self,
         path: &str,
@@ -443,8 +512,7 @@ impl GitService {
         file: Option<&str>,
     ) -> Result<Vec<Commit>> {
         let root = self.root(path)?;
-        // Optionally only the commits that changed one file (renames not followed:
-        // --follow cannot be combined with the graph's parent rewriting).
+        // File history follows one path on the selected branch, across renames.
         let file = file.filter(|file| !file.is_empty());
         if let Some(file) = file {
             validate_file_path(file)?;
@@ -461,6 +529,20 @@ impl GitService {
             "--format=%H%x00%P%x00%an%x00%ae%x00%aI%x00%s",
             &count,
         ];
+        if file.is_some() {
+            args.push("--follow");
+            if let Some(reference) = reference.filter(|s| !s.is_empty()) {
+                validate_ref(reference)?;
+                args.push(reference);
+            } else if has_head {
+                args.push("HEAD");
+            } else {
+                return Ok(vec![]);
+            }
+            args.push("--");
+            args.extend(pathspec.as_deref());
+            return Ok(parse_history(&self.run(&root, &args)?));
+        }
         if let Some(reference) = reference.filter(|s| !s.is_empty()) {
             validate_ref(reference)?;
             args.push(reference);
@@ -2858,6 +2940,70 @@ fn parse_history(bytes: &[u8]) -> Vec<Commit> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn merge_preview_preserves_dirty_index_worktree_and_refs() {
+        for (file, clean) in [("dog", true), ("cat", false)] {
+            let (dir, git, _, _) = diverged(file);
+            let root = dir.path();
+            let path = root.to_str().unwrap();
+            std::fs::write(root.join("cat"), "staged local text").unwrap();
+            git.run(root, &["add", "cat"]).unwrap();
+            std::fs::write(root.join("cat"), "unstaged local text").unwrap();
+            let index = std::fs::read(root.join(".git/index")).unwrap();
+            let refs = git.text(root, &["show-ref"]).unwrap();
+            let head = git.text(root, &["rev-parse", "HEAD"]).unwrap();
+            let preview = git.merge_preflight(path, "refs/heads/feature").unwrap();
+            assert_eq!(preview.clean, clean);
+            assert_eq!(preview.head, head);
+            assert_eq!(preview.files, if clean { vec![] } else { vec!["cat"] });
+            assert_eq!(preview.count, usize::from(!clean));
+            assert_eq!(std::fs::read(root.join(".git/index")).unwrap(), index);
+            assert_eq!(
+                std::fs::read_to_string(root.join("cat")).unwrap(),
+                "unstaged local text"
+            );
+            assert_eq!(git.text(root, &["show-ref"]).unwrap(), refs);
+            assert_eq!(git.text(root, &["rev-parse", "HEAD"]).unwrap(), head);
+            assert!(!root.join(".git/MERGE_HEAD").exists());
+            assert!(git.merge_preflight(path, "feature").is_err());
+            assert!(git.merge_preflight(path, "--help").is_err());
+        }
+    }
+    #[test]
+    fn file_history_follows_literal_names_across_renames_on_selected_branch() {
+        let (dir, git) = repo();
+        let root = dir.path();
+        let path = root.to_str().unwrap();
+        std::fs::write(root.join("old[1].ts"), "const cat = 1;\n").unwrap();
+        git.run(root, &["add", "."]).unwrap();
+        git.run(root, &["commit", "-m", "original"]).unwrap();
+        git.run(root, &["mv", "old[1].ts", "middle.ts"]).unwrap();
+        git.run(root, &["commit", "-m", "first rename"]).unwrap();
+        git.run(root, &["mv", "middle.ts", "new[2].ts"]).unwrap();
+        git.run(root, &["commit", "-m", "second rename"]).unwrap();
+        git.run(root, &["checkout", "-b", "other"]).unwrap();
+        std::fs::write(root.join("new[2].ts"), "const cat = 2;\n").unwrap();
+        git.run(root, &["commit", "-am", "other branch change"])
+            .unwrap();
+        let history = git
+            .history(path, 100, Some("refs/heads/main"), Some("new[2].ts"))
+            .unwrap();
+        assert_eq!(
+            history
+                .iter()
+                .map(|c| c.subject.as_str())
+                .collect::<Vec<_>>(),
+            vec!["second rename", "first rename", "original"]
+        );
+        assert_eq!(
+            git.history(path, 2, None, Some("new[2].ts")).unwrap().len(),
+            2
+        );
+        assert!(git
+            .history(path, 100, None, Some("new?.ts"))
+            .unwrap()
+            .is_empty());
+    }
     fn repo() -> (tempfile::TempDir, GitService) {
         let dir = tempfile::tempdir().unwrap();
         let git = GitService::new("git".into());

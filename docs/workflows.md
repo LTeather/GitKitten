@@ -45,6 +45,22 @@ create a branch from it. Comparison shows the branch's commits and changes since
 the merge base. Drag a commit onto the current branch to cherry-pick, or drag a
 branch to merge; the app asks before running either action.
 
+File history follows renames from HEAD or the selected branch, using Git's rename
+detection. The **Merge preview** bar checks the selected target against your current
+committed tip. It defaults to the remote default branch when available; choose
+another local/remote branch or **Off**, remembered per repository. Conflicts list
+affected files; **Compare** opens the branch comparison. Checks refresh when either
+tip changes or through the refresh button. Local edits are excluded. This preview
+needs Git 2.38+ and may create unreachable Git objects, but does not change refs,
+working files, the index or operation state. Finish active operations first.
+
+When GitHub reports branch protection, GitKitten warns before a commit or push
+and offers to create a branch. It shows available rules such as required pull
+requests and status checks. Policy checks refresh every five minutes and on branch
+changes. Offline, inaccessible or unpublished branches may have no policy available;
+the absence of a warning does not establish that a branch is unprotected. GitHub
+always enforces the actual rules and permissions when publishing.
+
 The sync control offers publish, pull, push or fetch according to branch state.
 Pull fast-forwards when possible, otherwise merges; Git's `pull.rebase` setting
 selects rebase instead. Fast-forward-only pull remains in the sync menu.
@@ -80,6 +96,11 @@ modifications, red removed base lines, and amber overlapping changes or unresolv
 conflict blocks. Gutter symbols and line counts accompany the colours. Highlights
 update as you edit the result. Large comparisons may highlight broader change ranges.
 The same stale-file checks apply to both editor views.
+Use **Previous/Next change** or **Previous/Next unresolved** to cycle through the
+result. **Sync scrolling** aligns the four panes through additions and deletions;
+turn it off to inspect panes independently. **Word highlights** adds emphasis
+within changed lines while retaining syntax colours. Expensive word comparisons
+fall back to line highlights.
 
 ## GitHub and linked repositories
 

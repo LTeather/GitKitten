@@ -3,6 +3,7 @@ import { useMemo, useRef, useState, type CSSProperties, type MouseEvent } from '
 import { ArrowUp, Cloud, GitCommitHorizontal, Laptop, Tag } from 'lucide-react';
 import { laneColors, layoutGraph, type GraphEdge } from '../graph';
 import { shortRef, type Commit, type Reference } from '../types';
+import { graphLanes, indexReferences, matchingCommits } from '../historyIndex';
 
 const ROW_HEIGHT = 40;
 const MID = ROW_HEIGHT / 2;
@@ -181,6 +182,8 @@ export function CommitGraph({
   const [found, setFound] = useState<{ query: string; commits: Commit[] | null } | null>(null);
   const results = found?.query === query ? found.commits : undefined;
   const rows = useMemo(() => layoutGraph(commits), [commits]);
+  const refsByCommit = useMemo(() => indexReferences(references), [references]);
+  const matches = useMemo(() => matchingCommits(commits, query), [commits, query]);
   const local = useMemo(() => new Set(unpushed), [unpushed]);
   const scroll = useRef<HTMLDivElement>(null);
   const [scrollTop, setScrollTop] = useState(0);
@@ -189,9 +192,7 @@ export function CommitGraph({
   const [columns, setColumns] = useState(loadColumns);
   // Avatars that failed to load fall back to initials for the rest of the session.
   const [brokenAvatars, setBrokenAvatars] = useState<Set<string>>(() => new Set());
-  const fullGraph =
-    Math.max(1, ...rows.map((r) => Math.max(r.before.length, r.after.length, r.lane + 1))) * LANE +
-    8;
+  const fullGraph = useMemo(() => graphLanes(rows) * LANE + 8, [rows]);
   const fittedGraph = Math.max(60, Math.min(340, fullGraph));
   const graphWidth = columns.graph ?? fittedGraph;
   // A graph wider than its column scrolls sideways under its own scrollbar.
@@ -262,9 +263,8 @@ export function CommitGraph({
       }}
     />
   );
-  const matching = (commit: Commit) =>
-    `${commit.subject} ${commit.author} ${commit.oid}`.toLowerCase().includes(query.toLowerCase());
-  const matchCount = query ? commits.filter(matching).length : 0;
+  const matching = (commit: Commit) => matches.has(commit.oid);
+  const matchCount = matches.size;
 
   function selectNext(direction: number) {
     const current = commits.findIndex((c) => c.oid === selected);
@@ -376,7 +376,7 @@ export function CommitGraph({
           {commits.slice(start, start + count).map((commit, offset) => {
             const index = start + offset;
             const row = rows[index];
-            const groups = groupRefs(references.filter((ref) => ref.oid === commit.oid));
+            const groups = groupRefs(refsByCommit.get(commit.oid) ?? []);
             const first = groups[0];
             const shown = fitLabels(groups, columns.refs);
             const hidden = groups.filter((group) => !shown.includes(group));

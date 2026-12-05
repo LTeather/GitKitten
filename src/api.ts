@@ -2,6 +2,8 @@ import { invoke, isTauri } from '@tauri-apps/api/core';
 import { recordActivity } from './activity';
 import type {
   Blame,
+  BranchPolicy,
+  MergePreflight,
   Commit,
   CommitDetails,
   Comparison,
@@ -58,6 +60,10 @@ export const api = {
   /** Commits on `reference` that HEAD does not have yet. */
   mergeCount: (path: string, reference: string) =>
     invoke<number>('merge_count', { path, reference }),
+  mergePreflight: (path: string, target: string) =>
+    invoke<MergePreflight>('merge_preflight', { path, target }),
+  branchPolicy: (owner: string, repo: string, branch: string) =>
+    invoke<BranchPolicy>('github_branch_policy', { owner, repo, branch }),
   blame: (path: string, file: string) => invoke<Blame>('blame', { path, file }),
   stashDetails: (path: string, name: string) =>
     invoke<StashDetails>('stash_details', { path, name }).then(sortFiles),

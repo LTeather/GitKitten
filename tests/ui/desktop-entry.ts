@@ -38,6 +38,15 @@ const imageData =
   );
 
 const state = {
+  largeHistory: false,
+  largeDiff: false,
+  branchPolicy: {
+    protected: false,
+    rules: [] as string[],
+    rulesAvailable: true,
+    rulesTruncated: false,
+  },
+  mergeConflicts: [] as string[],
   settings: JSON.parse(sessionStorage.getItem('fixtureSettings') || 'null') as Settings | null,
   saveSettingsError: false,
   saveSettingsDelay: 0,
@@ -195,6 +204,14 @@ mockIPC(
             .filter((file) => !state.committedPaths.includes(file.path)),
         };
       case 'file_diff':
+        if (state.largeDiff)
+          return {
+            text:
+              '@@ -0,0 +1,50000 @@\n' +
+              Array.from({ length: 50000 }, (_, i) => `+const row${i + 1} = ${i};`).join('\n'),
+            binary: false,
+            truncated: false,
+          };
         if (state.mode === 'file-status-preview') {
           const deleted = args.file === 'deleted.ts';
           return {
@@ -278,7 +295,24 @@ mockIPC(
         };
       case 'merge_count':
         return 1;
+      case 'github_branch_policy':
+        return state.branchPolicy;
+      case 'merge_preflight':
+        return {
+          head: demoSnapshot.references.find((ref) => ref.current)?.oid,
+          target: demoSnapshot.references.find((ref) => ref.name === args.target)?.oid,
+          clean: !state.mergeConflicts.length,
+          count: state.mergeConflicts.length,
+          files: state.mergeConflicts,
+        };
       case 'history':
+        if (state.largeHistory)
+          return Array.from({ length: 50000 }, (_, i) => ({
+            ...demoCommits[0],
+            oid: i.toString(16).padStart(40, '0'),
+            parents: i < 49999 ? [(i + 1).toString(16).padStart(40, '0')] : [],
+            subject: `Large history commit ${i}`,
+          }));
         return state.mode === 'unborn-head' ? [] : demoCommits;
       case 'commit_github':
         return {

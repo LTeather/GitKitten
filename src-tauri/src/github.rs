@@ -4,12 +4,29 @@ use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::sync::{Mutex, RwLock};
 
-const TOKEN_SERVICE: &str = "dev.gitkitten.desktop";
+const DEFAULT_TOKEN_SERVICE: &str = "dev.gitkitten.desktop";
 pub const DEFAULT_HOST: &str = "github.com";
 
 /// The GitHub server signed in to: github.com, or a GitHub Enterprise Server
 /// host from Settings. Empty means github.com.
 static HOST: RwLock<String> = RwLock::new(String::new());
+/// The vault service follows the app identifier, so a side-by-side local test
+/// build keeps its own sign-in instead of sharing the production token.
+static TOKEN_SERVICE: RwLock<String> = RwLock::new(String::new());
+
+pub fn set_token_service(identifier: &str) {
+    if let Ok(mut current) = TOKEN_SERVICE.write() {
+        *current = identifier.to_owned();
+    }
+}
+fn token_service() -> String {
+    let service = TOKEN_SERVICE.read().map(|s| s.clone()).unwrap_or_default();
+    if service.is_empty() {
+        DEFAULT_TOKEN_SERVICE.into()
+    } else {
+        service
+    }
+}
 
 pub fn host() -> String {
     let host = HOST.read().map(|host| host.clone()).unwrap_or_default();
@@ -157,7 +174,7 @@ fn client() -> reqwest::Client {
 }
 fn vault() -> Result<keyring::Entry> {
     // Each server keeps its own token; github.com keeps the original entry.
-    keyring::Entry::new(TOKEN_SERVICE, &host()).map_err(|e| AppError::new("credential_vault", e))
+    keyring::Entry::new(&token_service(), &host()).map_err(|e| AppError::new("credential_vault", e))
 }
 fn load() -> Result<Credential> {
     vault()?
@@ -364,6 +381,51 @@ impl GitHub {
             };
         }
         Ok(value)
+    }
+    /// Fixed read-only endpoints, using the signed-in host and normal vault lifecycle.
+    pub async fn branch_policy(&self, owner: &str, repo: &str, branch: &str) -> Result<Value> {
+        if branch == ".."
+            || branch.contains("..")
+            || branch.contains("@{")
+            || branch.contains([' ', '~', '^', ':', '?', '*', '[', '\\'])
+            || branch.starts_with('/')
+            || branch.ends_with('/')
+            || branch.is_empty()
+            || branch.len() > 1024
+            || branch.starts_with('-')
+            || branch.chars().any(char::is_control)
+        {
+            return Err(AppError::new("invalid_request", "Choose a branch name."));
+        }
+        let path = repo_path(Some(owner), Some(repo))?;
+        let branch: String = url::form_urlencoded::byte_serialize(branch.as_bytes()).collect();
+        let base = api_base(&host());
+        let details = self
+            .send(client().get(format!("{base}{path}/branches/{branch}")))
+            .await;
+        let rules = self
+            .send(client().get(format!("{base}{path}/rules/branches/{branch}?per_page=100")))
+            .await;
+        if let (Err(error), Err(_)) = (&details, &rules) {
+            return Err(AppError::new(&error.code, &error.message));
+        }
+        let rule_list = rules.as_ref().ok().and_then(Value::as_array);
+        let protected = if rule_list.is_some_and(|rules| !rules.is_empty()) {
+            Some(true)
+        } else {
+            details
+                .as_ref()
+                .ok()
+                .and_then(|value| value["protected"].as_bool())
+        };
+        let summaries = rule_list
+            .into_iter()
+            .flatten()
+            .filter_map(|rule| rule["type"].as_str())
+            .collect::<Vec<_>>();
+        Ok(
+            json!({ "protected": protected, "rules": summaries, "rulesAvailable": rules.is_ok(), "rulesTruncated": summaries.len() == 100 }),
+        )
     }
 
     /// An avatar the app can show. github.com avatars load directly; the app's

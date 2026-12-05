@@ -159,6 +159,25 @@ async fn merge_count(state: State<'_, AppState>, path: String, reference: String
     blocking(move || git.merge_count(&path, &reference)).await
 }
 #[tauri::command]
+async fn merge_preflight(
+    state: State<'_, AppState>,
+    path: String,
+    target: String,
+) -> Result<git::MergePreflight> {
+    github::require_sign_in()?;
+    let git = state.git.clone();
+    blocking(move || git.merge_preflight(&path, &target)).await
+}
+#[tauri::command]
+async fn github_branch_policy(
+    state: State<'_, AppState>,
+    owner: String,
+    repo: String,
+    branch: String,
+) -> Result<Value> {
+    state.github.branch_policy(&owner, &repo, &branch).await
+}
+#[tauri::command]
 async fn blame(state: State<'_, AppState>, path: String, file: String) -> Result<git::Blame> {
     let git = state.git.clone();
     blocking(move || git.blame(&path, &file)).await
@@ -613,6 +632,7 @@ pub fn run() {
             settings.github_host = github::normalize_host(&settings.github_host)
                 .unwrap_or_else(|_| default_github_host());
             github::set_host(&settings.github_host);
+            github::set_token_service(&app.config().identifier);
             let git = Arc::new(GitService::new(settings.git_executable.clone()));
             let prompts = Arc::new(credentials::CredentialPrompts::default());
             // If the credential bridge cannot start, normal credential helpers still work.
@@ -636,6 +656,8 @@ pub fn run() {
             remote_status,
             history,
             merge_count,
+            merge_preflight,
+            github_branch_policy,
             blame,
             commit_details,
             stash_details,

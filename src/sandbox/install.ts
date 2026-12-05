@@ -117,6 +117,12 @@ export function installSandbox() {
           );
         case 'merge_count':
           return repoAt(args.path).mergeCount(String(args.reference));
+        case 'merge_preflight':
+          requireSignIn();
+          return repoAt(args.path).mergePreflight(String(args.target));
+        case 'github_branch_policy':
+          requireSignIn();
+          return { protected: false, rules: [], rulesAvailable: true, rulesTruncated: false };
         case 'blame':
           return repoAt(args.path).blame(String(args.file));
         case 'stash_details':

@@ -7,6 +7,9 @@ import { matchesShortcut, shortcutsBlocked } from './shortcuts';
 import { AccountMenu } from './components/AccountMenu';
 import { CommandDialog, type Dialog } from './components/CommandDialog';
 import { RepositoryToolbar } from './components/RepositoryToolbar';
+import { RepositoryChecks } from './components/RepositoryChecks';
+import { useBranchPolicy } from './hooks/useBranchPolicy';
+import { policyLabels, warnForProtected } from './branchPolicy';
 import { Welcome } from './components/Welcome';
 import { LaunchScreen } from './components/LaunchScreen';
 import { CommitInspector } from './components/CommitInspector';
@@ -207,6 +210,24 @@ export default function App() {
   const detailRequest = useRef(0);
   const diffRequest = useRef(0);
   const snapshot = auth.account ? repo.snapshot : null;
+  const branchPolicy = useBranchPolicy(snapshot);
+  const [protectedAction, setProtectedAction] = useState<Mutation | null>(null);
+  const protectedResolve = useRef<((approved: boolean) => void) | null>(null);
+  const currentContext = useRef('');
+  currentContext.current = JSON.stringify([snapshot?.root, snapshot?.branch, auth.account?.login]);
+  const finishProtected = (approved: boolean) => {
+    protectedResolve.current?.(approved);
+    protectedResolve.current = null;
+    setProtectedAction(null);
+  };
+  useEffect(
+    () => () => {
+      protectedResolve.current?.(false);
+      protectedResolve.current = null;
+      setProtectedAction(null);
+    },
+    [snapshot?.root, snapshot?.branch, auth.account?.login],
+  );
   // Tags on this branch the remote lacks, checked on opening and after syncing.
   const [missingTags, setMissingTags] = useState<{ root: string; tags: string[] } | null>(null);
   const tagsToPush = useMemo(() => {
@@ -432,6 +453,15 @@ export default function App() {
 
   const mutate = async (request: Mutation) => {
     if (!requireAccount()) return false;
+    if (branchPolicy && warnForProtected(branchPolicy.policy, branchPolicy.remote, request)) {
+      if (protectedResolve.current) return false;
+      const context = currentContext.current;
+      const approved = await new Promise<boolean>((resolve) => {
+        protectedResolve.current = resolve;
+        setProtectedAction(request);
+      });
+      if (!approved || currentContext.current !== context) return false;
+    }
     if (
       snapshot?.files.length &&
       ['checkout', 'checkout_remote', 'checkout_detached', 'branch_create'].includes(
@@ -874,6 +904,18 @@ export default function App() {
             onCreatePullRequest={startPullRequest}
             onForcePush={forcePush}
             onDropOnBranch={dropOnBranch}
+          />
+          <RepositoryChecks
+            key={`checks:${snapshot.root}`}
+            snapshot={snapshot}
+            policy={branchPolicy?.policy ?? null}
+            busy={!!repo.busy}
+            onBranch={() => input('branch_create', 'New branch', 'Branch name')}
+            onCompare={(base) => {
+              setComparing({ base, head: `refs/heads/${snapshot.branch}` });
+              setFile(null);
+              setSelected(null);
+            }}
           />
           <main className="workspace">
             <aside className="repository-sidebar">
@@ -1390,6 +1432,43 @@ export default function App() {
           onMutate={mutate}
           onClose={() => setRemotesOpen(false)}
         />
+      )}
+      {protectedAction && (
+        <Modal title="Protected branch" onClose={() => finishProtected(false)}>
+          <div className="protected-branch-body">
+            <p>
+              GitHub protects {branchPolicy?.branch ?? snapshot?.branch}.{' '}
+              {protectedAction.action === 'commit_selected'
+                ? 'A commit here may need to move to a new branch before you can publish it.'
+                : 'GitHub may reject this push until its branch rules are satisfied.'}
+            </p>
+            {!!branchPolicy?.policy.rules.length && (
+              <ul>
+                {policyLabels(branchPolicy.policy).map((label) => (
+                  <li key={label}>{label}</li>
+                ))}
+              </ul>
+            )}
+            <p>
+              Rules and your permissions are enforced by GitHub. This warning does not grant a
+              bypass.
+            </p>
+          </div>
+          <div className="modal-actions">
+            <button onClick={() => finishProtected(false)}>Cancel</button>
+            <button
+              onClick={() => {
+                finishProtected(false);
+                input('branch_create', 'New branch', 'Branch name');
+              }}
+            >
+              Create new branch
+            </button>
+            <button className="primary" onClick={() => finishProtected(true)}>
+              {protectedAction.action === 'commit_selected' ? 'Commit here' : 'Try push'}
+            </button>
+          </div>
+        </Modal>
       )}
       {confirmSignOut && (
         <Modal title="Sign out of GitHub?" onClose={() => setConfirmSignOut(false)}>
