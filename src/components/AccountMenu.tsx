@@ -1,14 +1,15 @@
 import { useEffect, useRef, useState, type KeyboardEvent } from 'react';
-import { ChevronDown, LogOut, Settings } from 'lucide-react';
+import { ChevronDown, Keyboard, LogOut, Settings } from 'lucide-react';
 import type { GitHubAccount } from '../types';
 
 interface Props {
   account: GitHubAccount;
   onSettings: () => void;
+  onShortcuts: () => void;
   onSignOut: () => Promise<void>;
 }
 
-export function AccountMenu({ account, onSettings, onSignOut }: Props) {
+export function AccountMenu({ account, onSettings, onShortcuts, onSignOut }: Props) {
   const [open, setOpen] = useState(false);
   const [failedAvatar, setFailedAvatar] = useState<string | null>(null);
   const root = useRef<HTMLDivElement>(null);
@@ -92,6 +93,16 @@ export function AccountMenu({ account, onSettings, onSignOut }: Props) {
             <small>Signed in as</small>
             <strong>{account.login}</strong>
           </div>
+          <button
+            role="menuitem"
+            onClick={() => {
+              setOpen(false);
+              onShortcuts();
+            }}
+          >
+            <Keyboard size={15} />
+            Keyboard shortcuts
+          </button>
           <button
             role="menuitem"
             onClick={() => {

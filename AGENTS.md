@@ -35,7 +35,7 @@ and release instructions.
 | `src/hooks/useCommitSelection.ts`, `src/fileSelection.ts`         | File/hunk commit selection and range selection                 |
 | `src/api.ts`, `src/types.ts`                                      | Typed desktop bridge and frontend models                       |
 | `src/graph.ts`, `src/diff.ts`                                     | Pure algorithms with adjacent Vitest tests                     |
-| `src/appearance.ts`, `src/theme.css`                              | Theme, accent tokens and semantic colours                      |
+| `src/appearance.ts`, `src/styles/_theme.scss`                              | Theme, accent tokens and semantic colours                      |
 | `src/settingsStore.ts`, `src/session.ts`                          | Serialized settings writes and per-repository view restoration |
 | `src/syntax.ts`, `scripts/file-icons.mjs`                         | Safe syntax tokens and bundled Material file icons             |
 | `src/menus.ts`, `src/sync.ts`, `src/github.ts`                    | Context-menu rules, sync action and PR policies                |

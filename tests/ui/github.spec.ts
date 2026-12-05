@@ -100,6 +100,10 @@ test('GitHub avatar opens an accessible account menu with settings and sign-out'
   await trigger.press('ArrowDown');
   const menu = page.getByRole('menu', { name: 'GitHub account' });
   await expect(menu.getByText('kitten-developer', { exact: true })).toBeVisible();
+  await expect(
+    page.getByRole('menuitem', { name: 'Keyboard shortcuts', exact: true }),
+  ).toBeFocused();
+  await page.keyboard.press('ArrowDown');
   await expect(page.getByRole('menuitem', { name: 'Settings', exact: true })).toBeFocused();
   await page.keyboard.press('Escape');
   await expect(menu).toHaveCount(0);

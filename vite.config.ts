@@ -7,6 +7,7 @@ export default defineConfig({
   plugins: [react(), fileIconsPlugin()],
   // The release workflow keeps package.json's version in step with the app's.
   define: { __APP_VERSION__: JSON.stringify(packageJson.version) },
+  build: { cssMinify: 'lightningcss' },
   optimizeDeps: { include: ['react-dom'] },
   server: {
     port: 1420,

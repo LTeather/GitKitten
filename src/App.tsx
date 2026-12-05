@@ -2,6 +2,8 @@ import { UpdateBanner } from './components/AppUpdates';
 import { StatusBar } from './components/StatusBar';
 import { StashDialog } from './components/StashDialog';
 import { Modal } from './components/Modal';
+import { KeyboardShortcuts } from './components/KeyboardShortcuts';
+import { matchesShortcut, shortcutsBlocked } from './shortcuts';
 import { AccountMenu } from './components/AccountMenu';
 import { CommandDialog, type Dialog } from './components/CommandDialog';
 import { RepositoryToolbar } from './components/RepositoryToolbar';
@@ -20,6 +22,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { open } from '@tauri-apps/plugin-dialog';
 import {
   GitCommitHorizontal,
+  Keyboard,
   Github,
   RefreshCw,
   Search,
@@ -135,6 +138,7 @@ export default function App() {
   // Signing out closes the open repository, so the account menu asks first.
   const [confirmSignOut, setConfirmSignOut] = useState(false);
   const [remotesOpen, setRemotesOpen] = useState(false);
+  const [shortcutsOpen, setShortcutsOpen] = useState(false);
   // A file shown with its blame in place of the history or a diff.
   const [blameFile, setBlameFile] = useState<string | null>(null);
   // Opening a diff replaces any blame view.
@@ -498,23 +502,28 @@ export default function App() {
 
   useEffect(() => {
     const keydown = (event: KeyboardEvent) => {
-      if (!(event.metaKey || event.ctrlKey)) return;
-      if (event.key.toLowerCase() === 'o') {
-        event.preventDefault();
-        void chooseRepository();
-      }
-      if (event.key.toLowerCase() === 'r') {
-        event.preventDefault();
-        void repo.refresh();
-      }
       if (
-        event.key === 'Enter' &&
+        matchesShortcut(event, 'commit') &&
         (event.target instanceof HTMLTextAreaElement || event.target instanceof HTMLInputElement)
       ) {
         event.preventDefault();
         event.target.form?.requestSubmit();
+        return;
       }
-      if (event.key.toLowerCase() === 'f') {
+      if (shortcutsBlocked()) return;
+      if (matchesShortcut(event, 'help')) {
+        event.preventDefault();
+        setShortcutsOpen(true);
+      }
+      if (matchesShortcut(event, 'open')) {
+        event.preventDefault();
+        void chooseRepository();
+      }
+      if (snapshot && !repo.loading && !repo.busy && matchesShortcut(event, 'refresh')) {
+        event.preventDefault();
+        void repo.refresh();
+      }
+      if (snapshot && matchesShortcut(event, 'find')) {
         event.preventDefault();
         setFile(null);
         requestAnimationFrame(() => document.getElementById('history-search')?.focus());
@@ -598,6 +607,15 @@ export default function App() {
   );
   const headerActions = (
     <div className="header-right">
+      {!auth.account && (
+        <button
+          aria-label="Keyboard shortcuts"
+          data-tooltip="Keyboard shortcuts"
+          onClick={() => setShortcutsOpen(true)}
+        >
+          <Keyboard size={18} />
+        </button>
+      )}
       {inSandbox() && (
         <span
           className="demo-badge"
@@ -609,6 +627,7 @@ export default function App() {
       {auth.account ? (
         <AccountMenu
           account={auth.account}
+          onShortcuts={() => setShortcutsOpen(true)}
           onSettings={() => setDialog({ kind: 'settings' })}
           onSignOut={async () => setConfirmSignOut(true)}
         />
@@ -1172,6 +1191,7 @@ export default function App() {
         />
       )}
       <CredentialPrompt onError={reportError} />
+      {shortcutsOpen && <KeyboardShortcuts onClose={() => setShortcutsOpen(false)} />}
       <ContextMenu menu={menus.menu} onClose={menus.close} />
       <TooltipLayer />
       <LaunchScreen

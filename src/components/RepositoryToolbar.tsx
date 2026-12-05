@@ -12,6 +12,7 @@ import { BranchPicker } from './BranchPicker';
 import { repositoryName } from '../paths';
 import { lastFetched, recordFetch, syncAction } from '../sync';
 import { SyncCounts } from './SyncCounts';
+import { matchesShortcut, shortcutsBlocked } from '../shortcuts';
 
 interface Props {
   snapshot: Snapshot;
@@ -79,6 +80,26 @@ export function RepositoryToolbar({
       }
     }
   }
+
+  useEffect(() => {
+    const keydown = (event: KeyboardEvent) => {
+      if (blocked || shortcutsBlocked()) return;
+      if (matchesShortcut(event, 'newBranch')) {
+        event.preventDefault();
+        onInput('branch_create', 'Create branch', 'feature/my-branch');
+      }
+      if (matchesShortcut(event, 'push') && state.action !== 'none') {
+        event.preventDefault();
+        void run({ action: 'push', value: state.remote });
+      }
+      if (matchesShortcut(event, 'pull') && snapshot.upstream) {
+        event.preventDefault();
+        void run({ action: 'pull' });
+      }
+    };
+    window.addEventListener('keydown', keydown);
+    return () => window.removeEventListener('keydown', keydown);
+  });
 
   // Show the brand with its name when it fits, then just the cat, then nothing,
   // measuring the space the other toolbar items leave.

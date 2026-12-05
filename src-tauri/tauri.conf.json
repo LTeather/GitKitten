@@ -13,6 +13,7 @@
     "windows": [
       {
         "title": "GitKitten",
+        "devtools": false,
         "visible": false,
         "width": 1440,
         "height": 920,

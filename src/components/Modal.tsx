@@ -4,11 +4,13 @@ import { X } from 'lucide-react';
 export function Modal({
   title,
   className,
+  initialFocus,
   children,
   onClose,
 }: {
   title: string;
   className?: string;
+  initialFocus?: string;
   children: ReactNode;
   onClose: () => void;
 }) {
@@ -16,8 +18,9 @@ export function Modal({
   useEffect(() => {
     const node = dialog.current;
     node?.showModal();
+    if (initialFocus) node?.querySelector<HTMLElement>(initialFocus)?.focus();
     return () => node?.close();
-  }, []);
+  }, [initialFocus]);
   return (
     <dialog
       ref={dialog}

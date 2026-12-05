@@ -59,6 +59,7 @@ export function CommandDialog({
 }: Props) {
   return (
     <Modal
+      initialFocus={dialog.kind === 'input' ? 'input' : undefined}
       title={
         dialog.kind === 'settings'
           ? 'Settings'

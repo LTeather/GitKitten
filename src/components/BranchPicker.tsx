@@ -1,6 +1,7 @@
 import { defaultBranch, defaultFirst } from '../branches';
 import { timeAgo } from '../time';
-import { useRef, useState, type KeyboardEvent, type MouseEvent, type Ref } from 'react';
+import { useEffect, useRef, useState, type KeyboardEvent, type MouseEvent, type Ref } from 'react';
+import { matchesShortcut, shortcutsBlocked } from '../shortcuts';
 import { Check, ChevronDown, GitBranch, GitMerge, Search } from 'lucide-react';
 import { shortRef, type Mutation, type Reference, type Snapshot } from '../types';
 import { MergeDialog } from './MergeDialog';
@@ -18,6 +19,16 @@ export function BranchPicker({ snapshot, disabled, onMutate, onNewBranch, onRefM
   const [merging, setMerging] = useState(false);
   const picker = useRef<HTMLDetailsElement>(null);
   const search = useRef<HTMLInputElement>(null);
+  useEffect(() => {
+    const keydown = (event: globalThis.KeyboardEvent) => {
+      if (disabled || shortcutsBlocked() || !matchesShortcut(event, 'branch')) return;
+      event.preventDefault();
+      if (picker.current) picker.current.open = true;
+      search.current?.focus();
+    };
+    window.addEventListener('keydown', keydown);
+    return () => window.removeEventListener('keydown', keydown);
+  }, [disabled]);
 
   return (
     <>

@@ -19,6 +19,10 @@ npm ci
 npm run desktop
 ```
 
+Packaged builds disable the web inspector, browser context menu and inspection
+shortcuts. `npm run desktop` applies `src-tauri/tauri.dev.conf.json` to enable
+DevTools during development. Keep the `devtools` Cargo feature disabled for releases.
+
 `npm run dev` serves the browser sandbox: outside Tauri, `src/main.tsx` installs
 `src/sandbox/` before the app loads, answering every desktop command from an
 in-memory Git repository and GitHub server seeded with a sample project
@@ -34,6 +38,18 @@ Real repository access requires the desktop app and GitHub sign-in. The home scr
 keeps Open, Clone and New disabled until the account is connected; recent repositories
 and keyboard shortcuts follow the same gate. Signing out returns to the home screen.
 Git transport still uses your configured SSH agent or Git credential helper.
+
+## Stylesheets
+
+`src/styles/main.scss` is the single stylesheet entry point imported by
+`src/main.tsx`. It loads underscore-prefixed Sass partials with `@use`, in cascade
+order: `_base.scss` for global defaults, `_app.scss` for application styles, then
+`_theme.scss` for palettes and appearance overrides. Keep runtime theme and accent
+values as CSS custom properties so appearance changes apply without recompiling.
+
+Vite compiles SCSS using the pinned `sass` development dependency. Production
+builds explicitly minify the generated CSS with Lightning CSS through
+`build.cssMinify` in `vite.config.ts`.
 
 ## Features
 
@@ -247,7 +263,7 @@ Linux automatic updates use AppImage; `.deb` users should use package installati
 - `src/hooks/useRepository.ts`: repository navigation, refreshing and mutation state.
 - `src/hooks/useCommitSelection.ts`, `src/fileSelection.ts`: file/hunk inclusion and
   range selection. `src/menus.ts` and `src/sync.ts`: available menu and sync actions.
-- `src/appearance.ts`, `src/theme.css`: appearance and semantic colours.
+- `src/appearance.ts`, `src/styles/_theme.scss`: appearance and semantic colours.
 - `src/settingsStore.ts`: queued settings patches; `src/session.ts`: local view
   restoration. Never place credentials in those browser preferences.
 - `src/syntax.ts`: tokenized source highlighting; `src/components/ImageComparison.tsx`:

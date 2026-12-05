@@ -27,7 +27,7 @@ Semantic diff colours and secondary graph lanes remain distinct.
 Settings offers System, Light and Dark modes; System is the app default. Accent
 presets include Default (lavender), Blue, Green, Yellow, Pink, Orange, Purple and
 White, plus a custom hex colour. `src/appearance.ts` derives readable text and
-contrast colours, and `src/theme.css` supplies semantic surface and diff tokens.
+contrast colours, and `src/styles/_theme.scss` supplies semantic surface and diff tokens.
 Use these tokens for UI work so both colour schemes stay usable.
 
 README screenshots use **Dark** mode and the **Default** accent, regardless of the
