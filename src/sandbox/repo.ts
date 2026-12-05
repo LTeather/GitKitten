@@ -165,6 +165,8 @@ export class SandboxRepo {
   remote: RemoteServer | null = null;
   /** Remotes besides origin: names and URLs only, since the sandbox fetches from origin. */
   otherRemotes = new Map<string, string>();
+  /** Finds a simulated GitHub repository by URL, so origin can be added later. */
+  resolveRemote: (url: string) => RemoteServer | null = () => null;
   /** Linked worktrees: folders with their own checked-out branch. */
   worktrees: { path: string; branch: string }[] = [];
   /** Checked-out branches, newest first, like the reflog GitKitten reads. */
@@ -618,6 +620,80 @@ export class SandboxRepo {
       return next;
     };
     this.refs.set(`refs/heads/${branch}`, copy(head));
+    return '';
+  }
+  /**
+   * Squash, reorder or drop the branch's unpushed commits after `base`,
+   * replaying them in `plan`'s order. The sandbox refuses an order that would
+   * conflict rather than stopping halfway.
+   */
+  private rewrite(base: string, plan: NonNullable<Mutation['plan']>) {
+    if (!/^[0-9a-f]{40}$/.test(base)) fail('Expected a full commit object ID', 'invalid_oid');
+    const branch =
+      this.branch() ?? fail('Check out a branch before rewriting its commits.', 'invalid_request');
+    if (this.status().length)
+      fail('Commit or stash your changes before rewriting commits.', 'invalid_request');
+    const head = this.headOid() ?? fail('fatal: You have no commits yet.');
+    if (!this.store.isAncestor(base, head))
+      fail("Choose a commit from the current branch's history.", 'invalid_request');
+    const commits = this.store.only(head, base);
+    if (commits.some((oid) => this.store.get(oid).parents.length > 1))
+      fail('Commits that include merges cannot be rewritten in GitKitten.', 'invalid_request');
+    for (const [name, tip] of this.refs)
+      if (
+        name.startsWith('refs/remotes/') &&
+        commits.some((oid) => this.store.isAncestor(oid, tip))
+      )
+        fail(
+          'Some of these commits have already been pushed. Rewriting them would change history others may have.',
+          'already_pushed',
+        );
+    const planned = plan.map((step) => step.oid).sort();
+    if (!commits.length || planned.join() !== [...commits].sort().join())
+      fail('The branch changed since you opened this. Close it and try again.', 'stale_request');
+    const firstKept = plan.find((step) => step.action !== 'drop');
+    if (!firstKept) fail('Keep at least one commit.', 'invalid_request');
+    if (firstKept!.action !== 'pick')
+      fail('The first kept commit cannot be squashed into an earlier one.', 'invalid_request');
+    let tip = base;
+    for (const step of plan) {
+      if (step.action === 'drop') continue;
+      const commit = this.store.get(step.oid);
+      const picked = this.pick(step.oid, this.store.get(tip).tree);
+      if (picked.conflicts.size)
+        fail(
+          `Applying ${short(step.oid)} (${subject(commit.message)}) in this order conflicts. The browser sandbox keeps your commits as they were; try another order.`,
+          'invalid_request',
+        );
+      if (step.action === 'pick') {
+        tip = this.store.create(
+          picked.tree,
+          commit.message,
+          [tip],
+          { name: commit.author, email: commit.email },
+          commit.date,
+        );
+      } else {
+        // Squash and fixup fold into the commit above, keeping its author.
+        const above = this.store.get(tip);
+        const message =
+          step.action === 'squash'
+            ? `${above.message.trimEnd()}
+
+${commit.message.trimEnd()}
+`
+            : above.message;
+        tip = this.store.create(
+          picked.tree,
+          message,
+          above.parents,
+          { name: above.author, email: above.email },
+          above.date,
+        );
+      }
+    }
+    this.refs.set(`refs/heads/${branch}`, tip);
+    this.reset(this.store.get(tip).tree, {});
     return '';
   }
   private requireClean(action: string) {
@@ -1082,6 +1158,31 @@ export class SandboxRepo {
         return '';
       case 'commit_reword':
         return this.reword(value, request.target ?? '');
+      case 'rebase_interactive':
+        return this.rewrite(request.base ?? '', request.plan ?? []);
+      case 'push_force_lease': {
+        const branch = this.branch() ?? fail('fatal: You are not currently on a branch.');
+        const upstream =
+          this.upstreams.get(branch) ??
+          fail('Publish the branch before force pushing.', 'invalid_request');
+        const target = upstream.slice('origin/'.length);
+        if (this.refs.get(`refs/remotes/${upstream}`) !== request.base)
+          fail(
+            'The remote branch changed since you last looked. Review its new commits before force pushing.',
+            'stale_request',
+          );
+        // The lease: the server must still have what this clone last fetched.
+        if (this.remote!.refs.get(target) !== request.base)
+          fail(
+            `To ${this.remote!.url}
+ ! [rejected]        ${branch} -> ${target} (stale info)
+error: failed to push some refs`,
+          );
+        const tip = this.headOid()!;
+        this.remote!.refs.set(target, tip);
+        this.refs.set(`refs/remotes/${upstream}`, tip);
+        return '';
+      }
       case 'commit_undo': {
         this.checkRewritable(value, 'undone');
         // Soft reset: the index keeps the commit's changes, so they show as staged.
@@ -1198,7 +1299,10 @@ export class SandboxRepo {
           if (known(value)) fail(`A remote named ${value} already exists.`, 'invalid_request');
           if (!target || target.startsWith('-') || /\s/.test(target))
             fail("Enter the remote's URL.", 'invalid_request');
-          this.otherRemotes.set(value, target);
+          // Publishing adds origin for a repository that has none yet.
+          const server = value === 'origin' ? this.resolveRemote(target) : null;
+          if (server) this.remote = server;
+          else this.otherRemotes.set(value, target);
         } else if (!known(value)) {
           fail('Choose a configured remote.', 'invalid_request');
         } else if (request.action === 'remote_rename') {

@@ -15,7 +15,7 @@ import type {
   Snapshot,
   StashDetails,
 } from './types';
-import type { GitHubRemote, PullAction } from './github';
+import type { Check, CreatedRepository, GitHubRemote, PullAction } from './github';
 
 export const desktop = isTauri();
 
@@ -97,6 +97,16 @@ export const api = {
   /** The author's GitHub avatar and whether GitHub verified the signature. */
   commitGitHub: (owner: string, repo: string, oid: string) =>
     invoke<CommitGitHub>('commit_github', { owner, repo, oid }),
+  /** CI check runs and commit statuses for one commit. */
+  githubChecks: (owner: string, repo: string, sha: string) =>
+    invoke<Check[]>('github_checks', { owner, repo, sha }),
+  /** Create an empty repository on the signed-in account, to publish to. */
+  githubCreateRepository: (name: string, description: string, isPrivate: boolean) =>
+    invoke<CreatedRepository>('github_create_repository', {
+      name,
+      description,
+      private: isPrivate,
+    }),
   fileAction: (path: string, file: string, action: 'reveal' | 'editor' | 'open') =>
     invoke<void>('file_action', { path, file, action }),
   openUrl: (url: string) => invoke<void>('open_url', { url }),

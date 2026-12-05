@@ -100,17 +100,28 @@ builds explicitly minify the generated CSS with Lightning CSS through
   rebase, show history, create a branch from them, copy the name, delete. Items
   that cannot run are disabled with the reason as their tooltip. Menu rules live in
   `src/menus.ts`.
-- Rebase the current branch onto another branch (non-interactive; merge commits are
-  flattened). GitKitten never force-pushes, so pushing a rebased published branch
-  must be done in a terminal.
+- Rebase the current branch onto another branch (merge commits are flattened).
+  Squash, fixup, reorder or drop unpushed commits from a commit's menu; this runs
+  Git's interactive rebase with a todo list built from checked commit IDs.
+- Force push (with lease) from the sync menu when the branch has diverged. The
+  lease names the remote commit last seen, so a background fetch cannot turn it
+  into an overwrite, and `--force-if-includes` is added.
+- Publish a repository that has no remote: create it on GitHub, add origin, push.
+- Drag a commit onto the current branch to cherry-pick it, or a branch to merge it.
+- Committing a file over 50 MB that Git LFS does not store asks for confirmation
+  first, since GitHub rejects files over 100 MB.
 - Conflict list, external merge tool, stage resolutions, and continue/abort for
   merges, plus continue/skip/abort for rebases, cherry-picks and reverts.
 - GitHub private-repository browsing/cloning, PR browsing and branch checkout.
 - Pull requests: create one from the current pushed branch, review its changed
   files, approve/comment/request changes, and merge with the methods the repository
   allows. Merges send the reviewed head SHA, so GitHub refuses them if the branch
-  moved. Writes go through a fixed `github_pull` command (create, review, merge),
-  never a general API proxy.
+  moved. Writes go through a fixed `github_pull` command (create, review, merge,
+  comment), never a general API proxy. Pull requests show their CI checks, and
+  the current branch's menu and the sync menu open the new pull request form.
+- GitHub rate limits report when to try again. GitHub Enterprise avatars are
+  downloaded by the desktop side and shown as data URLs, since the content policy
+  cannot name a server chosen at runtime.
 - Resizable sidebar, remembered window size/position/maximized state, recent
   repositories and per-repository history filter, selected commit and GitHub view.
   An existing account session reopens the last repository on launch; signing in
@@ -120,7 +131,7 @@ builds explicitly minify the generated CSS with Lightning CSS through
 
 GitKitten uses installed Git, SSH agents and credential helpers. Git's interactive
 credential requests can be answered in the app. Configure your identity and external
-merge tool through your normal Git configuration. No force-push action is exposed.
+merge tool through your normal Git configuration. Plain force push is never exposed.
 An existing `pr/NUMBER` branch is preserved when checking out a PR; fetched updates
 are available under `refs/remotes/REMOTE/pull/NUMBER` for an explicit merge.
 

@@ -387,6 +387,27 @@ async fn commit_github(
     state.github.commit_github(&owner, &repo, &oid).await
 }
 #[tauri::command]
+async fn github_checks(
+    state: State<'_, AppState>,
+    owner: String,
+    repo: String,
+    sha: String,
+) -> Result<Vec<github::Check>> {
+    state.github.checks(&owner, &repo, &sha).await
+}
+#[tauri::command]
+async fn github_create_repository(
+    state: State<'_, AppState>,
+    name: String,
+    description: String,
+    private: bool,
+) -> Result<github::CreatedRepository> {
+    state
+        .github
+        .create_repository(&name, &description, private)
+        .await
+}
+#[tauri::command]
 async fn file_action(
     state: State<'_, AppState>,
     path: String,
@@ -599,6 +620,8 @@ pub fn run() {
             github_get,
             github_pull,
             commit_github,
+            github_checks,
+            github_create_repository,
             author_avatars,
             file_action,
             github_remote,

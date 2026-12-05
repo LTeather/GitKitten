@@ -1,3 +1,4 @@
+import { startDrag } from '../dragging';
 import { useMemo, useRef, useState, type CSSProperties, type MouseEvent } from 'react';
 import { ArrowUp, Cloud, GitCommitHorizontal, Laptop, Tag } from 'lucide-react';
 import { laneColors, layoutGraph, type GraphEdge } from '../graph';
@@ -348,6 +349,14 @@ export function CommitGraph({
                 }
                 onClick={() => onSelect(commit.oid)}
                 onContextMenu={(event) => onCommitMenu(commit, event)}
+                draggable
+                onDragStart={(event) =>
+                  startDrag(event.dataTransfer, {
+                    kind: 'commit',
+                    oid: commit.oid,
+                    label: commit.subject,
+                  })
+                }
                 aria-pressed={isSelected}
                 aria-haspopup="menu"
               >

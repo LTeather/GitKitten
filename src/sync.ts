@@ -1,7 +1,7 @@
 import type { Snapshot } from './types';
 
 export interface SyncAction {
-  action: 'fetch' | 'pull' | 'push' | 'publish' | 'none';
+  action: 'fetch' | 'pull' | 'push' | 'publish' | 'publish_repo' | 'none';
   remote: string;
   title: string;
   detail: string;
@@ -21,7 +21,22 @@ export function syncAction(snapshot: Snapshot, preferredRemote = '', tags = 0): 
     (snapshot.remotes.includes(preferredRemote) ? preferredRemote : snapshot.remotes[0]) ||
     '';
   if (!remote)
-    return { action: 'none', remote, title: 'No remote', detail: 'No remote configured', count: 0 };
+    // Like GitHub Desktop: a repository with no remote can be published to GitHub.
+    return snapshot.references.some((ref) => ref.current)
+      ? {
+          action: 'publish_repo',
+          remote,
+          title: 'Publish repository',
+          detail: 'Create it on GitHub and push',
+          count: 0,
+        }
+      : {
+          action: 'none',
+          remote,
+          title: 'Publish repository',
+          detail: 'Make your first commit to publish',
+          count: 0,
+        };
   if (snapshot.branch === 'Detached HEAD')
     return {
       action: 'none',

@@ -41,6 +41,9 @@ import { useAuthorAvatars } from './hooks/useAuthorAvatars';
 import { CloneDialog } from './components/CloneDialog';
 import { RemotesDialog } from './components/RemotesDialog';
 import { RewordDialog } from './components/RewordDialog';
+import { RewriteDialog } from './components/RewriteDialog';
+import { PublishRepositoryDialog } from './components/PublishRepositoryDialog';
+import type { DragPayload } from './dragging';
 import { CompareView } from './components/CompareView';
 import { LinkedDialog } from './components/LinkedDialog';
 import { BlameView } from './components/BlameView';
@@ -53,7 +56,7 @@ import { ConflictEditor } from './components/ConflictEditor';
 import { GitHubPanel } from './components/GitHubPanel';
 import { inSandbox } from './sandbox/flag';
 import { ContextMenu, useContextMenu } from './components/ContextMenu';
-import { commitMenu, refMenu, undoBlocker, type MenuActions } from './menus';
+import { commitMenu, refMenu, rewriteRange, undoBlocker, type MenuActions } from './menus';
 import {
   errorMessage,
   isConflicted,
@@ -144,6 +147,11 @@ export default function App() {
   const [confirmSignOut, setConfirmSignOut] = useState(false);
   const [remotesOpen, setRemotesOpen] = useState(false);
   const [rewording, setRewording] = useState<Commit | null>(null);
+  // Commits open in the squash, reorder and drop dialog, oldest first.
+  const [rewriting, setRewriting] = useState<Commit[] | null>(null);
+  const [publishing, setPublishing] = useState(false);
+  // Bumped to open the GitHub panel's new pull request form.
+  const [pullRequestForm, setPullRequestForm] = useState(0);
   const [linkedOpen, setLinkedOpen] = useState(false);
   const [comparing, setComparing] = useState<{ base: string; head: string } | null>(null);
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
@@ -409,6 +417,44 @@ export default function App() {
     return done;
   };
 
+  /** Open the GitHub panel on the new pull request form for the current branch. */
+  function startPullRequest() {
+    setSelected(null);
+    setFile(null);
+    setComparing(null);
+    setSidebarTab('changes');
+    setGithubVisible(true);
+    setPullRequestForm((count) => count + 1);
+  }
+  /** Replace the diverged upstream, leased on the commit the user last fetched. */
+  function forcePush() {
+    if (!snapshot?.upstream) return;
+    const expected = snapshot.references.find(
+      (ref) => ref.name === `refs/remotes/${snapshot.upstream}`,
+    )?.oid;
+    if (!expected) return;
+    confirm(
+      'Force push?',
+      `Replace ${snapshot.upstream} with your ${snapshot.branch}? Its ${snapshot.behind} ${snapshot.behind === 1 ? 'commit' : 'commits'} not on your branch will be removed from the remote. GitKitten only pushes if ${snapshot.upstream} is still at ${expected.slice(0, 7)}, so work someone pushed since your last fetch is never overwritten.`,
+      { action: 'push_force_lease', base: expected },
+    );
+  }
+  /** Dropping a commit cherry-picks it; dropping a branch merges it. */
+  function dropOnBranch(drop: DragPayload) {
+    if (!snapshot) return;
+    if (drop.kind === 'commit')
+      confirm(
+        'Cherry-pick commit?',
+        `Apply ${drop.oid.slice(0, 7)} “${drop.label}” as a new commit on ${snapshot.branch}? If it conflicts, resolve the files and continue, or abort.`,
+        { action: 'cherry_pick', value: drop.oid },
+      );
+    else
+      confirm('Merge branch?', `Merge ${shortRef(drop.name)} into ${snapshot.branch}?`, {
+        action: 'merge',
+        value: drop.name,
+      });
+  }
+
   function input(action: string, title: string, placeholder: string, base?: string) {
     setDialogValue('');
     setDialog({ kind: 'input', action, title, placeholder, base });
@@ -447,6 +493,10 @@ export default function App() {
           setAmending({ oid: commit.oid, subject: commit.subject, message });
         }),
     rewordCommit: setRewording,
+    rewriteCommits: (commit) => {
+      if (snapshot) setRewriting(rewriteRange(commit, snapshot, commits));
+    },
+    createPullRequest: () => startPullRequest(),
     compare: (base, head) => {
       setSelected(null);
       setFile(null);
@@ -728,6 +778,10 @@ export default function App() {
             brand={brand}
             actions={headerActions}
             onRemotes={() => setRemotesOpen(true)}
+            onPublishRepository={() => setPublishing(true)}
+            onCreatePullRequest={startPullRequest}
+            onForcePush={forcePush}
+            onDropOnBranch={dropOnBranch}
           />
           <main className="workspace">
             <aside className="repository-sidebar">
@@ -827,6 +881,7 @@ export default function App() {
                         viewer={auth.account?.login ?? null}
                         pullRequest={pullRequest}
                         onPullRequest={setPullRequest}
+                        createRequest={pullRequestForm}
                         onClone={clone}
                         onRefresh={repo.refresh}
                         onError={reportError}
@@ -1199,6 +1254,25 @@ export default function App() {
           busy={!!repo.busy}
           onMutate={mutate}
           onClose={() => setRewording(null)}
+        />
+      )}
+      {rewriting && snapshot && (
+        <RewriteDialog
+          commits={rewriting}
+          branch={snapshot.branch}
+          busy={!!repo.busy}
+          onMutate={mutate}
+          onClose={() => setRewriting(null)}
+        />
+      )}
+      {publishing && snapshot && (
+        <PublishRepositoryDialog
+          root={snapshot.root}
+          branch={snapshot.branch}
+          busy={!!repo.busy}
+          onMutate={mutate}
+          onPublished={(created) => toast.success(`Published to ${created.fullName}.`)}
+          onClose={() => setPublishing(false)}
         />
       )}
       {remotesOpen && snapshot && (

@@ -41,6 +41,14 @@ export function installSandbox() {
   function create(destination: string, remote: string | null) {
     if (repos.has(destination) && remote) fail('Clone destination must be empty.', 'invalid_path');
     const repo = new SandboxRepo(destination, store, viewer);
+    repo.resolveRemote = (url) => github.byUrl(url);
+    if (!remote) {
+      // Like GitHub Desktop's "Initialize with a README": something to commit.
+      repo.worktree = {
+        'README.md': `# ${destination.split('/').pop()}
+`,
+      };
+    }
     if (remote) {
       const server = github.byUrl(remote) ?? fail(`fatal: repository '${remote}' not found`);
       repo.remote = server;
@@ -153,6 +161,16 @@ export function installSandbox() {
             args.owner as string | null,
             args.repo as string | null,
             args.number as number | null,
+          );
+        case 'github_checks':
+          requireSignIn();
+          return github.checks(String(args.owner), String(args.repo), String(args.sha));
+        case 'github_create_repository':
+          requireSignIn();
+          return github.createRepository(
+            String(args.name),
+            String(args.description ?? ''),
+            !!args.private,
           );
         case 'github_pull':
           requireSignIn();

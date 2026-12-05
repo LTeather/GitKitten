@@ -33,6 +33,8 @@ interface Props {
   onRefresh: () => Promise<void>;
   onError: (error: string) => void;
   onSettings: () => void;
+  /** Changes to open the new pull request form. */
+  createRequest?: number;
 }
 
 export function GitHubPanel({
@@ -45,6 +47,7 @@ export function GitHubPanel({
   onRefresh,
   onError,
   onSettings,
+  createRequest = 0,
 }: Props) {
   const [tab, setTab] = useState<'repos' | 'pulls'>(path ? 'pulls' : 'repos');
   const [repos, setRepos] = useState<Repository[]>([]);
@@ -66,6 +69,12 @@ export function GitHubPanel({
     if (tab === 'pulls') reportPull.current?.(selected);
   }, [tab, selected]);
   const lastCount = useRef(0);
+  useEffect(() => {
+    if (!createRequest || !path) return;
+    setTab('pulls');
+    setSelected(null);
+    setCreating(true);
+  }, [createRequest, path]);
 
   useEffect(() => {
     const request = ++requestId.current;

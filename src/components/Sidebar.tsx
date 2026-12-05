@@ -1,3 +1,4 @@
+import { startDrag } from '../dragging';
 import { defaultFirst } from '../branches';
 import {
   GitBranch,
@@ -126,10 +127,12 @@ export function Sidebar({
       className={`branch-row ${reference === ref.name ? 'active' : ''}`}
       key={ref.name}
       onContextMenu={(event) => onRefMenu(ref, event)}
+      draggable={!ref.current && !ref.name.endsWith('/HEAD')}
+      onDragStart={(event) => startDrag(event.dataTransfer, { kind: 'ref', name: ref.name })}
     >
       <button
         className="branch-name"
-        data-tooltip={`Filter history: ${shortRef(ref.name)}`}
+        data-tooltip={`Filter history: ${shortRef(ref.name)} · drag onto the current branch to merge`}
         onClick={() => onReference(ref.name)}
       >
         <GitBranch size={14} />

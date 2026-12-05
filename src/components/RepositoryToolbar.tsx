@@ -13,6 +13,7 @@ import { repositoryName } from '../paths';
 import { lastFetched, recordFetch, syncAction } from '../sync';
 import { SyncCounts } from './SyncCounts';
 import { matchesShortcut, shortcutsBlocked } from '../shortcuts';
+import { readDrag, type DragPayload } from '../dragging';
 
 interface Props {
   snapshot: Snapshot;
@@ -34,6 +35,14 @@ interface Props {
   /** Sandbox badge and account menu, at the far end. */
   actions?: ReactNode;
   onRemotes?: () => void;
+  /** Create a GitHub repository for a repository with no remote, and push. */
+  onPublishRepository?: () => void;
+  /** Open the new pull request form for the current branch. */
+  onCreatePullRequest?: () => void;
+  /** Confirm replacing the diverged upstream branch with this one. */
+  onForcePush?: () => void;
+  /** A commit or branch dragged onto the current branch. */
+  onDropOnBranch?: (drop: DragPayload) => void;
 }
 
 /** Space the brand needs with its name, and as the cat alone (padding included). */
@@ -56,8 +65,13 @@ export function RepositoryToolbar({
   brand,
   actions,
   onRemotes,
+  onPublishRepository,
+  onCreatePullRequest,
+  onForcePush,
+  onDropOnBranch,
 }: Props) {
   const [preferredRemote, setPreferredRemote] = useState('');
+  const [dropping, setDropping] = useState(false);
   const [lastFetch, setLastFetch] = useState(() => lastFetched(snapshot.root));
   // Background fetches record their time too; pick it up when the snapshot reloads.
   useEffect(() => setLastFetch(lastFetched(snapshot.root)), [snapshot]);
@@ -68,13 +82,25 @@ export function RepositoryToolbar({
       ? ArrowUp
       : state.action === 'pull'
         ? ArrowDown
-        : state.action === 'publish'
+        : state.action === 'publish' || state.action === 'publish_repo'
           ? Upload
           : RefreshCw;
   const detail =
     state.action === 'fetch' && lastFetch
       ? `Last fetched ${new Date(lastFetch).toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' })}`
       : state.detail;
+
+  // Diverged from its upstream, as after rewriting pushed commits.
+  const diverged = !!snapshot.upstream && snapshot.ahead > 0 && snapshot.behind > 0;
+  const onDefault = snapshot.branch === (snapshot.defaultBranch ?? 'main');
+  function primary() {
+    if (state.action === 'publish_repo') onPublishRepository?.();
+    else
+      void run({
+        action: state.action === 'publish' ? 'push' : state.action,
+        value: state.remote,
+      });
+  }
 
   async function run(request: Mutation) {
     if (await onMutate(request)) {
@@ -93,7 +119,8 @@ export function RepositoryToolbar({
       }
       if (matchesShortcut(event, 'push') && state.action !== 'none') {
         event.preventDefault();
-        void run({ action: 'push', value: state.remote });
+        if (state.action === 'publish_repo') onPublishRepository?.();
+        else void run({ action: 'push', value: state.remote });
       }
       if (matchesShortcut(event, 'pull') && snapshot.upstream) {
         event.preventDefault();
@@ -162,23 +189,36 @@ export function RepositoryToolbar({
           ))}
         </div>
       </details>
-      <BranchPicker
-        snapshot={snapshot}
-        disabled={blocked}
-        onMutate={onMutate}
-        onNewBranch={() => onInput('branch_create', 'Create branch', 'feature/my-branch')}
-        onRefMenu={onRefMenu}
-      />
+      <div
+        className={`branch-drop ${dropping ? 'dropping' : ''}`}
+        onDragOver={(event) => {
+          if (!onDropOnBranch || blocked || !readDrag(event.dataTransfer, true)) return;
+          event.preventDefault();
+          event.dataTransfer.dropEffect = 'copy';
+          setDropping(true);
+        }}
+        onDragLeave={() => setDropping(false)}
+        onDrop={(event) => {
+          setDropping(false);
+          const drop = readDrag(event.dataTransfer);
+          if (!drop || blocked) return;
+          event.preventDefault();
+          onDropOnBranch?.(drop);
+        }}
+      >
+        <BranchPicker
+          snapshot={snapshot}
+          disabled={blocked}
+          onMutate={onMutate}
+          onNewBranch={() => onInput('branch_create', 'Create branch', 'feature/my-branch')}
+          onRefMenu={onRefMenu}
+        />
+      </div>
       <div className="sync-control">
         <button
           className="sync-primary"
           disabled={blocked || state.action === 'none'}
-          onClick={() =>
-            void run({
-              action: state.action === 'publish' ? 'push' : state.action,
-              value: state.remote,
-            })
-          }
+          onClick={primary}
         >
           <SyncIcon size={18} className={fetching ? 'spinning' : undefined} />
           <div>
@@ -238,6 +278,34 @@ export function RepositoryToolbar({
             >
               {snapshot.upstream ? 'Push' : 'Publish branch'}
             </button>
+            {onForcePush && (
+              <button
+                disabled={blocked || !diverged}
+                data-tooltip={
+                  diverged
+                    ? 'Replace the remote branch, only if it has not changed since your last fetch'
+                    : 'Only needed when your branch and its upstream have diverged'
+                }
+                onClick={onForcePush}
+              >
+                Force push (with lease)…
+              </button>
+            )}
+            {onCreatePullRequest && (
+              <button
+                disabled={!snapshot.upstream || onDefault}
+                data-tooltip={
+                  !snapshot.upstream
+                    ? 'Publish the branch first'
+                    : onDefault
+                      ? 'Switch to a feature branch first'
+                      : undefined
+                }
+                onClick={onCreatePullRequest}
+              >
+                Create pull request
+              </button>
+            )}
             <button
               disabled={blocked}
               onClick={() => onInput('stash_save', 'Stash changes', 'A note for later')}

@@ -300,6 +300,23 @@ export function createSandbox(): Sandbox {
       },
     ],
     nextNumber: 16,
+    checks: new Map([
+      [
+        gateLights,
+        [
+          { name: 'build', state: 'success', url: 'https://github.com/kitten/idle-airways/runs/1' },
+          { name: 'lint', state: 'success', url: null },
+          { name: 'e2e', state: 'pending', url: null },
+        ],
+      ],
+      [
+        badge,
+        [
+          { name: 'build', state: 'failure', url: 'https://github.com/kitten/idle-airways/runs/2' },
+          { name: 'lint', state: 'success', url: null },
+        ],
+      ],
+    ]),
   };
   github.repos.set(server.key, server);
 
@@ -360,6 +377,7 @@ export function createSandbox(): Sandbox {
 
   // The local clone, last fetched before the teammate's lighting commit.
   const local = new SandboxRepo(SAMPLE_PATH, store, me);
+  local.resolveRemote = (url) => github.byUrl(url);
   local.remote = server;
   local.refs = new Map([
     ['refs/heads/main', arrivals],

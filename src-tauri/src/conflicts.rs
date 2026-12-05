@@ -180,6 +180,7 @@ mod tests {
             target: None,
             amend: false,
             tags: vec![],
+            plan: vec![],
         }
     }
 

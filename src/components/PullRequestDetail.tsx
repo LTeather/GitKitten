@@ -3,6 +3,10 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ChevronDown,
   ChevronRight,
+  CircleCheck,
+  CircleDashed,
+  CircleMinus,
+  CircleX,
   ExternalLink,
   GitMerge,
   MessageSquare,
@@ -10,7 +14,9 @@ import {
 } from 'lucide-react';
 import { api } from '../api';
 import {
+  checksSummary,
   commentThreads,
+  type Check,
   mergeBlocker,
   mergeLabel,
   mergeMethods,
@@ -36,6 +42,38 @@ interface Props {
   onError: (message: string) => void;
 }
 
+/** Links that open from the app must be on the repository's own GitHub server. */
+const webOrigin = (remote: GitHubRemote) =>
+  `${new URL(remote.webUrl ?? 'https://github.com/').origin}/`;
+
+function checkLabel(checks: Check[]) {
+  const count = (state: Check['state']) => checks.filter((check) => check.state === state).length;
+  const failed = count('failure');
+  const pending = count('pending');
+  if (failed) return `${failed} failing`;
+  if (pending) return `${pending} in progress`;
+  return 'All checks passed';
+}
+
+function CheckIcon({ state }: { state: Check['state'] }) {
+  const label = {
+    success: 'Passed',
+    failure: 'Failed',
+    pending: 'In progress',
+    neutral: 'Neutral',
+    skipped: 'Skipped',
+  }[state];
+  const Icon =
+    state === 'success'
+      ? CircleCheck
+      : state === 'failure'
+        ? CircleX
+        : state === 'pending'
+          ? CircleDashed
+          : CircleMinus;
+  return <Icon size={13} role="img" aria-label={label} />;
+}
+
 const reviewLabels: Record<ReviewEvent, string> = {
   APPROVE: 'Approve',
   COMMENT: 'Comment',
@@ -54,6 +92,8 @@ export function PullRequestDetail({
   const [pr, setPr] = useState<PullRequest | null>(null);
   const [files, setFiles] = useState<PullRequestFile[] | null>(null);
   const [comments, setComments] = useState<PullRequestComment[]>([]);
+  // CI results for the head commit; null until loaded or when unavailable.
+  const [checks, setChecks] = useState<Check[] | null>(null);
   const threads = useMemo(() => commentThreads(comments), [comments]);
   const [open, setOpen] = useState<Set<string>>(new Set());
   const [loadError, setLoadError] = useState('');
@@ -84,6 +124,13 @@ export function PullRequestDetail({
         setPr(pr);
         setFiles(files);
         setComments(comments);
+        setChecks(null);
+        // Checks are extra too, and need the head commit the pull request named.
+        if (pr.head.sha)
+          void api
+            .githubChecks(remote.owner, remote.repo, pr.head.sha)
+            .then((checks) => current === request.current && setChecks(checks))
+            .catch(() => undefined);
       })
       .catch((error) => current === request.current && setLoadError(errorMessage(error)));
   }
@@ -175,6 +222,34 @@ export function PullRequestDetail({
         </button>
       </div>
       <p className="pr-body">{pr.body || 'No description provided.'}</p>
+      {checks && checks.length > 0 && (
+        <>
+          <div className="section-heading">
+            CHECKS <b>{checks.length}</b>
+            <span className={`check-summary ${checksSummary(checks)}`}>{checkLabel(checks)}</span>
+          </div>
+          <ul className="pr-checks" aria-label="Checks">
+            {checks.map((check, index) => (
+              <li key={`${check.name}-${index}`} className={check.state}>
+                <CheckIcon state={check.state} />
+                <span className="check-name">{check.name}</span>
+                {check.url && check.url.startsWith(webOrigin(remote)) ? (
+                  <button
+                    className="check-link"
+                    aria-label={`Details for ${check.name}`}
+                    data-tooltip="Open details on GitHub"
+                    onClick={() =>
+                      void api.openUrl(check.url!).catch((error) => onError(errorMessage(error)))
+                    }
+                  >
+                    <ExternalLink size={12} />
+                  </button>
+                ) : null}
+              </li>
+            ))}
+          </ul>
+        </>
+      )}
 
       <div className="section-heading">
         FILES <b>{pr.changed_files ?? files?.length ?? '…'}</b>

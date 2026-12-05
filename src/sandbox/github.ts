@@ -1,6 +1,6 @@
 // A simulated GitHub for the browser sandbox: repositories, pull requests,
 // reviews and merges, answering with the REST shapes the app reads.
-import type { PullAction, PullRequestComment } from '../github';
+import type { Check, CreatedRepository, PullAction, PullRequestComment } from '../github';
 import { githubPatch, lineCounts } from './diff';
 import { fail, mergeTrees, type ObjectStore, type Person, type RemoteServer } from './repo';
 
@@ -26,6 +26,8 @@ export interface ServerRepo extends RemoteServer {
   defaultBranch: string;
   pulls: SandboxPull[];
   nextNumber: number;
+  /** CI results by commit, as check runs and statuses would report them. */
+  checks?: Map<string, Check[]>;
 }
 
 const rejected = (message: string, status: number, code = 'github_request') =>
@@ -164,6 +166,34 @@ export class GitHubServer {
       default:
         return fail('Unsupported GitHub resource', 'invalid_request');
     }
+  }
+
+  checks(owner: string, name: string, sha: string): Check[] {
+    if (!/^[0-9a-f]{40}$/.test(sha)) fail('Expected a full commit object ID', 'invalid_oid');
+    return (this.repo(owner, name).checks?.get(sha) ?? []).map((check) => ({ ...check }));
+  }
+
+  createRepository(name: string, description: string, isPrivate: boolean): CreatedRepository {
+    if (!/^[A-Za-z0-9._-]{1,100}$/.test(name) || /^\.\.?$/.test(name))
+      fail('Use letters, numbers, dots, hyphens and underscores for the name.', 'invalid_request');
+    const key = `${this.viewer.login}/${name}`;
+    if (this.repos.has(key))
+      rejected('Repository creation failed.: name already exists on this account', 422);
+    this.repos.set(key, {
+      key,
+      url: `https://github.com/${key}.git`,
+      private: isPrivate,
+      description,
+      defaultBranch: 'main',
+      refs: new Map(),
+      pulls: [],
+      nextNumber: 1,
+    });
+    return {
+      fullName: key,
+      cloneUrl: `https://github.com/${key}.git`,
+      htmlUrl: `https://github.com/${key}`,
+    };
   }
 
   write(owner: string, name: string, request: PullAction) {

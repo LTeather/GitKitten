@@ -9,6 +9,27 @@ export interface GitHubRemote {
   webUrl?: string;
 }
 
+/** One CI result for a commit, from a check run or a commit status. */
+export interface Check {
+  name: string;
+  state: 'success' | 'failure' | 'pending' | 'neutral' | 'skipped';
+  url: string | null;
+}
+/** Overall CI state: any failure, else anything running, else success. */
+export function checksSummary(checks: Check[]): Check['state'] | null {
+  if (!checks.length) return null;
+  if (checks.some((check) => check.state === 'failure')) return 'failure';
+  if (checks.some((check) => check.state === 'pending')) return 'pending';
+  return checks.some((check) => check.state === 'success') ? 'success' : 'neutral';
+}
+
+/** A repository just created on GitHub to publish a local one to. */
+export interface CreatedRepository {
+  fullName: string;
+  cloneUrl: string;
+  htmlUrl: string;
+}
+
 export interface GitHubRepository {
   default_branch: string;
   allow_merge_commit?: boolean;

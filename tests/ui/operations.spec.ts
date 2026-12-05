@@ -62,7 +62,7 @@ test('rebases the current branch onto another branch after a history warning', a
   await page.getByRole('tab', { name: 'Branches', exact: true }).click();
   await page.getByLabel('Actions for feature/flight-board').click();
   await page.getByRole('menuitem', { name: 'Rebase main onto feature/flight-board…' }).click();
-  await expect(page.getByRole('dialog')).toContainText('does not force-push');
+  await expect(page.getByRole('dialog')).toContainText('Force push (with lease)');
   await page.getByRole('button', { name: 'Confirm' }).click();
   expect(await mutations(page)).toEqual([
     { action: 'rebase', value: 'refs/heads/feature/flight-board' },

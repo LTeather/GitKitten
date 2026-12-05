@@ -3972,3 +3972,140 @@ button.blame-commit:hover {
 .github-server small {
   color: var(--muted);
 }
+
+/* Squash, reorder or drop commits. */
+.rewrite-dialog {
+  width: min(640px, calc(100vw - 48px));
+}
+.rewrite-dialog form {
+  padding: 18px 24px 0;
+}
+.rewrite-help {
+  margin: 0 0 12px;
+  color: var(--tone-abb9ce);
+  font-size: 12px;
+  line-height: 1.5;
+}
+.rewrite-list {
+  display: grid;
+  gap: 4px;
+  max-height: 50vh;
+  overflow: auto;
+  margin: 0 0 12px;
+  padding: 0;
+  list-style: none;
+}
+.rewrite-list li {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 6px;
+  border-radius: 6px;
+  background: var(--hover-01);
+  font-size: 12px;
+}
+.rewrite-list li.dropped .rewrite-subject {
+  text-decoration: line-through;
+  opacity: 0.55;
+}
+.rewrite-list select {
+  width: 150px;
+  font-size: 11px;
+}
+.rewrite-list code {
+  color: var(--tone-7c8aa1);
+  font-size: 11px;
+}
+.rewrite-subject {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.rewrite-list button {
+  padding: 3px 5px;
+}
+
+/* Publish a repository to GitHub. */
+.publish-dialog {
+  width: min(480px, calc(100vw - 48px));
+}
+.reword-fields label.publish-private {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.publish-private input {
+  width: auto;
+}
+
+/* Files over GitHub's size limits, before committing them. */
+.large-file-warning {
+  margin-bottom: 8px;
+  font-size: 11px;
+}
+.large-file-warning ul {
+  margin: 6px 0;
+  padding-left: 16px;
+}
+.large-file-warning p {
+  margin: 0 0 8px;
+}
+
+/* CI checks on a pull request. */
+.check-summary {
+  margin-left: auto;
+  letter-spacing: 0;
+  font-weight: 500;
+}
+.check-summary.success,
+.pr-checks .success svg {
+  color: var(--tone-8cc6a9);
+}
+.check-summary.failure,
+.pr-checks .failure svg {
+  color: var(--tone-d6909d);
+}
+.check-summary.pending,
+.pr-checks .pending svg {
+  color: var(--tone-d4b481);
+}
+.pr-checks {
+  display: grid;
+  gap: 2px;
+  margin: 0 0 10px;
+  padding: 0;
+  list-style: none;
+  font-size: 11px;
+}
+.pr-checks li {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding: 3px 4px;
+}
+.pr-checks svg {
+  flex-shrink: 0;
+  color: var(--tone-7c8aa1);
+}
+.check-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.check-link {
+  padding: 2px 4px;
+}
+
+/* The current branch accepts dropped commits (cherry-pick) and branches (merge). */
+.branch-drop {
+  display: flex;
+}
+.branch-drop.dropping {
+  outline: 2px dashed var(--accent);
+  outline-offset: -4px;
+  border-radius: 6px;
+}

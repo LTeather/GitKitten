@@ -1,0 +1,123 @@
+import { useState, type FormEvent } from 'react';
+import { ArrowDown, ArrowUp } from 'lucide-react';
+import type { Commit, Mutation } from '../types';
+import { Modal } from './Modal';
+import { planProblem, type RewriteAction } from '../workflows';
+
+type Step = RewriteAction;
+interface Row {
+  commit: Commit;
+  action: Step;
+}
+
+const ACTIONS: { value: Step; label: string }[] = [
+  { value: 'pick', label: 'Keep' },
+  { value: 'squash', label: 'Squash into above' },
+  { value: 'fixup', label: 'Fixup into above' },
+  { value: 'drop', label: 'Drop' },
+];
+
+interface Props {
+  /** The commits to rewrite, oldest first; all unpushed and merge-free. */
+  commits: Commit[];
+  branch: string;
+  busy: boolean;
+  onMutate: (request: Mutation) => Promise<boolean>;
+  onClose: () => void;
+}
+
+/**
+ * Interactive rebase: keep, squash, fixup or drop each commit and reorder
+ * them. The list runs oldest first, like Git's own todo list.
+ */
+export function RewriteDialog({ commits, branch, busy, onMutate, onClose }: Props) {
+  const [rows, setRows] = useState<Row[]>(() =>
+    commits.map((commit) => ({ commit, action: 'pick' })),
+  );
+  const problem = planProblem(rows);
+  const changed = rows.some((row, i) => row.action !== 'pick' || row.commit !== commits[i]);
+
+  function move(index: number, by: number) {
+    setRows((current) => {
+      const next = [...current];
+      const [row] = next.splice(index, 1);
+      next.splice(index + by, 0, row);
+      return next;
+    });
+  }
+  async function submit(event: FormEvent) {
+    event.preventDefault();
+    if (problem || !changed) return;
+    const done = await onMutate({
+      action: 'rebase_interactive',
+      base: commits[0].parents[0],
+      plan: rows.map((row) => ({ action: row.action, oid: row.commit.oid })),
+    });
+    if (done) onClose();
+  }
+
+  return (
+    <Modal title={`Rewrite commits on ${branch}`} className="rewrite-dialog" onClose={onClose}>
+      <form onSubmit={(event) => void submit(event)}>
+        <p className="rewrite-help">
+          Oldest first. Squash keeps both messages; fixup keeps only the message above. Your commits
+          get new IDs; if a step conflicts, resolve it and continue, or abort to undo everything.
+        </p>
+        <ol className="rewrite-list" aria-label="Commits to rewrite">
+          {rows.map((row, index) => (
+            <li key={row.commit.oid} className={row.action === 'drop' ? 'dropped' : ''}>
+              <select
+                aria-label={`Action for ${row.commit.subject}`}
+                value={row.action}
+                onChange={(event) =>
+                  setRows((current) =>
+                    current.map((item, i) =>
+                      i === index ? { ...item, action: event.target.value as Step } : item,
+                    ),
+                  )
+                }
+              >
+                {ACTIONS.map((action) => (
+                  <option key={action.value} value={action.value}>
+                    {action.label}
+                  </option>
+                ))}
+              </select>
+              <code>{row.commit.oid.slice(0, 7)}</code>
+              <span className="rewrite-subject">{row.commit.subject}</span>
+              <button
+                type="button"
+                aria-label={`Move ${row.commit.subject} up`}
+                disabled={index === 0}
+                onClick={() => move(index, -1)}
+              >
+                <ArrowUp size={13} />
+              </button>
+              <button
+                type="button"
+                aria-label={`Move ${row.commit.subject} down`}
+                disabled={index === rows.length - 1}
+                onClick={() => move(index, 1)}
+              >
+                <ArrowDown size={13} />
+              </button>
+            </li>
+          ))}
+        </ol>
+        {problem && (
+          <p className="pr-blocker" role="alert">
+            {problem}
+          </p>
+        )}
+        <div className="modal-actions">
+          <button type="button" disabled={busy} onClick={onClose}>
+            Cancel
+          </button>
+          <button className="primary" disabled={busy || !!problem || !changed}>
+            {busy ? 'Working…' : 'Rewrite commits'}
+          </button>
+        </div>
+      </form>
+    </Modal>
+  );
+}

@@ -35,7 +35,7 @@ and release instructions.
 | `src/hooks/useCommitSelection.ts`, `src/fileSelection.ts`         | File/hunk commit selection and range selection                 |
 | `src/api.ts`, `src/types.ts`                                      | Typed desktop bridge and frontend models                       |
 | `src/graph.ts`, `src/diff.ts`                                     | Pure algorithms with adjacent Vitest tests                     |
-| `src/appearance.ts`, `src/styles/_theme.scss`                              | Theme, accent tokens and semantic colours                      |
+| `src/appearance.ts`, `src/styles/_theme.scss`                     | Theme, accent tokens and semantic colours                      |
 | `src/settingsStore.ts`, `src/session.ts`                          | Serialized settings writes and per-repository view restoration |
 | `src/syntax.ts`, `scripts/file-icons.mjs`                         | Safe syntax tokens and bundled Material file icons             |
 | `src/menus.ts`, `src/sync.ts`, `src/github.ts`                    | Context-menu rules, sync action and PR policies                |
@@ -70,12 +70,17 @@ and release instructions.
   entries and working files must survive. A commit that succeeds but fails index
   reconciliation must be reported without automatically retrying the commit.
 - Keep conflict saves guarded against changes since opening. GitHub writes use
-  the fixed `github_pull` create/review/merge/comment actions; merges must send the reviewed
+  the fixed `github_pull` create/review/merge/comment actions, plus the separate
+  `github_create_repository` for publishing; merges must send the reviewed
   head SHA and respect repository permissions and allowed merge methods.
 - Pull works like GitHub Desktop: fast-forward when possible, otherwise merge, or
   rebase when Git's `pull.rebase` is set; fast-forward-only pull stays available
-  from the sync menu. Preserve explicit merge actions and the absence of a
-  force-push action. Preserve existing local PR branches on checkout;
+  from the sync menu. Preserve explicit merge actions. The only force push is
+  `push_force_lease`: confirmed, offered only when diverged, leased on the
+  remote-tracking commit the user saw (never plain `--force`, never trusting a
+  ref a background fetch may have moved) and with `--force-if-includes`.
+  Interactive rebase rewrites only unpushed, merge-free history and builds its
+  todo from validated commit IDs. Preserve existing local PR branches on checkout;
   fetched PR updates remain available through remote refs for an explicit merge.
 - Preserve the GitHub sign-in gate across repository entry points and shortcuts.
   Signing out must close the active repository view.

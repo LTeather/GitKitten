@@ -75,6 +75,8 @@ const state = {
     { ahead: number; behind: number }
   >,
   committedPaths: [] as string[],
+  /** Changed files the snapshot reports as over GitHub's size limits. */
+  largeFiles: [] as { path: string; size: number }[],
   operation: null as string | null,
   conflicts: false,
   pullWrites: [] as { owner: string; repo: string; request: Record<string, unknown> }[],
@@ -162,6 +164,7 @@ mockIPC(
           behind: state.behind,
           upstream: state.upstream,
           operation: state.operation,
+          largeFiles: state.largeFiles,
           references: demoSnapshot.references.map((ref) => ({
             ...ref,
             current: ref.name === `refs/heads/${state.branch}`,

@@ -69,6 +69,8 @@ export interface Snapshot {
   recentBranches: string[];
   /** Each remote's fetch URL, by remote name. */
   remoteUrls: Record<string, string>;
+  /** Changed files over 50 MB that Git LFS does not store, largest first. */
+  largeFiles?: { path: string; size: number }[];
 }
 /** A project's branch against its upstream, from a background fetch. */
 export interface RemoteStatus {
@@ -141,6 +143,8 @@ export interface Mutation {
   base?: string;
   /** For push: tags made in the app to push along with the branch. */
   tags?: string[];
+  /** For rebase_interactive: commits after `base`, oldest first. */
+  plan?: { action: 'pick' | 'squash' | 'fixup' | 'drop'; oid: string }[];
 }
 /**
  * Two branches compared like a pull request: commits only `head` has (ahead),

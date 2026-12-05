@@ -63,6 +63,10 @@ export function mutationSuccess(request: Mutation): string | null {
       return `Squashed ${value} into one commit.`;
     case 'reset_to':
       return `Reset to ${value}. Later changes are back in your working changes.`;
+    case 'rebase_interactive':
+      return 'Rewrote the commits.';
+    case 'push_force_lease':
+      return 'Force pushed to remote.';
     case 'commit_reword':
       return `Updated the message of ${value}.`;
     case 'worktree_add':

@@ -387,14 +387,17 @@ impl GitService {
             .map(|text| text.lines().map(str::to_owned).collect())
             .unwrap_or_default()
         };
+        let large_files;
         Ok(Snapshot {
             root: root.to_string_lossy().into(),
             branch,
             files: {
                 let mut files = parse_status(&status)?;
                 self.add_working_line_stats(&root, &mut files);
+                large_files = self.large_files(&root, &files);
                 files
             },
+            large_files,
             references,
             stashes,
             operation: operation.map(str::to_owned),
@@ -1036,6 +1039,12 @@ impl GitService {
         if request.action == "worktree_remove" {
             return self.worktree_remove(&root, value);
         }
+        if request.action == "rebase_interactive" {
+            return self.rebase_interactive(&root, &snapshot, start.unwrap_or(""), &request.plan);
+        }
+        if request.action == "push_force_lease" {
+            return self.push_force_lease(&root, &snapshot, start.unwrap_or(""));
+        }
         if request.action == "commit_reword" {
             return self.reword(&root, value, request.target.as_deref().unwrap_or(""));
         }
@@ -1547,6 +1556,170 @@ impl GitService {
         }
         self.text(&root, &args)
     }
+    /// Changed working files over [`LARGE_FILE_WARNING`] that Git LFS does not
+    /// handle, largest first.
+    fn large_files(&self, root: &Path, files: &[FileChange]) -> Vec<LargeFile> {
+        let mut large: Vec<LargeFile> = files
+            .iter()
+            .filter(|file| file.worktree != "D" && file.index != "D")
+            .filter_map(|file| {
+                let size = std::fs::metadata(root.join(&file.path)).ok()?.len();
+                (size > LARGE_FILE_WARNING).then(|| LargeFile {
+                    path: file.path.clone(),
+                    size,
+                })
+            })
+            .collect();
+        if !large.is_empty() {
+            let mut args = vec!["check-attr", "filter", "--"];
+            args.extend(large.iter().map(|file| file.path.as_str()));
+            let lfs: Vec<String> = self
+                .text(root, &args)
+                .unwrap_or_default()
+                .lines()
+                .filter_map(|line| line.strip_suffix(": filter: lfs"))
+                .map(str::to_owned)
+                .collect();
+            large.retain(|file| !lfs.contains(&file.path));
+            large.sort_by_key(|file| std::cmp::Reverse(file.size));
+        }
+        large
+    }
+
+    /// The upstream's remote and branch: `origin/feature/x` is origin's
+    /// `feature/x`. The longest matching remote name wins.
+    fn upstream_parts(snapshot: &Snapshot) -> Option<(String, String)> {
+        let upstream = snapshot.upstream.as_deref()?;
+        let remote = snapshot
+            .remotes
+            .iter()
+            .filter(|remote| upstream.starts_with(&format!("{remote}/")))
+            .max_by_key(|remote| remote.len())?;
+        Some((remote.clone(), upstream[remote.len() + 1..].to_owned()))
+    }
+
+    /// Replace the upstream branch with this one, but only if it still points
+    /// where the user last saw it (`expected`). A background fetch may have
+    /// moved the remote-tracking ref since, so the lease names the commit
+    /// explicitly instead of trusting that ref, and `--force-if-includes`
+    /// refuses to drop remote work never fetched into this branch.
+    fn push_force_lease(&self, root: &Path, snapshot: &Snapshot, expected: &str) -> Result<String> {
+        validate_oid(expected)?;
+        let (remote, branch) = Self::upstream_parts(snapshot).ok_or_else(|| {
+            AppError::new(
+                "invalid_request",
+                "Publish the branch before force pushing.",
+            )
+        })?;
+        validate_ref(&branch)?;
+        let tracking = format!("refs/remotes/{remote}/{branch}");
+        let current = self.text(root, &["rev-parse", "--verify", "--quiet", &tracking])?;
+        if current.trim() != expected {
+            return Err(AppError::new(
+                "stale_request",
+                "The remote branch changed since you last looked. Review its new commits before force pushing.",
+            ));
+        }
+        let lease = format!("--force-with-lease=refs/heads/{branch}:{expected}");
+        let destination = format!("HEAD:refs/heads/{branch}");
+        self.text(
+            root,
+            &["push", "--force-if-includes", &lease, &remote, &destination],
+        )
+    }
+
+    /// Rewrite the current branch's commits after `base` following `plan`, with
+    /// Git's own interactive rebase so conflicts stop it like any rebase. Only
+    /// unpushed history on a branch, with no merges, may be rewritten.
+    fn rebase_interactive(
+        &self,
+        root: &Path,
+        snapshot: &Snapshot,
+        base: &str,
+        plan: &[RebaseStep],
+    ) -> Result<String> {
+        validate_oid(base)?;
+        let invalid = |message: &str| Err(AppError::new("invalid_request", message));
+        if self
+            .run(root, &["symbolic-ref", "--quiet", "HEAD"])
+            .is_err()
+        {
+            return invalid("Check out a branch before rewriting its commits.");
+        }
+        if !snapshot.files.is_empty() {
+            return invalid("Commit or stash your changes before rewriting commits.");
+        }
+        if self
+            .run(root, &["merge-base", "--is-ancestor", base, "HEAD"])
+            .is_err()
+        {
+            return invalid("Choose a commit from the current branch's history.");
+        }
+        let range = format!("{base}..HEAD");
+        let commits: Vec<String> = self
+            .text(root, &["rev-list", "--reverse", "--topo-order", &range])?
+            .lines()
+            .map(str::to_owned)
+            .collect();
+        if !self
+            .text(root, &["rev-list", "--merges", &range])?
+            .trim()
+            .is_empty()
+        {
+            return invalid("Commits that include merges cannot be rewritten in GitKitten.");
+        }
+        let unpushed = self.text(root, &["rev-list", "--count", &range, "--not", "--remotes"])?;
+        if unpushed.trim() != commits.len().to_string() {
+            return Err(AppError::new(
+                "already_pushed",
+                "Some of these commits have already been pushed. Rewriting them would change history others may have.",
+            ));
+        }
+        let mut planned: Vec<&str> = plan.iter().map(|step| step.oid.as_str()).collect();
+        planned.sort_unstable();
+        let mut expected: Vec<&str> = commits.iter().map(String::as_str).collect();
+        expected.sort_unstable();
+        if commits.is_empty() || planned != expected {
+            return Err(AppError::new(
+                "stale_request",
+                "The branch changed since you opened this. Close it and try again.",
+            ));
+        }
+        let mut kept = false;
+        let mut todo = String::new();
+        for step in plan {
+            validate_oid(&step.oid)?;
+            match step.action.as_str() {
+                "pick" => kept = true,
+                "squash" | "fixup" if !kept => {
+                    return invalid("The first kept commit cannot be squashed into an earlier one.")
+                }
+                "squash" | "fixup" | "drop" => {}
+                _ => return invalid("Choose pick, squash, fixup or drop for each commit."),
+            }
+            todo.push_str(&format!("{} {}\n", step.action, step.oid));
+        }
+        if !kept {
+            return invalid("Keep at least one commit.");
+        }
+        // Git runs the sequence editor through its shell with the todo file as
+        // $1. This fixed script only copies the plan, built above from checked
+        // commit IDs and verbs, out of the environment.
+        self.run_with_env(
+            root,
+            &["rebase", "--interactive", "--no-autosquash", base],
+            None,
+            &[
+                (
+                    "GIT_SEQUENCE_EDITOR",
+                    "f() { printf '%s' \"$GITKITTEN_REBASE_TODO\" > \"$1\"; }; f",
+                ),
+                ("GITKITTEN_REBASE_TODO", &todo),
+            ],
+        )
+        .map(|output| String::from_utf8_lossy(&output).into_owned())
+    }
+
     /// Only the current tip, with exactly one parent, that no remote branch
     /// contains may be undone or amended. `verb` names the action in errors.
     /// Reset may move the branch back to an earlier commit of its own history,
@@ -2033,6 +2206,22 @@ pub struct Snapshot {
     pub recent_branches: Vec<String>,
     /// Each remote's fetch URL, by remote name.
     pub remote_urls: std::collections::BTreeMap<String, String>,
+    /// Changed files big enough that GitHub warns about or refuses them, unless
+    /// Git LFS stores them.
+    pub large_files: Vec<LargeFile>,
+}
+/// GitHub warns about files over 50 MB and rejects pushes with files over 100 MB.
+pub const LARGE_FILE_WARNING: u64 = 50 * 1024 * 1024;
+#[derive(Debug, Serialize)]
+pub struct LargeFile {
+    pub path: String,
+    pub size: u64,
+}
+/// One line of an interactive rebase: what to do with which commit.
+#[derive(Debug, Deserialize, Clone)]
+pub struct RebaseStep {
+    pub action: String,
+    pub oid: String,
 }
 #[derive(Debug, Serialize)]
 pub struct Commit {
@@ -2092,6 +2281,10 @@ pub struct Mutation {
     /// For `push`: tags created in the app to push along with the branch.
     #[serde(default)]
     pub tags: Vec<String>,
+    /// For `rebase_interactive`: the branch's commits after `base`, oldest
+    /// first, each with pick, squash, fixup or drop.
+    #[serde(default)]
+    pub plan: Vec<RebaseStep>,
 }
 
 fn decode_path(bytes: &[u8]) -> Result<String> {
@@ -2406,6 +2599,7 @@ mod tests {
             target: None,
             amend: false,
             tags: vec![],
+            plan: vec![],
         }
     }
     #[test]
@@ -3428,6 +3622,119 @@ b
             git.snapshot(path).unwrap().default_branch.as_deref(),
             Some("main")
         );
+    }
+
+    #[test]
+    fn interactive_rebase_squashes_reorders_and_drops_unpushed_commits() {
+        let (dir, git) = repo();
+        let path = dir.path().to_str().unwrap();
+        let commit = |file: &str, text: &str| {
+            std::fs::write(dir.path().join(file), text).unwrap();
+            git.mutate(path, request("stage", None, &[file])).unwrap();
+            git.mutate(path, request("commit", Some(text), &[]))
+                .unwrap();
+            git.text(dir.path(), &["rev-parse", "HEAD"]).unwrap()
+        };
+        let base = commit("base", "base");
+        let a = commit("a", "add a");
+        let b = commit("b", "add b");
+        let c = commit("c", "add c");
+        let d = commit("d", "add d");
+        let step = |action: &str, oid: &str| RebaseStep {
+            action: action.into(),
+            oid: oid.into(),
+        };
+        let rebase = |plan: Vec<RebaseStep>| {
+            let mut request = request("rebase_interactive", None, &[]);
+            request.base = Some(base.clone());
+            request.plan = plan;
+            git.mutate(path, request)
+        };
+        // A plan that leaves out a commit is refused.
+        assert!(rebase(vec![step("pick", &a)]).is_err());
+        assert!(rebase(vec![
+            step("squash", &a),
+            step("pick", &b),
+            step("pick", &c),
+            step("pick", &d)
+        ])
+        .is_err());
+        rebase(vec![
+            step("pick", &c),
+            step("pick", &a),
+            step("fixup", &b),
+            step("drop", &d),
+        ])
+        .unwrap();
+        let log = git
+            .text(
+                dir.path(),
+                &["log", "--format=%s", &format!("{base}..HEAD")],
+            )
+            .unwrap();
+        assert_eq!(log.lines().collect::<Vec<_>>(), ["add a", "add c"]);
+        assert!(dir.path().join("b").exists());
+        assert!(!dir.path().join("d").exists());
+        assert!(git.snapshot(path).unwrap().operation.is_none());
+    }
+
+    #[test]
+    fn force_push_with_lease_replaces_only_the_branch_it_last_saw() {
+        let (dir, git) = repo();
+        let path = dir.path().to_str().unwrap();
+        let remote = tempfile::tempdir().unwrap();
+        git.run(remote.path(), &["init", "--bare"]).unwrap();
+        let url = remote.path().to_str().unwrap();
+        git.run(dir.path(), &["remote", "add", "origin", url])
+            .unwrap();
+        let commit = |text: &str| {
+            std::fs::write(dir.path().join("cat"), text).unwrap();
+            git.mutate(path, request("stage", None, &["cat"])).unwrap();
+            git.mutate(path, request("commit", Some(text), &[]))
+                .unwrap();
+        };
+        commit("one");
+        commit("two");
+        git.mutate(path, request("push", Some("origin"), &[]))
+            .unwrap();
+        let pushed = git.text(dir.path(), &["rev-parse", "origin/main"]).unwrap();
+        git.run(dir.path(), &["reset", "--hard", "HEAD~1"]).unwrap();
+        commit("rewritten");
+        let force = |expected: &str| {
+            let mut request = request("push_force_lease", None, &[]);
+            request.base = Some(expected.into());
+            git.mutate(path, request)
+        };
+        let head = git.text(dir.path(), &["rev-parse", "HEAD"]).unwrap();
+        // A lease on anything but what the remote-tracking branch shows is refused.
+        assert!(force(&head).is_err());
+        force(&pushed).unwrap();
+        let remote_main = git.text(remote.path(), &["rev-parse", "main"]).unwrap();
+        assert_eq!(remote_main, head);
+    }
+
+    #[test]
+    fn large_changed_files_are_reported_unless_lfs_stores_them() {
+        let (dir, git) = repo();
+        let path = dir.path().to_str().unwrap();
+        let size = LARGE_FILE_WARNING + 1;
+        for name in ["video.mov", "model.bin"] {
+            std::fs::File::create(dir.path().join(name))
+                .unwrap()
+                .set_len(size)
+                .unwrap();
+        }
+        std::fs::write(dir.path().join("small.txt"), "hi").unwrap();
+        std::fs::write(
+            dir.path().join(".gitattributes"),
+            "*.bin filter=lfs diff=lfs merge=lfs -text
+",
+        )
+        .unwrap();
+        let large = git.snapshot(path).unwrap().large_files;
+        assert_eq!(large.len(), 1);
+        assert_eq!(large[0].path, "video.mov");
+        assert_eq!(large[0].size, size);
     }
 
     #[test]

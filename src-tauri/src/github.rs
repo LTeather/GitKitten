@@ -186,8 +186,53 @@ pub fn require_sign_in() -> Result<()> {
     load().map(|_| ())
 }
 
+/// GitHub's answer when the API limit is used up: 403 or 429 with no requests
+/// remaining, or a `retry-after` for secondary limits. Says when to try again.
+fn rate_limit_message(
+    status: u16,
+    remaining: Option<&str>,
+    reset: Option<&str>,
+    retry_after: Option<&str>,
+    now: u64,
+) -> Option<String> {
+    if !matches!(status, 403 | 429) {
+        return None;
+    }
+    let wait = if let Some(seconds) = retry_after.and_then(|value| value.trim().parse::<u64>().ok())
+    {
+        seconds
+    } else if remaining.map(str::trim) == Some("0") {
+        reset
+            .and_then(|value| value.trim().parse::<u64>().ok())
+            .map_or(0, |at| at.saturating_sub(now))
+    } else {
+        return None;
+    };
+    let minutes = wait.div_ceil(60);
+    Some(match minutes {
+        0 | 1 => "GitHub's request limit is used up for now. Try again in a minute.".into(),
+        _ => format!("GitHub's request limit is used up for now. Try again in {minutes} minutes."),
+    })
+}
+
 async fn read_response(response: reqwest::Response) -> Result<Value> {
     let status = response.status();
+    let header = |name: &str| {
+        response
+            .headers()
+            .get(name)
+            .and_then(|value| value.to_str().ok())
+            .map(str::to_owned)
+    };
+    if let Some(message) = rate_limit_message(
+        status.as_u16(),
+        header("x-ratelimit-remaining").as_deref(),
+        header("x-ratelimit-reset").as_deref(),
+        header("retry-after").as_deref(),
+        now(),
+    ) {
+        return Err(AppError::new("github_rate_limit", message));
+    }
     let value: Value = response
         .json()
         .await
@@ -308,8 +353,112 @@ impl GitHub {
         number: Option<u32>,
     ) -> Result<Value> {
         let path = read_path(resource, page, owner, repo, number)?;
-        self.send(client().get(format!("{}{path}", api_base(&host()))))
+        let mut value = self
+            .send(client().get(format!("{}{path}", api_base(&host()))))
+            .await?;
+        if resource == "user" {
+            let url = value["avatar_url"].as_str().map(str::to_owned);
+            value["avatar_url"] = match url {
+                Some(url) => self.avatar(&url).await.map_or(Value::Null, Value::String),
+                None => Value::Null,
+            };
+        }
+        Ok(value)
+    }
+
+    /// An avatar the app can show. github.com avatars load directly; the app's
+    /// content policy cannot name an Enterprise server, so its avatars are
+    /// downloaded here and returned as small `data:` URLs, cached per URL.
+    async fn avatar(&self, url: &str) -> Option<String> {
+        if !is_avatar_url(url) {
+            return None;
+        }
+        if host() == DEFAULT_HOST {
+            return Some(url.to_owned());
+        }
+        if let Some(cached) = AVATARS.lock().ok()?.get(url) {
+            return cached.clone();
+        }
+        let data = self.download_avatar(url).await;
+        AVATARS.lock().ok()?.insert(url.to_owned(), data.clone());
+        data
+    }
+    async fn download_avatar(&self, url: &str) -> Option<String> {
+        use base64::Engine;
+        let credential = load().ok()?;
+        let response = authorized(client().get(url), &credential.access_token)
             .await
+            .ok()?;
+        let kind = response
+            .headers()
+            .get("content-type")?
+            .to_str()
+            .ok()?
+            .split(';')
+            .next()?
+            .trim()
+            .to_owned();
+        if !response.status().is_success()
+            || !matches!(
+                kind.as_str(),
+                "image/png" | "image/jpeg" | "image/gif" | "image/webp"
+            )
+        {
+            return None;
+        }
+        let bytes = response.bytes().await.ok()?;
+        (bytes.len() <= AVATAR_LIMIT).then(|| {
+            format!(
+                "data:{kind};base64,{}",
+                base64::engine::general_purpose::STANDARD.encode(&bytes)
+            )
+        })
+    }
+
+    /// CI results for a commit: check runs and commit statuses together.
+    pub async fn checks(&self, owner: &str, repo: &str, sha: &str) -> Result<Vec<Check>> {
+        crate::git::validate_oid(sha)?;
+        let path = repo_path(Some(owner), Some(repo))?;
+        let base = api_base(&host());
+        let runs = self
+            .send(client().get(format!(
+                "{base}{path}/commits/{sha}/check-runs?per_page=100"
+            )))
+            .await?;
+        let statuses = self
+            .send(client().get(format!("{base}{path}/commits/{sha}/status")))
+            .await?;
+        Ok(collect_checks(&runs, &statuses))
+    }
+
+    /// Create a repository on the signed-in account for publishing a local one.
+    pub async fn create_repository(
+        &self,
+        name: &str,
+        description: &str,
+        private: bool,
+    ) -> Result<CreatedRepository> {
+        let name = name.trim();
+        if !valid_component(name) || name.len() > 100 {
+            return Err(AppError::new(
+                "invalid_request",
+                "Use letters, numbers, dots, hyphens and underscores for the name.",
+            ));
+        }
+        if description.chars().count() > 350 || description.chars().any(char::is_control) {
+            return Err(AppError::new(
+                "invalid_request",
+                "Keep the description to one line of up to 350 characters.",
+            ));
+        }
+        let value = self
+            .send(
+                client()
+                    .post(format!("{}/user/repos", api_base(&host())))
+                    .json(&json!({"name":name,"description":description,"private":private,"auto_init":false})),
+            )
+            .await?;
+        created_repository(&value)
     }
 
     /// What GitHub knows about one commit: its author's avatar and whether
@@ -320,7 +469,11 @@ impl GitHub {
         let value = self
             .send(client().get(format!("{}{path}/commits/{oid}", api_base(&host()))))
             .await?;
-        Ok(commit_github_info(&value))
+        let mut info = commit_github_info(&value);
+        if let Some(url) = info.avatar_url.take() {
+            info.avatar_url = self.avatar(&url).await;
+        }
+        Ok(info)
     }
 
     /// Avatars for recent commit authors, keyed by lower-case commit email, from
@@ -334,7 +487,14 @@ impl GitHub {
         let value = self
             .send(client().get(format!("{}{path}/commits?per_page=100", api_base(&host()))))
             .await?;
-        Ok(author_avatar_map(&value))
+        let mut avatars = author_avatar_map(&value);
+        if host() != DEFAULT_HOST {
+            for url in avatars.values_mut() {
+                *url = self.avatar(url).await.unwrap_or_default();
+            }
+            avatars.retain(|_, url| !url.is_empty());
+        }
+        Ok(avatars)
     }
 
     /// Create, review or merge a pull request. Only these three writes exist.
@@ -467,6 +627,87 @@ fn read_path(
             ))
         }
     })
+}
+
+static AVATARS: Mutex<std::collections::BTreeMap<String, Option<String>>> =
+    Mutex::new(std::collections::BTreeMap::new());
+const AVATAR_LIMIT: usize = 256 * 1024;
+
+/// One CI result, from a check run or a commit status.
+#[derive(Debug, Serialize, PartialEq)]
+pub struct Check {
+    name: String,
+    /// `success`, `failure`, `pending`, `neutral` or `skipped`.
+    state: &'static str,
+    url: Option<String>,
+}
+
+fn collect_checks(runs: &Value, statuses: &Value) -> Vec<Check> {
+    let link = |value: &Value| {
+        value
+            .as_str()
+            .filter(|url| url.starts_with("https://"))
+            .map(str::to_owned)
+    };
+    let mut checks: Vec<Check> = runs["check_runs"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .map(|run| Check {
+            name: run["name"].as_str().unwrap_or("Check").to_owned(),
+            state: if run["status"].as_str() != Some("completed") {
+                "pending"
+            } else {
+                match run["conclusion"].as_str() {
+                    Some("success") => "success",
+                    Some("neutral") => "neutral",
+                    Some("skipped") => "skipped",
+                    _ => "failure",
+                }
+            },
+            url: link(&run["html_url"]),
+        })
+        .collect();
+    checks.extend(
+        statuses["statuses"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .map(|status| Check {
+                name: status["context"].as_str().unwrap_or("Status").to_owned(),
+                state: match status["state"].as_str() {
+                    Some("success") => "success",
+                    Some("pending") => "pending",
+                    _ => "failure",
+                },
+                url: link(&status["target_url"]),
+            }),
+    );
+    checks
+}
+
+#[derive(Debug, Serialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct CreatedRepository {
+    full_name: String,
+    clone_url: String,
+    html_url: String,
+}
+fn created_repository(value: &Value) -> Result<CreatedRepository> {
+    let text = |key: &str| value[key].as_str().map(str::to_owned);
+    match (text("full_name"), text("clone_url"), text("html_url")) {
+        (Some(full_name), Some(clone_url), Some(html_url)) if clone_url.starts_with("https://") => {
+            Ok(CreatedRepository {
+                full_name,
+                clone_url,
+                html_url,
+            })
+        }
+        _ => Err(AppError::new(
+            "github_response",
+            "GitHub did not return the new repository.",
+        )),
+    }
 }
 
 #[derive(Debug, Serialize, PartialEq)]
@@ -978,6 +1219,62 @@ mod tests {
             "github.com"
         ));
     }
+    #[test]
+    fn rate_limits_say_when_to_try_again() {
+        let now = 1_000_000;
+        let reset = (now + 600).to_string();
+        assert_eq!(
+            rate_limit_message(403, Some("0"), Some(&reset), None, now).unwrap(),
+            "GitHub's request limit is used up for now. Try again in 10 minutes."
+        );
+        assert!(rate_limit_message(429, None, None, Some("30"), now)
+            .unwrap()
+            .contains("in a minute"));
+        // A plain permission error is not a rate limit.
+        assert_eq!(
+            rate_limit_message(403, Some("4999"), Some(&reset), None, now),
+            None
+        );
+        assert_eq!(
+            rate_limit_message(404, Some("0"), Some(&reset), None, now),
+            None
+        );
+    }
+
+    #[test]
+    fn checks_combine_runs_and_statuses() {
+        let runs = json!({"check_runs":[
+            {"name":"build","status":"completed","conclusion":"success","html_url":"https://github.com/a/b/runs/1"},
+            {"name":"lint","status":"in_progress","conclusion":null,"html_url":"javascript:alert(1)"},
+            {"name":"e2e","status":"completed","conclusion":"timed_out"}
+        ]});
+        let statuses = json!({"statuses":[{"context":"ci/legacy","state":"error","target_url":"https://ci.example.com/1"}]});
+        let checks = collect_checks(&runs, &statuses);
+        let states: Vec<_> = checks
+            .iter()
+            .map(|check| (check.name.as_str(), check.state))
+            .collect();
+        assert_eq!(
+            states,
+            [
+                ("build", "success"),
+                ("lint", "pending"),
+                ("e2e", "failure"),
+                ("ci/legacy", "failure")
+            ]
+        );
+        assert_eq!(checks[1].url, None);
+        assert_eq!(checks[3].url.as_deref(), Some("https://ci.example.com/1"));
+    }
+
+    #[test]
+    fn created_repositories_need_an_https_clone_url() {
+        let ok = json!({"full_name":"cat/kit","clone_url":"https://github.com/cat/kit.git","html_url":"https://github.com/cat/kit"});
+        assert_eq!(created_repository(&ok).unwrap().full_name, "cat/kit");
+        let bad = json!({"full_name":"cat/kit","clone_url":"ext::sh","html_url":"x"});
+        assert!(created_repository(&bad).is_err());
+    }
+
     #[test]
     fn comment_replies_deserialize_from_the_bridge() {
         let action: PullAction =

@@ -61,6 +61,9 @@ function committedAgo(date: string, now = Date.now()) {
   return `on ${new Date(date).toLocaleDateString()}`;
 }
 
+const GITHUB_FILE_LIMIT = 100 * 1024 * 1024;
+const formatSize = (bytes: number) => `${(bytes / 1024 / 1024).toFixed(0)} MB`;
+
 export function ChangesPanel({
   snapshot,
   selection,
@@ -132,6 +135,45 @@ export function ChangesPanel({
   const [coAuthors, setCoAuthors] = useState('');
   const coAuthorList = parseCoAuthors(showCoAuthors ? coAuthors : '');
   // Amending can change just the message, so it needs no files.
+  const [largeWarning, setLargeWarning] = useState<{ path: string; size: number }[] | null>(null);
+  /** Commit the chosen files, first warning about files GitHub may refuse. */
+  function commitNow(confirmedLarge: boolean) {
+    if (!ready) return;
+    const paths = snapshot.files.filter((file) => selected.has(file.path)).map((file) => file.path);
+    const large = (snapshot.largeFiles ?? []).filter((file) => paths.includes(file.path));
+    if (large.length && !confirmedLarge) {
+      setLargeWarning(large);
+      return;
+    }
+    setLargeWarning(null);
+    const value = withCoAuthors(
+      summary.trim() +
+        (description.trim()
+          ? `
+
+${description.trimEnd()}`
+          : ''),
+      coAuthorList.authors,
+    );
+    const hunks = paths
+      .filter(isPartial)
+      .map((path) => exclusionRequest(path, selection.excluded[path]));
+    void onMutate({
+      action: 'commit_selected',
+      value,
+      paths,
+      ...(hunks.length ? { hunks } : {}),
+      ...(amending ? { amend: true, base: amending.oid } : {}),
+    }).then((success) => {
+      if (success) {
+        setSummary('');
+        setDescription('');
+        setCoAuthors('');
+        setShowCoAuthors(false);
+        if (amending) onCancelAmend?.();
+      }
+    });
+  }
   const ready =
     !coAuthorList.invalid.length &&
     !busy &&
@@ -605,34 +647,37 @@ export function ChangesPanel({
         className="commit-composer"
         onSubmit={(event) => {
           event.preventDefault();
-          if (!ready) return;
-          const value = withCoAuthors(
-            summary.trim() + (description.trim() ? `\n\n${description.trimEnd()}` : ''),
-            coAuthorList.authors,
-          );
-          const paths = snapshot.files
-            .filter((file) => selected.has(file.path))
-            .map((file) => file.path);
-          const hunks = paths
-            .filter(isPartial)
-            .map((path) => exclusionRequest(path, selection.excluded[path]));
-          void onMutate({
-            action: 'commit_selected',
-            value,
-            paths,
-            ...(hunks.length ? { hunks } : {}),
-            ...(amending ? { amend: true, base: amending.oid } : {}),
-          }).then((success) => {
-            if (success) {
-              setSummary('');
-              setDescription('');
-              setCoAuthors('');
-              setShowCoAuthors(false);
-              if (amending) onCancelAmend?.();
-            }
-          });
+          commitNow(false);
         }}
       >
+        {largeWarning && (
+          <div className="notice large-file-warning" role="alert">
+            <strong>
+              {largeWarning.some((file) => file.size > GITHUB_FILE_LIMIT)
+                ? 'GitHub will reject these files'
+                : 'These files are very large'}
+            </strong>
+            <ul>
+              {largeWarning.map((file) => (
+                <li key={file.path}>
+                  <code>{file.path}</code> {formatSize(file.size)}
+                </li>
+              ))}
+            </ul>
+            <p>
+              GitHub refuses pushes with files over 100 MB and warns above 50 MB. Consider Git LFS
+              for big files, or leave them out of this commit.
+            </p>
+            <div className="button-row">
+              <button type="button" onClick={() => setLargeWarning(null)}>
+                Cancel
+              </button>
+              <button type="button" className="primary" onClick={() => commitNow(true)}>
+                Commit anyway
+              </button>
+            </div>
+          </div>
+        )}
         <div className="commit-summary-row">
           {avatarUrl && failedAvatar !== avatarUrl && (
             <img

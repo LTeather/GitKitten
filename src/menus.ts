@@ -19,6 +19,10 @@ export interface MenuActions {
   rewordCommit: (commit: Commit) => void;
   /** Ask for a new name for a local branch. */
   rename: (branch: string) => void;
+  /** Squash, reorder or drop the commits from this one to the branch tip. */
+  rewriteCommits?: (commit: Commit) => void;
+  /** Open the new pull request form for the current branch. */
+  createPullRequest?: () => void;
 }
 
 const DETACHED = 'Detached HEAD';
@@ -80,7 +84,7 @@ export function refMenu(
       onSelect: () =>
         actions.confirm(
           'Rebase current branch?',
-          `Replay ${current}'s commits on top of ${name}? This rewrites ${current}'s history and flattens any merge commits on it. If ${current} was already pushed, the next push will be rejected; GitKitten does not force-push.`,
+          `Replay ${current}'s commits on top of ${name}? This rewrites ${current}'s history and flattens any merge commits on it. If ${current} was already pushed, a normal push will be rejected; use Force push (with lease) from the sync menu if you mean to replace it.`,
           { action: 'rebase', value: ref.name },
         ),
     });
@@ -102,6 +106,18 @@ export function refMenu(
       onSelect: () =>
         actions.input('branch_create', `Create branch from ${name}`, 'feature/my-branch', ref.oid),
     },
+    ...(kind === 'local' && ref.current && actions.createPullRequest
+      ? [
+          {
+            label: 'Create pull request…',
+            disabled:
+              (!snapshot.upstream && 'Publish the branch first.') ||
+              (name === (snapshot.defaultBranch ?? 'main') &&
+                'This is the default branch. Create a pull request from a feature branch.'),
+            onSelect: () => actions.createPullRequest!(),
+          },
+        ]
+      : []),
     ...(kind === 'local'
       ? [
           {
@@ -253,6 +269,49 @@ export function rewordBlocker(
 }
 
 /**
+ * The commits from `commit` to the current branch's tip, oldest first, following
+ * first parents; null when `commit` is not on that line or history is missing.
+ */
+export function rewriteRange(
+  commit: Commit,
+  snapshot: Snapshot,
+  history: Commit[],
+): Commit[] | null {
+  const byOid = new Map(history.map((item) => [item.oid, item]));
+  const range: Commit[] = [];
+  let oid = snapshot.references.find((ref) => ref.current)?.oid;
+  while (oid) {
+    const item = byOid.get(oid);
+    if (!item) return null;
+    range.push(item);
+    if (oid === commit.oid) return range.reverse();
+    oid = item.parents[0];
+  }
+  return null;
+}
+
+/**
+ * Why the commits from `commit` to the tip cannot be squashed, reordered or
+ * dropped, or false if they can: they must be unpushed, merge-free and have
+ * an earlier commit to replay onto. The backend checks again.
+ */
+export function rewriteBlocker(
+  commit: Commit,
+  snapshot: Snapshot,
+  history: Commit[],
+): string | false {
+  const reword = rewordBlocker(commit, snapshot, history);
+  if (reword) return reword.replace('its message cannot change', 'it cannot be rewritten');
+  if (!commit.parents.length) return 'The first commit in a repository cannot be rewritten.';
+  if (snapshot.files.length) return 'Commit or stash your changes first.';
+  const range = rewriteRange(commit, snapshot, history);
+  if (!range) return "Only commits in the current branch's history can be rewritten.";
+  if (range.some((item) => item.parents.length > 1))
+    return 'Commits that include merges cannot be rewritten in GitKitten.';
+  return false;
+}
+
+/**
  * Why the branch cannot be reset to `commit`, or false if it can: the commit
  * must be in the branch's history, and every commit that would leave the branch
  * (all ancestors of the tip that are not ancestors of `commit`, including those
@@ -320,6 +379,15 @@ export function commitMenu(
       disabled: unavailable || rewordBlocker(commit, snapshot, history),
       onSelect: () => actions.rewordCommit(commit),
     },
+    ...(actions.rewriteCommits
+      ? [
+          {
+            label: 'Squash, reorder or drop…',
+            disabled: unavailable || rewriteBlocker(commit, snapshot, history),
+            onSelect: () => actions.rewriteCommits!(commit),
+          },
+        ]
+      : []),
     {
       label: 'Reset to this commit…',
       disabled: unavailable || resetBlocker(commit, snapshot, history),

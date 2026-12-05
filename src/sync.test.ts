@@ -15,7 +15,11 @@ it('chooses sync actions from upstream and ahead/behind state', () => {
   });
   expect(syncAction({ ...demoSnapshot, ahead: 1, behind: 2 }).detail).toBe('2 behind · 1 ahead');
   expect(syncAction({ ...demoSnapshot, upstream: null }).action).toBe('publish');
-  expect(syncAction({ ...demoSnapshot, remotes: [] }).action).toBe('none');
+  expect(syncAction({ ...demoSnapshot, remotes: [] })).toMatchObject({
+    action: 'publish_repo',
+    title: 'Publish repository',
+  });
+  expect(syncAction({ ...demoSnapshot, remotes: [], references: [] }).action).toBe('none');
   expect(syncAction({ ...demoSnapshot, references: [], upstream: null }).detail).toContain(
     'first commit',
   );

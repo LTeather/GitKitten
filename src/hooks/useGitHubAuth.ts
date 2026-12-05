@@ -9,9 +9,12 @@ interface GitHubUser {
 function accountFromUser(user: GitHubUser): GitHubAccount {
   return {
     login: user.login,
-    avatarUrl: user.avatar_url?.startsWith('https://avatars.githubusercontent.com/')
-      ? user.avatar_url
-      : null,
+    // Enterprise Server avatars arrive as data URLs fetched by the desktop side.
+    avatarUrl:
+      user.avatar_url?.startsWith('https://avatars.githubusercontent.com/') ||
+      /^data:image\/(png|jpeg|gif|webp);base64,/.test(user.avatar_url ?? '')
+        ? user.avatar_url!
+        : null,
   };
 }
 
