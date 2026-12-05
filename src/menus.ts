@@ -13,6 +13,10 @@ export interface MenuActions {
   undoCommit: (commit: Commit) => void;
   /** Put the commit box into amend mode for this commit. */
   amendCommit: (commit: Commit) => void;
+  /** Show what `head` has that `base` lacks. */
+  compare: (base: string, head: string) => void;
+  /** Edit the message of an unpushed commit on the current branch. */
+  rewordCommit: (commit: Commit) => void;
   /** Ask for a new name for a local branch. */
   rename: (branch: string) => void;
 }
@@ -84,6 +88,14 @@ export function refMenu(
   if (items.length) items.push('separator');
   items.push(
     { label: 'Show history', onSelect: () => actions.showHistory(ref.name) },
+    ...(!ref.current && !symbolic && !detached
+      ? [
+          {
+            label: `Compare with ${current}`,
+            onSelect: () => actions.compare(`refs/heads/${current}`, ref.name),
+          },
+        ]
+      : []),
     {
       label: `Create branch from ${name}…`,
       disabled: unavailable,
@@ -215,6 +227,32 @@ export function undoBlocker(
 }
 
 /**
+ * Why `commit`'s message cannot be edited, or false if it can: it must be in
+ * the current branch's history and not yet pushed (later commits descend from
+ * it, so they are unpushed too). The backend checks again.
+ */
+export function rewordBlocker(
+  commit: Commit,
+  snapshot: Snapshot,
+  history: Commit[],
+): string | false {
+  const tip = snapshot.references.find((ref) => ref.current)?.oid;
+  if (!tip) return 'Check out a branch to edit its commits.';
+  const byOid = new Map(history.map((item) => [item.oid, item]));
+  const seen = new Set<string>();
+  for (const queue = [tip]; queue.length; ) {
+    const oid = queue.pop()!;
+    if (seen.has(oid)) continue;
+    seen.add(oid);
+    queue.push(...(byOid.get(oid)?.parents ?? []));
+  }
+  if (!seen.has(commit.oid)) return "Only commits in the current branch's history can be edited.";
+  if (!snapshot.unpushed.includes(commit.oid))
+    return 'This commit has already been pushed, so its message cannot change.';
+  return false;
+}
+
+/**
  * Why the branch cannot be reset to `commit`, or false if it can: the commit
  * must be in the branch's history, and every commit that would leave the branch
  * (all ancestors of the tip that are not ancestors of `commit`, including those
@@ -276,6 +314,11 @@ export function commitMenu(
       label: 'Amend commit…',
       disabled: unavailable || undoBlocker(commit, snapshot, 'amended'),
       onSelect: () => actions.amendCommit(commit),
+    },
+    {
+      label: 'Edit message…',
+      disabled: unavailable || rewordBlocker(commit, snapshot, history),
+      onSelect: () => actions.rewordCommit(commit),
     },
     {
       label: 'Reset to this commit…',

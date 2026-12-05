@@ -1,8 +1,16 @@
 import { useToast } from './Toasts';
-import { useEffect, useRef, useState } from 'react';
-import { ChevronDown, ChevronRight, ExternalLink, GitMerge, RefreshCw } from 'lucide-react';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import {
+  ChevronDown,
+  ChevronRight,
+  ExternalLink,
+  GitMerge,
+  MessageSquare,
+  RefreshCw,
+} from 'lucide-react';
 import { api } from '../api';
 import {
+  commentThreads,
   mergeBlocker,
   mergeLabel,
   mergeMethods,
@@ -10,11 +18,12 @@ import {
   type GitHubRepository,
   type MergeMethod,
   type PullRequest,
+  type PullRequestComment,
   type PullRequestFile,
   type ReviewEvent,
 } from '../github';
 import { errorMessage } from '../types';
-import { PatchView } from './PatchView';
+import { PatchView, type CommentTarget } from './PatchView';
 import { FileIcon } from './FileIcon';
 
 interface Props {
@@ -44,6 +53,8 @@ export function PullRequestDetail({
 }: Props) {
   const [pr, setPr] = useState<PullRequest | null>(null);
   const [files, setFiles] = useState<PullRequestFile[] | null>(null);
+  const [comments, setComments] = useState<PullRequestComment[]>([]);
+  const threads = useMemo(() => commentThreads(comments), [comments]);
   const [open, setOpen] = useState<Set<string>>(new Set());
   const [loadError, setLoadError] = useState('');
   const [review, setReview] = useState('');
@@ -63,11 +74,16 @@ export function PullRequestDetail({
     void Promise.all([
       api.github<PullRequest>('pull', 1, remote.owner, remote.repo, number),
       api.github<PullRequestFile[]>('pull_files', 1, remote.owner, remote.repo, number),
+      // Comments are extra: the pull request still shows if they cannot load.
+      api
+        .github<PullRequestComment[]>('pull_comments', 1, remote.owner, remote.repo, number)
+        .catch(() => []),
     ])
-      .then(([pr, files]) => {
+      .then(([pr, files, comments]) => {
         if (current !== request.current) return;
         setPr(pr);
         setFiles(files);
+        setComments(comments);
       })
       .catch((error) => current === request.current && setLoadError(errorMessage(error)));
   }
@@ -86,6 +102,24 @@ export function PullRequestDetail({
       return false;
     } finally {
       setBusy('');
+    }
+  }
+
+  /** Post a line comment or a reply; the head SHA pins it to the reviewed diff. */
+  async function comment(path: string, target: CommentTarget, body: string) {
+    try {
+      const posted = await api.githubPull<PullRequestComment>(
+        remote.owner,
+        remote.repo,
+        'replyTo' in target
+          ? { action: 'comment', number, body, replyTo: target.replyTo }
+          : { action: 'comment', number, body, sha: pr?.head.sha, path, ...target },
+      );
+      setComments((current) => [...current, posted]);
+      return true;
+    } catch (error) {
+      onError(errorMessage(error));
+      return false;
     }
   }
 
@@ -151,6 +185,7 @@ export function PullRequestDetail({
       </div>
       {files?.map((file) => {
         const expanded = open.has(file.filename);
+        const said = comments.filter((item) => item.path === file.filename).length;
         return (
           <div className="pr-file" key={file.filename}>
             <button
@@ -169,10 +204,24 @@ export function PullRequestDetail({
               <span className="pr-file-name">{file.filename}</span>
               <span className="file-added">+{file.additions}</span>
               <span className="file-removed">−{file.deletions}</span>
+              {said > 0 && (
+                <span className="pr-file-comments" aria-label={`${said} comments`}>
+                  <MessageSquare size={11} aria-hidden="true" />
+                  {said}
+                </span>
+              )}
             </button>
             {expanded &&
               (file.patch ? (
-                <PatchView patch={file.patch} />
+                <PatchView
+                  patch={file.patch}
+                  threads={threads.get(file.filename)}
+                  onComment={
+                    pr.state !== 'closed' && pr.head.sha
+                      ? (target, body) => comment(file.filename, target, body)
+                      : undefined
+                  }
+                />
               ) : (
                 <p className="subtle-empty">No text preview for this file.</p>
               ))}

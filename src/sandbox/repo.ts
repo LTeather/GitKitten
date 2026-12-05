@@ -4,9 +4,11 @@ import type {
   Blame,
   Commit,
   CommitDetails,
+  Comparison,
   ConflictFile,
   Diff,
   FileChange,
+  Linked,
   Mutation,
   Snapshot,
   StashDetails,
@@ -163,6 +165,8 @@ export class SandboxRepo {
   remote: RemoteServer | null = null;
   /** Remotes besides origin: names and URLs only, since the sandbox fetches from origin. */
   otherRemotes = new Map<string, string>();
+  /** Linked worktrees: folders with their own checked-out branch. */
+  worktrees: { path: string; branch: string }[] = [];
   /** Checked-out branches, newest first, like the reflog GitKitten reads. */
   recent: string[] = [];
 
@@ -343,6 +347,76 @@ export class SandboxRepo {
       }));
   }
 
+  /** Worktrees (this one first), with no submodules or LFS in the sandbox. */
+  linked(): Linked {
+    const head = this.headOid();
+    return {
+      worktrees: [
+        {
+          path: this.root,
+          head,
+          branch: this.branch(),
+          main: true,
+          current: true,
+          locked: false,
+          prunable: false,
+        },
+        ...this.worktrees.map(({ path, branch }) => ({
+          path,
+          head: this.refs.get(`refs/heads/${branch}`) ?? null,
+          branch,
+          main: false,
+          current: false,
+          locked: false,
+          prunable: false,
+        })),
+      ],
+      submodules: [],
+      lfs: { installed: false, used: false },
+    };
+  }
+
+  /** Compare two branches like a pull request: commits each lacks, and head's files. */
+  compare(base: string, head: string): Comparison {
+    const [from, to] = [this.resolve(base), this.resolve(head)];
+    const listed = (oids: string[]) =>
+      oids
+        .map((oid) => this.store.get(oid))
+        .sort((a, b) => b.date - a.date)
+        .map((commit) => ({
+          oid: commit.oid,
+          parents: commit.parents,
+          author: commit.author,
+          email: commit.email,
+          date: new Date(commit.date).toISOString(),
+          subject: subject(commit.message),
+        }));
+    const mergeBase = this.store.mergeBase(from, to);
+    const before = mergeBase ? this.store.get(mergeBase).tree : {};
+    const after = this.store.get(to).tree;
+    const files: FileChange[] = [];
+    if (mergeBase)
+      for (const path of [...new Set([...Object.keys(before), ...Object.keys(after)])].sort()) {
+        const [old, now] = [before[path] ?? null, after[path] ?? null];
+        if (old === now) continue;
+        files.push({
+          path,
+          originalPath: null,
+          index: old === null ? 'A' : now === null ? 'D' : 'M',
+          worktree: ' ',
+          ...lineCounts(old, now),
+        });
+      }
+    return {
+      base: from,
+      head: to,
+      mergeBase,
+      ahead: listed(this.store.only(to, from)),
+      behind: listed(this.store.only(from, to)),
+      files,
+    };
+  }
+
   /** Who last changed each line of a working file, following first parents. */
   blame(path: string): Blame {
     const zero = '0'.repeat(40);
@@ -433,6 +507,12 @@ export class SandboxRepo {
           return patch(file, head[file] ?? null, this.index[file] ?? null);
         case 'unstaged':
           return patch(file, this.index[file] ?? null, this.worktree[file] ?? null);
+        case 'compare': {
+          const [from, to] = (oid ?? '').split('..');
+          if (!from || !to) return fail('Choose what to compare.', 'invalid_request');
+          const [before, after] = [this.store.get(from).tree, this.store.get(to).tree];
+          return patch(file, before[file] ?? null, after[file] ?? null);
+        }
         case 'stash':
         case 'commit': {
           const commit = this.store.get(oid ?? '');
@@ -499,6 +579,46 @@ export class SandboxRepo {
           'This commit has already been pushed. Revert it instead, so everyone keeps the same history.',
           'already_pushed',
         );
+  }
+  /**
+   * Give an unpushed commit on the current branch a new message, recreating it
+   * and every later commit descending from it with the same trees and authors.
+   */
+  private reword(oid: string, message: string) {
+    if (!/^[0-9a-f]{40}$/.test(oid)) fail('Expected a full commit object ID', 'invalid_oid');
+    if (!message.trim()) fail('A commit message is required.', 'invalid_request');
+    const branch =
+      this.branch() ?? fail('Check out a branch to edit its commits.', 'invalid_request');
+    const head = this.headOid() ?? fail('fatal: You have no commits yet.');
+    if (!this.store.isAncestor(oid, head))
+      fail("Choose a commit from the current branch's history.", 'invalid_request');
+    for (const [name, tip] of this.refs)
+      if (name.startsWith('refs/remotes/') && this.store.isAncestor(oid, tip))
+        fail(
+          'This commit has already been pushed. Changing its message would rewrite shared history.',
+          'already_pushed',
+        );
+    // Commits between it and the tip that descend from it, parents first.
+    const later = this.store.only(head, oid).filter((commit) => this.store.isAncestor(oid, commit));
+    const rewritten = new Map<string, string>();
+    const copy = (commit: string): string => {
+      const done = rewritten.get(commit);
+      if (done) return done;
+      if (commit !== oid && !later.includes(commit)) return commit;
+      const original = this.store.get(commit);
+      const parents = original.parents.map(copy);
+      const next = this.store.create(
+        original.tree,
+        commit === oid ? `${message.trimEnd()}\n` : original.message,
+        parents,
+        { name: original.author, email: original.email },
+        original.date,
+      );
+      rewritten.set(commit, next);
+      return next;
+    };
+    this.refs.set(`refs/heads/${branch}`, copy(head));
+    return '';
   }
   private requireClean(action: string) {
     if (this.status().some((file) => file.index !== '?'))
@@ -928,6 +1048,34 @@ export class SandboxRepo {
       }
       case 'checkout':
         return this.switchTo(value.replace(/^refs\/heads\//, ''));
+      case 'worktree_add': {
+        const branch = request.target ?? '';
+        if (!value.startsWith('/')) fail('Choose a folder for the worktree.', 'invalid_path');
+        if (value === this.root || this.worktrees.some((item) => item.path === value))
+          fail('Choose an empty folder for the worktree.', 'invalid_path');
+        if (!/^[\w./-]+$/.test(branch) || branch.startsWith('-'))
+          fail(`fatal: '${branch}' is not a valid branch name`, 'invalid_ref');
+        if (branch === this.branch() || this.worktrees.some((item) => item.branch === branch))
+          fail(`fatal: '${branch}' is already used by worktree`);
+        if (!this.refs.has(`refs/heads/${branch}`))
+          this.refs.set(`refs/heads/${branch}`, start() ?? head());
+        this.worktrees.push({ path: value, branch });
+        return `Preparing worktree (checking out '${branch}')`;
+      }
+      case 'worktree_remove': {
+        if (value === this.root)
+          fail('The main worktree and the one open here cannot be removed.', 'invalid_request');
+        const before = this.worktrees.length;
+        this.worktrees = this.worktrees.filter((item) => item.path !== value);
+        if (this.worktrees.length === before)
+          fail('That worktree no longer exists.', 'invalid_request');
+        return '';
+      }
+      case 'submodule_update':
+      case 'lfs_pull':
+        return '';
+      case 'commit_reword':
+        return this.reword(value, request.target ?? '');
       case 'commit_undo': {
         this.checkRewritable(value, 'undone');
         // Soft reset: the index keeps the commit's changes, so they show as staged.

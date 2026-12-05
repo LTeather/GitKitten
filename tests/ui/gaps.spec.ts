@@ -1,0 +1,144 @@
+import { expect, test, type Page } from '@playwright/test';
+
+// Rewording, comparing, worktrees, signing settings and pull request line
+// comments, run against the browser sandbox's simulated Git and GitHub.
+
+async function openSample(page: Page) {
+  const errors: string[] = [];
+  page.on('pageerror', (error) => errors.push(error.message));
+  await page.goto('/');
+  await page.getByRole('button', { name: 'Sign in with GitHub', exact: true }).click();
+  await page.getByRole('button', { name: /Open a repository/ }).click();
+  await expect(page.getByRole('heading', { name: 'Commit history' })).toBeVisible();
+  return errors;
+}
+const toast = (page: Page, text: string | RegExp) =>
+  page.getByRole('status').filter({ hasText: text }).first();
+
+test('edits the message of an unpushed commit but not a pushed one', async ({ page }) => {
+  const errors = await openSample(page);
+  await page.getByRole('button', { name: /Tune runway spacing/ }).click({ button: 'right' });
+  await expect(page.getByRole('menuitem', { name: 'Edit message…' })).toBeDisabled();
+  await page.keyboard.press('Escape');
+
+  await page.getByRole('button', { name: /Add an arrivals board/ }).click({ button: 'right' });
+  await page.getByRole('menuitem', { name: 'Edit message…' }).click();
+  const dialog = page.getByRole('dialog', { name: /Edit message of/ });
+  const summary = dialog.getByRole('textbox', { name: 'Summary' });
+  await expect(summary).toHaveValue('Add an arrivals board');
+  await summary.fill('Add the arrivals board');
+  await dialog.getByRole('textbox', { name: 'Description' }).fill('Shows incoming flights.');
+  await dialog.getByRole('button', { name: 'Save message' }).click();
+  await expect(toast(page, /Updated the message of/)).toBeVisible();
+  await expect(dialog).toBeHidden();
+  await expect(page.getByRole('button', { name: /Add the arrivals board/ })).toBeVisible();
+  // Working changes are untouched.
+  await page.getByRole('tab', { name: /^Changes/ }).click();
+  await expect(
+    page.getByRole('button', { name: 'src/hooks/useGates.ts', exact: true }),
+  ).toBeVisible();
+  expect(errors).toEqual([]);
+});
+
+test('compares a branch with the current one and opens a changed file', async ({ page }) => {
+  await openSample(page);
+  await page.getByRole('tab', { name: 'Branches', exact: true }).click();
+  await page
+    .locator('.branch-row', { hasText: 'feature/flight-board' })
+    .first()
+    .click({ button: 'right' });
+  await page.getByRole('menuitem', { name: 'Compare with main' }).click();
+  const summary = page.locator('.compare-summary');
+  await expect(summary).toContainText('feature/flight-board has 2 commits that main does not');
+  await expect(page.getByRole('list', { name: 'Commits to compare' })).toContainText(
+    'Add a flight status badge',
+  );
+  const files = page.getByRole('region', { name: 'Compared files' });
+  await files.getByRole('button', { name: /StatusBadge\.tsx/ }).click();
+  await expect(page.getByRole('region', { name: 'File diff' })).toContainText('StatusBadge');
+
+  await page.getByRole('button', { name: 'Swap branches' }).click();
+  await expect(summary).toContainText('main has 2 commits that feature/flight-board does not');
+  await page.getByRole('button', { name: 'Close comparison' }).click();
+  await expect(summary).toBeHidden();
+});
+
+test('adds a worktree for a new branch and removes it', async ({ page }) => {
+  await openSample(page);
+  await page.getByRole('tab', { name: 'Branches', exact: true }).click();
+  await page.getByRole('button', { name: 'Worktrees & submodules' }).click();
+  const dialog = page.getByRole('dialog', { name: 'Worktrees and submodules' });
+  const list = dialog.getByRole('list', { name: 'Worktrees' });
+  await expect(list).toContainText('main worktree');
+  await expect(dialog).toContainText('This repository has no submodules.');
+  await dialog.getByRole('combobox', { name: 'Branch' }).fill('spike/radar');
+  await dialog.getByRole('textbox', { name: 'Folder' }).fill('/sandbox/radar');
+  await dialog.getByRole('button', { name: 'Add worktree' }).click();
+  await expect(toast(page, 'Added a worktree for spike/radar.')).toBeVisible();
+  await expect(list).toContainText('/sandbox/radar');
+  await expect(list).toContainText('spike/radar');
+
+  await dialog.getByRole('button', { name: 'Remove worktree /sandbox/radar' }).click();
+  await dialog
+    .getByRole('group', { name: 'Confirm removal' })
+    .getByRole('button', {
+      name: 'Remove',
+    })
+    .click();
+  await expect(list).not.toContainText('/sandbox/radar');
+});
+
+test('turns on SSH commit signing in settings', async ({ page }) => {
+  await openSample(page);
+  await page.getByRole('button', { name: 'Account menu' }).click();
+  await page.getByRole('menuitem', { name: 'Settings' }).click();
+  await page.getByText('Commit signing', { exact: true }).click();
+  await page.getByRole('checkbox', { name: 'Sign commits' }).check();
+  await page.getByRole('combobox', { name: 'Signing format' }).selectOption('ssh');
+  const section = page.locator('.settings-collapsible', { hasText: 'Commit signing' });
+  // SSH needs a key.
+  await section.getByRole('button', { name: 'Save' }).click();
+  await expect(page.getByRole('alert').first()).toContainText('SSH signing needs a key');
+  await page.getByRole('textbox', { name: 'Signing key' }).fill('~/.ssh/id_ed25519.pub');
+  await section.getByRole('button', { name: 'Save' }).click();
+  await expect(section.getByRole('status')).toHaveText('Saved.');
+  await expect(section.getByRole('button', { name: 'Save' })).toBeDisabled();
+});
+
+test('comments on a pull request line and replies to a thread', async ({ page }) => {
+  await openSample(page);
+  await page.getByRole('tab', { name: 'Branches', exact: true }).click();
+  await page.getByRole('button', { name: 'Pull requests', exact: true }).click();
+  await page.getByRole('button', { name: 'Light up the gates' }).click();
+  const detail = page.getByLabel('Pull request #14');
+  await expect(detail.getByLabel('1 comments')).toBeVisible();
+  await detail.getByRole('button', { name: /terminal\.css/ }).click();
+  const thread = detail.getByRole('group', { name: 'Comments by tabby-reviewer' });
+  await expect(thread).toContainText('Teal reads nicely');
+
+  await thread.getByRole('button', { name: 'Reply…' }).click();
+  await thread.getByRole('textbox', { name: 'Reply' }).fill('Agreed!');
+  await thread.getByRole('button', { name: 'Comment' }).click();
+  await expect(thread).toContainText('Agreed!');
+
+  await detail.getByRole('button', { name: 'Comment on old line 7' }).click();
+  await detail.getByRole('textbox', { name: 'Comment on old line 7' }).fill('Keep this dark.');
+  await detail.locator('.patch-composer').getByRole('button', { name: 'Comment' }).click();
+  await expect(detail.getByRole('group', { name: 'Comments by demo-kitten' })).toContainText(
+    'Keep this dark.',
+  );
+  await expect(detail.getByLabel('3 comments')).toBeVisible();
+});
+
+test('chooses a GitHub Enterprise server while signed out', async ({ page }) => {
+  await page.goto('/');
+  await page.getByRole('button', { name: 'Settings', exact: true }).click();
+  const server = page.locator('.github-server');
+  await server.getByRole('combobox', { name: 'Server' }).selectOption('enterprise');
+  const save = server.getByRole('button', { name: 'Save' });
+  await expect(save).toBeDisabled();
+  await server.getByRole('textbox', { name: 'Server address' }).fill('github.example.com');
+  await server.getByRole('textbox', { name: 'OAuth app client ID' }).fill('Iv1.example');
+  await save.click();
+  await expect(server.getByRole('status')).toHaveText('Saved.');
+});

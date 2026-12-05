@@ -7,6 +7,8 @@ export interface Appearance {
 export interface Settings extends Appearance {
   gitExecutable: string;
   githubClientId: string;
+  /** github.com, or a GitHub Enterprise Server host. */
+  githubHost?: string;
   recentRepositories: string[];
   /** "Open in editor": a known editor id, or `custom` with `editorPath`. */
   editor?: string;
@@ -108,6 +110,8 @@ export type DiffSource =
   | 'untracked'
   | 'working'
   | 'commit'
+  /** Between two commits; `oid` is "<merge base>..<head>". */
+  | 'compare'
   | 'conflict'
   | 'stash';
 export interface FileSelection {
@@ -135,6 +139,45 @@ export interface Mutation {
   expected?: string;
   /** For branch_create and tag_create: the commit to start from instead of HEAD. */
   base?: string;
+}
+/**
+ * Two branches compared like a pull request: commits only `head` has (ahead),
+ * commits only `base` has (behind), and the files `head` changed since they forked.
+ */
+export interface Comparison {
+  base: string;
+  head: string;
+  mergeBase: string | null;
+  ahead: Commit[];
+  behind: Commit[];
+  files: FileChange[];
+}
+/** A repository's other working folders: linked worktrees, submodules and LFS. */
+export interface Linked {
+  worktrees: {
+    path: string;
+    head: string | null;
+    /** Checked-out branch; null when detached. */
+    branch: string | null;
+    main: boolean;
+    /** The working tree GitKitten has open. */
+    current: boolean;
+    locked: boolean;
+    /** Its folder is gone; removing it only forgets it. */
+    prunable: boolean;
+  }[];
+  submodules: {
+    path: string;
+    oid: string;
+    state: 'ready' | 'uninitialized' | 'changed' | 'conflict';
+  }[];
+  lfs: { installed: boolean; used: boolean };
+}
+/** How Git signs new commits, from the global Git configuration. */
+export interface Signing {
+  enabled: boolean;
+  format: 'openpgp' | 'ssh' | 'x509';
+  key: string;
 }
 export interface ConflictFile {
   /** Worktree text with markers; null when missing, binary or too large. */

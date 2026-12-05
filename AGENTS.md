@@ -70,7 +70,7 @@ and release instructions.
   entries and working files must survive. A commit that succeeds but fails index
   reconciliation must be reported without automatically retrying the commit.
 - Keep conflict saves guarded against changes since opening. GitHub writes use
-  the fixed `github_pull` create/review/merge actions; merges must send the reviewed
+  the fixed `github_pull` create/review/merge/comment actions; merges must send the reviewed
   head SHA and respect repository permissions and allowed merge methods.
 - Pull works like GitHub Desktop: fast-forward when possible, otherwise merge, or
   rebase when Git's `pull.rebase` is set; fast-forward-only pull stays available

@@ -39,6 +39,9 @@ import { selectableHunks } from './diff';
 import { useAuthorAvatars } from './hooks/useAuthorAvatars';
 import { CloneDialog } from './components/CloneDialog';
 import { RemotesDialog } from './components/RemotesDialog';
+import { RewordDialog } from './components/RewordDialog';
+import { CompareView } from './components/CompareView';
+import { LinkedDialog } from './components/LinkedDialog';
 import { BlameView } from './components/BlameView';
 import { editorName } from './editors';
 import { CommitGraph } from './components/CommitGraph';
@@ -55,6 +58,7 @@ import {
   isConflicted,
   shortRef,
   type Appearance,
+  type Commit,
   type CommitDetails,
   type Diff,
   type Environment,
@@ -138,6 +142,9 @@ export default function App() {
   // Signing out closes the open repository, so the account menu asks first.
   const [confirmSignOut, setConfirmSignOut] = useState(false);
   const [remotesOpen, setRemotesOpen] = useState(false);
+  const [rewording, setRewording] = useState<Commit | null>(null);
+  const [linkedOpen, setLinkedOpen] = useState(false);
+  const [comparing, setComparing] = useState<{ base: string; head: string } | null>(null);
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
   // A file shown with its blame in place of the history or a diff.
   const [blameFile, setBlameFile] = useState<string | null>(null);
@@ -233,6 +240,7 @@ export default function App() {
   useEffect(() => {
     if (!operation) return;
     setSelected(null);
+    setComparing(null);
     setSidebarTab('changes');
     setGithubVisible(false);
     setDialog((current) => (current?.kind === 'confirm' ? null : current));
@@ -313,6 +321,7 @@ export default function App() {
       setGithubVisible(false);
       setSelectedStash(null);
       setPullRequest(null);
+      setComparing(null);
       pendingCommit.current = null;
       const view = loadView(path);
       const root = await repo.open(path, view?.reference);
@@ -418,6 +427,14 @@ export default function App() {
           setSidebarTab('changes');
           setAmending({ oid: commit.oid, subject: commit.subject, message });
         }),
+    rewordCommit: setRewording,
+    compare: (base, head) => {
+      setSelected(null);
+      setFile(null);
+      setGithubVisible(false);
+      setSidebarTab('changes');
+      setComparing({ base, head });
+    },
     undoCommit: (commit) =>
       void (async () => {
         const message = await api
@@ -445,7 +462,9 @@ export default function App() {
         .githubRemote(repo.path)
         .then((remote) =>
           remote
-            ? api.openUrl(`https://github.com/${remote.owner}/${remote.repo}/commit/${oid}`)
+            ? api.openUrl(
+                `${remote.webUrl ?? `https://github.com/${remote.owner}/${remote.repo}`}/commit/${oid}`,
+              )
             : reportError('This repository has no GitHub.com remote.'),
         )
         .catch((error) => reportError(errorMessage(error))),
@@ -720,6 +739,7 @@ export default function App() {
                   onClick={() => {
                     setSidebarTab('changes');
                     setSelected(null);
+                    setComparing(null);
                     setGithubVisible(false);
                   }}
                 >
@@ -759,6 +779,7 @@ export default function App() {
                     setSidebarTab('changes');
                   }}
                   onRemotes={() => setRemotesOpen(true)}
+                  onLinked={() => setLinkedOpen(true)}
                 />
               </div>
               <div
@@ -804,6 +825,21 @@ export default function App() {
                     onFile={setFile}
                     onClose={() => setSelected(null)}
                     onError={reportError}
+                  />
+                ) : comparing ? (
+                  <CompareView
+                    key={`${comparing.base}..${comparing.head}`}
+                    path={repo.path}
+                    base={comparing.base}
+                    head={comparing.head}
+                    selectedPath={file?.source === 'compare' ? file.file.path : undefined}
+                    onFile={setFile}
+                    onCommit={setSelected}
+                    onSwap={() => setComparing({ base: comparing.head, head: comparing.base })}
+                    onClose={() => {
+                      setComparing(null);
+                      if (file?.source === 'compare') setFile(null);
+                    }}
                   />
                 ) : (
                   <ChangesPanel
@@ -970,7 +1006,7 @@ export default function App() {
                     onBlame={showBlame}
                     selection={file}
                     counts={
-                      file.source === 'commit'
+                      file.source === 'commit' || file.source === 'compare'
                         ? file.file
                         : snapshot.files.find((change) => change.path === file.file.path)
                     }
@@ -1122,6 +1158,29 @@ export default function App() {
           </form>
         </Modal>
       )}
+      {linkedOpen && snapshot && (
+        <LinkedDialog
+          path={repo.path}
+          snapshot={snapshot}
+          busy={!!repo.busy}
+          onMutate={mutate}
+          onError={reportError}
+          onOpen={(path) => {
+            setLinkedOpen(false);
+            void openRepository(path);
+          }}
+          onClose={() => setLinkedOpen(false)}
+        />
+      )}
+      {rewording && repo.path && (
+        <RewordDialog
+          path={repo.path}
+          commit={rewording}
+          busy={!!repo.busy}
+          onMutate={mutate}
+          onClose={() => setRewording(null)}
+        />
+      )}
       {remotesOpen && snapshot && (
         <RemotesDialog
           snapshot={snapshot}
@@ -1169,13 +1228,11 @@ export default function App() {
           operationBusy={!!repo.busy}
           remotes={snapshot?.remotes}
           error={error}
-          onSaveSettings={(settings) =>
-            persistSettings({
-              gitExecutable: settings.gitExecutable,
-              githubClientId: settings.githubClientId,
-            })
-          }
+          onSaveSettings={(settings) => persistSettings({ gitExecutable: settings.gitExecutable })}
           onSaveEditor={(editor, editorPath) => persistSettings({ editor, editorPath })}
+          onSaveGitHubServer={(githubHost, githubClientId) =>
+            persistSettings({ githubHost, githubClientId })
+          }
           onSaveAppearance={async (appearance) => {
             setAppearancePreview(appearance);
             try {

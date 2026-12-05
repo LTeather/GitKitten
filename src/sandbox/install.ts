@@ -3,7 +3,7 @@
 // never reach a real repository, the filesystem or the network.
 import { mockIPC } from '@tauri-apps/api/mocks';
 import type { PullAction } from '../github';
-import type { Mutation, Settings } from '../types';
+import type { Mutation, Settings, Signing } from '../types';
 import { createSandbox, SAMPLE_PATH, TOOLS_PATH, viewer } from './seed';
 import { fail, SandboxRepo } from './repo';
 
@@ -20,6 +20,7 @@ export function installSandbox() {
     githubClientId: '',
     recentRepositories: [SAMPLE_PATH, TOOLS_PATH],
   };
+  let signing: Signing = { enabled: false, format: 'openpgp', key: '' };
   const folders = new Map<string, number>();
   const unique = (base: string): string => {
     const name = base.replace(/[^\w.-]+/g, '-') || 'repository';
@@ -106,6 +107,21 @@ export function installSandbox() {
         case 'watch_repository':
           repoAt(args.path);
           return;
+        case 'compare':
+          return repoAt(args.path).compare(String(args.base), String(args.head));
+        case 'linked':
+          return repoAt(args.path).linked();
+        case 'signing':
+          return signing;
+        case 'save_signing': {
+          const next = args.signing as Signing;
+          if (!['openpgp', 'ssh', 'x509'].includes(next.format))
+            fail('Choose GPG, SSH or X.509 signing.', 'invalid_request');
+          if (next.enabled && next.format === 'ssh' && !next.key.trim())
+            fail('SSH signing needs a key: the path of your public key.', 'invalid_request');
+          signing = { ...next, key: next.key.trim() };
+          return;
+        }
         case 'create_repository':
           requireSignIn();
           return create(String(args.destination), (args.remote as string | null) ?? null);

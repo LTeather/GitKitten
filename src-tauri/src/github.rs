@@ -2,10 +2,66 @@
 use crate::git::{AppError, Result};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
-use std::sync::Mutex;
+use std::sync::{Mutex, RwLock};
 
-const API: &str = "https://api.github.com";
 const TOKEN_SERVICE: &str = "dev.gitkitten.desktop";
+pub const DEFAULT_HOST: &str = "github.com";
+
+/// The GitHub server signed in to: github.com, or a GitHub Enterprise Server
+/// host from Settings. Empty means github.com.
+static HOST: RwLock<String> = RwLock::new(String::new());
+
+pub fn host() -> String {
+    let host = HOST.read().map(|host| host.clone()).unwrap_or_default();
+    if host.is_empty() {
+        DEFAULT_HOST.into()
+    } else {
+        host
+    }
+}
+pub fn set_host(host: &str) {
+    if let Ok(mut current) = HOST.write() {
+        *current = host.to_owned();
+    }
+}
+/// A server's REST API root: Enterprise Server serves it under `/api/v3`.
+fn api_base(host: &str) -> String {
+    if host == DEFAULT_HOST {
+        "https://api.github.com".into()
+    } else {
+        format!("https://{host}/api/v3")
+    }
+}
+/// Accept `github.example.com` or a pasted `https://github.example.com/`;
+/// anything with a path, credentials or another scheme is refused.
+pub fn normalize_host(input: &str) -> Result<String> {
+    let trimmed = input.trim().trim_end_matches('/');
+    if trimmed.is_empty() {
+        return Ok(DEFAULT_HOST.into());
+    }
+    let bare = trimmed.strip_prefix("https://").unwrap_or(trimmed);
+    let invalid = || {
+        AppError::new(
+            "invalid_request",
+            "Enter a server name such as github.example.com.",
+        )
+    };
+    let url = url::Url::parse(&format!("https://{bare}/")).map_err(|_| invalid())?;
+    let host = url.host_str().ok_or_else(invalid)?.to_ascii_lowercase();
+    if url.path() != "/"
+        || !url.username().is_empty()
+        || url.password().is_some()
+        || url.query().is_some()
+        || bare.contains(['/', '@', '?', '#'])
+        || !host.contains('.')
+    {
+        return Err(invalid());
+    }
+    Ok(match url.port() {
+        Some(port) => format!("{host}:{port}"),
+        None => host,
+    })
+}
 
 // OAuth client IDs are public application identifiers, not credentials.
 // Shared by every GitKitten build; forks can override this through build config.
@@ -100,8 +156,8 @@ fn client() -> reqwest::Client {
         .expect("valid HTTP client")
 }
 fn vault() -> Result<keyring::Entry> {
-    keyring::Entry::new(TOKEN_SERVICE, "github.com")
-        .map_err(|e| AppError::new("credential_vault", e))
+    // Each server keeps its own token; github.com keeps the original entry.
+    keyring::Entry::new(TOKEN_SERVICE, &host()).map_err(|e| AppError::new("credential_vault", e))
 }
 fn load() -> Result<Credential> {
     vault()?
@@ -175,7 +231,7 @@ impl GitHub {
             ));
         }
         let response = client()
-            .post("https://github.com/login/device/code")
+            .post(format!("https://{}/login/device/code", host()))
             .header("Accept", "application/json")
             .json(&json!({"client_id":client_id,"scope":"repo read:user"}))
             .send()
@@ -209,7 +265,7 @@ impl GitHub {
                 .ok_or_else(|| AppError::new("github_login", "Start GitHub sign-in first."))?;
             (session.client_id.clone(), session.device_code.clone())
         };
-        let response = client().post("https://github.com/login/oauth/access_token").header("Accept", "application/json")
+        let response = client().post(format!("https://{}/login/oauth/access_token", host())).header("Accept", "application/json")
             .json(&json!({"client_id":client_id,"device_code":device_code,"grant_type":"urn:ietf:params:oauth:grant-type:device_code"}))
             .send().await.map_err(|e| AppError::new("network", e))?;
         let value = read_response(response).await?;
@@ -252,7 +308,8 @@ impl GitHub {
         number: Option<u32>,
     ) -> Result<Value> {
         let path = read_path(resource, page, owner, repo, number)?;
-        self.send(client().get(format!("{API}{path}"))).await
+        self.send(client().get(format!("{}{path}", api_base(&host()))))
+            .await
     }
 
     /// What GitHub knows about one commit: its author's avatar and whether
@@ -261,7 +318,7 @@ impl GitHub {
         crate::git::validate_oid(oid)?;
         let path = repo_path(Some(owner), Some(repo))?;
         let value = self
-            .send(client().get(format!("{API}{path}/commits/{oid}")))
+            .send(client().get(format!("{}{path}/commits/{oid}", api_base(&host()))))
             .await?;
         Ok(commit_github_info(&value))
     }
@@ -275,7 +332,7 @@ impl GitHub {
     ) -> Result<std::collections::HashMap<String, String>> {
         let path = repo_path(Some(owner), Some(repo))?;
         let value = self
-            .send(client().get(format!("{API}{path}/commits?per_page=100")))
+            .send(client().get(format!("{}{path}/commits?per_page=100", api_base(&host()))))
             .await?;
         Ok(author_avatar_map(&value))
     }
@@ -283,8 +340,12 @@ impl GitHub {
     /// Create, review or merge a pull request. Only these three writes exist.
     pub async fn write(&self, owner: &str, repo: &str, action: PullAction) -> Result<Value> {
         let (method, path, body) = write_plan(owner, repo, &action)?;
-        self.send(client().request(method, format!("{API}{path}")).json(&body))
-            .await
+        self.send(
+            client()
+                .request(method, format!("{}{path}", api_base(&host())))
+                .json(&body),
+        )
+        .await
     }
 
     /// Send an API request, renewing the access token first when it is about
@@ -321,7 +382,7 @@ impl GitHub {
         };
         // Device-flow tokens are renewed without a client secret.
         let response = client()
-            .post("https://github.com/login/oauth/access_token")
+            .post(format!("https://{}/login/oauth/access_token", host()))
             .header("Accept", "application/json")
             .json(&json!({
                 "client_id": client_id,
@@ -394,6 +455,11 @@ fn read_path(
             repo_path(owner, repo)?,
             pull_number(number)?
         ),
+        "pull_comments" => format!(
+            "{}/pulls/{}/comments?per_page=100&page={page}",
+            repo_path(owner, repo)?,
+            pull_number(number)?
+        ),
         _ => {
             return Err(AppError::new(
                 "invalid_request",
@@ -423,8 +489,26 @@ fn commit_github_info(commit: &Value) -> CommitGitHub {
 }
 
 fn is_avatar_url(url: &str) -> bool {
+    is_avatar_url_for(url, &host())
+}
+/// github.com avatars, or an Enterprise Server's own (`<host>/avatars/...`).
+fn is_avatar_url_for(url: &str, host: &str) -> bool {
     url::Url::parse(url).is_ok_and(|url| {
-        url.scheme() == "https" && url.host_str() == Some("avatars.githubusercontent.com")
+        let at = |name: &str| {
+            url.host_str().is_some_and(|server| {
+                let full = match url.port() {
+                    Some(port) => format!("{server}:{port}"),
+                    None => server.to_owned(),
+                };
+                full == name
+            })
+        };
+        url.scheme() == "https"
+            && url.username().is_empty()
+            && (at("avatars.githubusercontent.com")
+                || (host != DEFAULT_HOST
+                    && (at(&format!("avatars.{host}"))
+                        || (at(host) && url.path().starts_with("/avatars/")))))
     })
 }
 
@@ -464,6 +548,25 @@ pub enum PullAction {
         method: String,
         /// Head commit the user reviewed; GitHub refuses the merge if it moved.
         sha: String,
+    },
+    /// A review comment on one line of a pull request's diff, or a reply to
+    /// an existing comment's thread.
+    Comment {
+        number: u32,
+        body: String,
+        /// Reply to this comment's thread; the line fields are then unused.
+        #[serde(default, rename = "replyTo")]
+        reply_to: Option<u64>,
+        /// The head commit the diff was read from.
+        #[serde(default)]
+        sha: String,
+        #[serde(default)]
+        path: String,
+        #[serde(default)]
+        line: u32,
+        /// `RIGHT` for added and unchanged lines, `LEFT` for removed ones.
+        #[serde(default)]
+        side: String,
     },
 }
 
@@ -549,6 +652,48 @@ fn write_plan(
                 json!({"merge_method":method,"sha":sha}),
             ))
         }
+        PullAction::Comment {
+            number,
+            body,
+            reply_to,
+            sha,
+            path,
+            line,
+            side,
+        } => {
+            let number = pull_number(Some(*number))?;
+            if body.trim().is_empty() {
+                return invalid("Write a comment first.");
+            }
+            if body.chars().count() > BODY_LIMIT {
+                return invalid("The comment is too long for GitHub.");
+            }
+            if let Some(id) = reply_to {
+                return Ok((
+                    reqwest::Method::POST,
+                    format!("{base_path}/pulls/{number}/comments/{id}/replies"),
+                    json!({"body":body}),
+                ));
+            }
+            if sha.len() != 40 || !sha.bytes().all(|b| b.is_ascii_hexdigit()) {
+                return invalid("Reload the pull request before commenting.");
+            }
+            if path.is_empty()
+                || path.len() > 4096
+                || path.starts_with('/')
+                || path.chars().any(char::is_control)
+            {
+                return invalid("Choose a file in this pull request.");
+            }
+            if *line == 0 || !matches!(side.as_str(), "LEFT" | "RIGHT") {
+                return invalid("Choose a line to comment on.");
+            }
+            Ok((
+                reqwest::Method::POST,
+                format!("{base_path}/pulls/{number}/comments"),
+                json!({"body":body,"commit_id":sha,"path":path,"line":line,"side":side}),
+            ))
+        }
     }
 }
 
@@ -561,10 +706,15 @@ fn valid_component(value: &str) -> bool {
 }
 
 pub fn parse_remote(remote: &str) -> Option<(String, String)> {
+    parse_remote_for(remote, &host())
+}
+/// Owner and repository of a remote on `host`; other servers are ignored.
+fn parse_remote_for(remote: &str, host: &str) -> Option<(String, String)> {
+    let name = host.split(':').next().unwrap_or(host);
     let path = remote
-        .strip_prefix("git@github.com:")
-        .or_else(|| remote.strip_prefix("https://github.com/"))
-        .or_else(|| remote.strip_prefix("ssh://git@github.com/"))?;
+        .strip_prefix(&format!("git@{name}:"))
+        .or_else(|| remote.strip_prefix(&format!("https://{host}/")))
+        .or_else(|| remote.strip_prefix(&format!("ssh://git@{name}/")))?;
     let (owner, repo) = path
         .trim_end_matches('/')
         .trim_end_matches(".git")
@@ -723,8 +873,124 @@ mod tests {
         assert_eq!(method, reqwest::Method::PUT);
         assert_eq!(path, "/repos/cat/kitten/pulls/7/merge");
         assert_eq!(body, json!({"merge_method":"squash","sha":sha}));
+
+        let comment =
+            |reply_to: Option<u64>, path: &str, line: u32, side: &str| PullAction::Comment {
+                number: 7,
+                body: "Nice".into(),
+                reply_to,
+                sha: sha.clone(),
+                path: path.into(),
+                line,
+                side: side.into(),
+            };
+        let (method, path, body) =
+            write_plan("cat", "kitten", &comment(None, "src/a b.ts", 12, "LEFT")).unwrap();
+        assert_eq!(method, reqwest::Method::POST);
+        assert_eq!(path, "/repos/cat/kitten/pulls/7/comments");
+        assert_eq!(
+            body,
+            json!({"body":"Nice","commit_id":sha,"path":"src/a b.ts","line":12,"side":"LEFT"})
+        );
+        let (_, path, body) = write_plan("cat", "kitten", &comment(Some(42), "", 0, "")).unwrap();
+        assert_eq!(path, "/repos/cat/kitten/pulls/7/comments/42/replies");
+        assert_eq!(body, json!({"body":"Nice"}));
+        for invalid in [
+            comment(None, "", 1, "RIGHT"),
+            comment(None, "/etc/passwd", 1, "RIGHT"),
+            comment(None, "a", 0, "RIGHT"),
+            comment(None, "a", 1, "UP"),
+        ] {
+            assert!(write_plan("cat", "kitten", &invalid).is_err());
+        }
+        assert!(
+            read_path("pull_comments", 2, Some("cat"), Some("kitten"), Some(7))
+                .unwrap()
+                .ends_with("/pulls/7/comments?per_page=100&page=2")
+        );
     }
 
+    #[test]
+    fn enterprise_hosts_are_validated_and_scope_remotes_and_avatars() {
+        assert_eq!(normalize_host("").unwrap(), "github.com");
+        assert_eq!(
+            normalize_host(" https://GitHub.Example.com/ ").unwrap(),
+            "github.example.com"
+        );
+        assert_eq!(
+            normalize_host("git.corp.test:8443").unwrap(),
+            "git.corp.test:8443"
+        );
+        for bad in [
+            "http://github.example.com",
+            "github.example.com/api",
+            "me@github.example.com",
+            "localhost",
+            "github.example.com?x",
+        ] {
+            assert!(normalize_host(bad).is_err(), "{bad}");
+        }
+        assert_eq!(api_base("github.com"), "https://api.github.com");
+        assert_eq!(
+            api_base("github.example.com"),
+            "https://github.example.com/api/v3"
+        );
+
+        let ghe = "github.example.com";
+        for remote in [
+            "git@github.example.com:team/app.git",
+            "https://github.example.com/team/app",
+            "ssh://git@github.example.com/team/app.git",
+        ] {
+            assert_eq!(
+                parse_remote_for(remote, ghe),
+                Some(("team".into(), "app".into()))
+            );
+        }
+        assert!(parse_remote_for("https://github.com/team/app", ghe).is_none());
+        assert!(parse_remote_for("https://github.example.com.evil.test/a/b", ghe).is_none());
+        assert_eq!(
+            parse_remote_for(
+                "https://git.corp.test:8443/team/app.git",
+                "git.corp.test:8443"
+            ),
+            Some(("team".into(), "app".into()))
+        );
+
+        assert!(is_avatar_url_for(
+            "https://github.example.com/avatars/u/3?v=4",
+            ghe
+        ));
+        assert!(is_avatar_url_for(
+            "https://avatars.github.example.com/u/3",
+            ghe
+        ));
+        assert!(!is_avatar_url_for(
+            "https://github.example.com/settings",
+            ghe
+        ));
+        assert!(!is_avatar_url_for(
+            "https://github.com/avatars/u/3",
+            "github.com"
+        ));
+        assert!(is_avatar_url_for(
+            "https://avatars.githubusercontent.com/u/1",
+            "github.com"
+        ));
+    }
+    #[test]
+    fn comment_replies_deserialize_from_the_bridge() {
+        let action: PullAction =
+            serde_json::from_value(json!({"action":"comment","number":3,"body":"Yes","replyTo":9}))
+                .unwrap();
+        assert!(matches!(
+            action,
+            PullAction::Comment {
+                reply_to: Some(9),
+                ..
+            }
+        ));
+    }
     #[test]
     fn writes_reject_invalid_input() {
         let create = |title: &str, head: &str, base: &str| PullAction::Create {

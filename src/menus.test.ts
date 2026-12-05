@@ -13,6 +13,8 @@ const actions = (): MenuActions => ({
   viewOnGitHub: vi.fn(),
   undoCommit: vi.fn(),
   amendCommit: vi.fn(),
+  rewordCommit: vi.fn(),
+  compare: vi.fn(),
   rename: vi.fn(),
 });
 const labels = (items: MenuItem[]) =>
@@ -34,6 +36,7 @@ describe('branch and tag menus', () => {
       'Rebase main onto feature/flight-board…',
       '—',
       'Show history',
+      'Compare with main',
       'Create branch from feature/flight-board…',
       'Rename…',
       'Copy branch name',
@@ -43,6 +46,8 @@ describe('branch and tag menus', () => {
     ]);
     find(items, 'Check out feature/flight-board').onSelect();
     expect(a.mutate).toHaveBeenCalledWith({ action: 'checkout', value: 'feature/flight-board' });
+    find(items, 'Compare with main').onSelect();
+    expect(a.compare).toHaveBeenCalledWith('refs/heads/main', 'refs/heads/feature/flight-board');
     find(items, 'Create branch from feature/flight-board…').onSelect();
     expect(a.input).toHaveBeenCalledWith(
       'branch_create',
@@ -157,6 +162,7 @@ describe('commit menu', () => {
     expect(labels(items)).toEqual([
       'Undo commit',
       'Amend commit…',
+      'Edit message…',
       'Reset to this commit…',
       '—',
       'Create branch from commit…',
@@ -233,6 +239,23 @@ describe('commit menu', () => {
     expect(
       find(commitMenu(commit(0), local, false, a, demoCommits), 'Reset to this commit…').disabled,
     ).toMatch(/already the latest/);
+  });
+
+  it('edits messages of unpushed commits in the current branch only', () => {
+    const a = actions();
+    const edit = (index: number, snapshot = demoSnapshot) =>
+      find(commitMenu(commit(index), snapshot, false, a, demoCommits), 'Edit message…');
+    // commit 1 came in through the merge and is unpushed; merges can be edited too.
+    expect(edit(1).disabled).toBeFalsy();
+    expect(edit(0).disabled).toBeFalsy();
+    edit(1).onSelect();
+    expect(a.rewordCommit).toHaveBeenCalledWith(commit(1));
+    expect(edit(2).disabled).toMatch(/already been pushed/);
+    const detached = {
+      ...demoSnapshot,
+      references: demoSnapshot.references.map((ref) => ({ ...ref, current: false })),
+    };
+    expect(edit(1, detached).disabled).toMatch(/Check out a branch/);
   });
 
   it('disables cherry-pick and revert for merges, and cherry-pick for the branch tip', () => {

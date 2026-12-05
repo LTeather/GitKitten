@@ -7,6 +7,7 @@ import {
   ChevronDown,
   Plus,
   FolderGit2,
+  FolderTree,
   Github,
   Trash2,
 } from 'lucide-react';
@@ -25,6 +26,7 @@ interface Props {
   onConfirm: (title: string, message: string, request: Mutation) => void;
   onGitHub: () => void;
   onRemotes?: () => void;
+  onLinked?: () => void;
 }
 
 type SectionId = 'local' | 'remotes' | 'tags' | 'stashes';
@@ -90,6 +92,7 @@ export function Sidebar({
   onConfirm,
   onGitHub,
   onRemotes,
+  onLinked,
 }: Props) {
   // The default branch leads each list, so it is always easy to find.
   const local = defaultFirst(
@@ -156,6 +159,12 @@ export function Sidebar({
         Pull requests
         <Github size={13} className="muted" />
       </button>
+      {onLinked && (
+        <button className="nav-item" onClick={onLinked}>
+          <FolderTree size={16} />
+          Worktrees &amp; submodules
+        </button>
+      )}
       <Section
         {...section('local')}
         label="LOCAL BRANCHES"

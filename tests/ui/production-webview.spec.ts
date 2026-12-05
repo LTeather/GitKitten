@@ -38,7 +38,7 @@ test('production guards suppress browser menus and inspection while preserving a
   }
   await page.getByRole('button', { name: /Add live departure status/ }).click({ button: 'right' });
   const menu = page.getByRole('menu');
-  await expect(menu.getByRole('menuitem', { name: 'Create branch from commit…' })).toBeFocused();
+  await expect(menu.getByRole('menuitem', { name: 'Edit message…' })).toBeFocused();
   await page.screenshot({ path: testInfo.outputPath('production-context-menu.png') });
   await page.keyboard.press('Escape');
   await expect(menu).toBeHidden();

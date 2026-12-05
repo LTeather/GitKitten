@@ -5,6 +5,8 @@ export interface GitHubRemote {
   repo: string;
   /** Local remote name, such as `origin`. */
   remote: string;
+  /** The repository's page on its GitHub server. */
+  webUrl?: string;
 }
 
 export interface GitHubRepository {
@@ -43,13 +45,72 @@ export interface PullRequestFile {
   patch?: string;
 }
 
+/** A review comment on one line of a pull request's diff. */
+export interface PullRequestComment {
+  id: number;
+  body: string;
+  path: string;
+  /** Null once the line is no longer in the diff (outdated). */
+  line: number | null;
+  side: 'LEFT' | 'RIGHT';
+  in_reply_to_id?: number;
+  user: { login: string };
+  created_at: string;
+}
+/** Comments grouped into threads: each root comment followed by its replies. */
+export interface CommentThread {
+  root: PullRequestComment;
+  replies: PullRequestComment[];
+}
+
+/** Threads per file, keyed by `side:line` (or `outdated`), oldest first. */
+export function commentThreads(comments: PullRequestComment[]) {
+  const byId = new Map(comments.map((comment) => [comment.id, comment]));
+  const rootOf = (comment: PullRequestComment) => {
+    let current = comment;
+    for (let hops = 0; current.in_reply_to_id && hops < 100; hops++) {
+      const parent = byId.get(current.in_reply_to_id);
+      if (!parent) break;
+      current = parent;
+    }
+    return current;
+  };
+  const threads = new Map<number, CommentThread>();
+  const sorted = [...comments].sort((a, b) => a.created_at.localeCompare(b.created_at));
+  for (const comment of sorted) {
+    const root = rootOf(comment);
+    const thread = threads.get(root.id) ?? { root, replies: [] };
+    if (comment !== root) thread.replies.push(comment);
+    threads.set(root.id, thread);
+  }
+  const files = new Map<string, Map<string, CommentThread[]>>();
+  for (const thread of threads.values()) {
+    const key = thread.root.line ? `${thread.root.side}:${thread.root.line}` : 'outdated';
+    const file = files.get(thread.root.path) ?? new Map<string, CommentThread[]>();
+    file.set(key, [...(file.get(key) ?? []), thread]);
+    files.set(thread.root.path, file);
+  }
+  return files;
+}
+
 export type MergeMethod = 'merge' | 'squash' | 'rebase';
 export type ReviewEvent = 'APPROVE' | 'COMMENT' | 'REQUEST_CHANGES';
 
 export type PullAction =
   | { action: 'create'; title: string; body: string; head: string; base: string; draft: boolean }
   | { action: 'review'; number: number; event: ReviewEvent; body: string }
-  | { action: 'merge'; number: number; method: MergeMethod; sha: string };
+  | { action: 'merge'; number: number; method: MergeMethod; sha: string }
+  | {
+      action: 'comment';
+      number: number;
+      body: string;
+      /** Reply to this comment's thread instead of starting one on a line. */
+      replyTo?: number;
+      sha?: string;
+      path?: string;
+      line?: number;
+      side?: 'LEFT' | 'RIGHT';
+    };
 
 export const mergeMethods = (repo: GitHubRepository | null): MergeMethod[] => {
   const allowed = (['merge', 'squash', 'rebase'] as const).filter(

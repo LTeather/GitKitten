@@ -34,6 +34,7 @@ interface Props {
   onSaveSettings: (settings: Settings) => Promise<void>;
   onSaveAppearance: (appearance: Appearance) => Promise<void>;
   onSaveEditor: (editor: string, editorPath: string) => Promise<void>;
+  onSaveGitHubServer: (host: string, clientId: string) => Promise<void>;
   onError: (message: string) => void;
   onClose: () => void;
   onSubmit: (event: FormEvent) => Promise<void>;
@@ -52,6 +53,7 @@ export function CommandDialog({
   onSaveSettings,
   onSaveAppearance,
   onSaveEditor,
+  onSaveGitHubServer,
   onError,
   onClose,
   onSubmit,
@@ -82,6 +84,7 @@ export function CommandDialog({
           onSave={onSaveSettings}
           onSaveAppearance={onSaveAppearance}
           onSaveEditor={onSaveEditor}
+          onSaveGitHubServer={onSaveGitHubServer}
           onError={onError}
         />
       ) : (

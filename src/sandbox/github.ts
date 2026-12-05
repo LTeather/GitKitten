@@ -1,6 +1,6 @@
 // A simulated GitHub for the browser sandbox: repositories, pull requests,
 // reviews and merges, answering with the REST shapes the app reads.
-import type { PullAction } from '../github';
+import type { PullAction, PullRequestComment } from '../github';
 import { githubPatch, lineCounts } from './diff';
 import { fail, mergeTrees, type ObjectStore, type Person, type RemoteServer } from './repo';
 
@@ -16,6 +16,8 @@ export interface SandboxPull {
   merged: boolean;
   updated: number;
   reviews: { user: string; event: string; body: string }[];
+  /** Line comments, in GitHub's REST shape. */
+  comments?: PullRequestComment[];
 }
 export interface ServerRepo extends RemoteServer {
   key: string;
@@ -154,6 +156,11 @@ export class GitHubServer {
       }
       case 'pull_files':
         return page > 1 ? [] : this.files(repo, this.pull(repo, number));
+      case 'pull_comments':
+        // Copies, like a network response: the app must not share the server's list.
+        return page > 1
+          ? []
+          : (this.pull(repo, number).comments ?? []).map((item) => ({ ...item }));
       default:
         return fail('Unsupported GitHub resource', 'invalid_request');
     }
@@ -196,6 +203,34 @@ export class GitHubServer {
     }
     const pull = this.pull(repo, request.number);
     if (pull.state !== 'open') rejected('Pull Request is not open', 422);
+    if (request.action === 'comment') {
+      if (!request.body.trim()) rejected('Validation Failed: body is missing', 422);
+      const comments = (pull.comments ??= []);
+      const parent = request.replyTo
+        ? (comments.find((comment) => comment.id === request.replyTo) ?? rejected('Not Found', 404))
+        : null;
+      if (!parent) {
+        const { head } = this.tips(repo, pull);
+        if (request.sha !== head)
+          rejected('Validation Failed: commit_id is not part of the pull request', 422);
+        const file = this.files(repo, pull).find((item) => item.filename === request.path);
+        if (!file || !request.line || !['LEFT', 'RIGHT'].includes(request.side ?? ''))
+          rejected('Validation Failed: line could not be resolved', 422);
+      }
+      const comment: PullRequestComment = {
+        id: comments.reduce((max, item) => Math.max(max, item.id), 0) + 1,
+        body: request.body,
+        path: parent?.path ?? request.path!,
+        line: parent?.line ?? request.line!,
+        side: parent?.side ?? request.side!,
+        ...(parent ? { in_reply_to_id: parent.id } : {}),
+        user: { login: this.viewer.login },
+        created_at: new Date(now).toISOString(),
+      };
+      comments.push(comment);
+      pull.updated = now;
+      return { ...comment };
+    }
     if (request.action === 'review') {
       if (pull.user === this.viewer.login && request.event !== 'COMMENT')
         rejected(

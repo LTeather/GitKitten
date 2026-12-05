@@ -61,6 +61,16 @@ export function mutationSuccess(request: Mutation): string | null {
       return `Squashed ${value} into one commit.`;
     case 'reset_to':
       return `Reset to ${value}. Later changes are back in your working changes.`;
+    case 'commit_reword':
+      return `Updated the message of ${value}.`;
+    case 'worktree_add':
+      return `Added a worktree for ${request.target}.`;
+    case 'worktree_remove':
+      return 'Removed the worktree.';
+    case 'submodule_update':
+      return 'Submodules updated.';
+    case 'lfs_pull':
+      return 'Downloaded LFS files.';
     case 'commit_undo':
       return 'Undid the commit. Its changes are back in your working changes.';
     case 'revert':

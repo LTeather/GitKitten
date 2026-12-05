@@ -3688,3 +3688,275 @@ button.blame-commit:hover {
     white-space: nowrap;
   }
 }
+
+/* Edit an unpushed commit's message. */
+.reword-dialog {
+  width: min(560px, calc(100vw - 48px));
+}
+.reword-fields {
+  display: grid;
+  gap: 8px;
+  padding: 22px 24px;
+  color: var(--tone-a8b6cb);
+  font-size: 12px;
+}
+.reword-fields label:not(:first-child) {
+  margin-top: 8px;
+}
+.reword-fields textarea {
+  resize: vertical;
+  min-height: 96px;
+  font: inherit;
+  font-size: 13px;
+}
+.reword-fields p {
+  margin: 6px 0 0;
+  color: var(--tone-abb9ce);
+  line-height: 1.5;
+}
+
+/* A labelled checkbox in Settings, such as Sign commits. */
+.settings-body label.settings-check {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 14px 0 10px;
+  font-size: 12px;
+}
+.settings-body .settings-check input[type='checkbox'] {
+  width: 14px;
+  margin: 0;
+}
+
+/* Compare branches, shown where commit details appear. */
+.compare-view {
+  min-height: 100%;
+  display: flex;
+  flex-direction: column;
+}
+.compare-refs {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding: 12px 18px 4px;
+  color: var(--muted);
+  font-size: 11px;
+}
+.compare-refs code {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  padding: 2px 6px;
+  border-radius: 4px;
+  background: var(--raised);
+  color: var(--accent);
+}
+.compare-refs button {
+  margin-left: auto;
+}
+.compare-summary {
+  margin: 0;
+  padding: 6px 18px 12px;
+  color: var(--muted);
+  font-size: 11px;
+  line-height: 1.5;
+}
+.compare-commits {
+  max-height: 40%;
+  overflow: auto;
+  border-top: 1px solid var(--line);
+}
+.compare-commit {
+  display: grid;
+  gap: 2px;
+  width: 100%;
+  padding: 8px 18px;
+  border-radius: 0;
+  border-bottom: 1px solid var(--hover-04);
+  justify-content: stretch;
+  text-align: left;
+}
+.compare-commit-subject {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 11px;
+}
+.compare-commit small {
+  color: var(--muted);
+  font-size: 10px;
+}
+
+/* Review comments inside a pull request's file patches. */
+.patch-view .diff-line {
+  position: relative;
+}
+.patch-comment-add {
+  position: absolute;
+  right: 4px;
+  top: 1px;
+  min-height: 0;
+  padding: 2px;
+  opacity: 0;
+  color: var(--accent);
+}
+.patch-view .diff-line:hover .patch-comment-add,
+.patch-comment-add:focus-visible {
+  opacity: 1;
+}
+.patch-thread,
+.patch-composer {
+  margin: 4px 8px 6px 40px;
+  padding: 6px 10px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--surface);
+  font-family: inherit;
+  line-height: 1.45;
+}
+.patch-comment + .patch-comment {
+  margin-top: 6px;
+  padding-top: 6px;
+  border-top: 1px solid var(--line);
+}
+.patch-comment strong {
+  margin-right: 6px;
+  font-size: 10px;
+}
+.patch-comment small {
+  color: var(--muted);
+  font-size: 9px;
+}
+.patch-comment p {
+  margin: 3px 0 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font-size: 11px;
+}
+.patch-reply {
+  margin-top: 4px;
+  min-height: 0;
+  padding: 2px 0;
+  color: var(--accent);
+  font-size: 10px;
+}
+.patch-composer {
+  display: grid;
+  gap: 6px;
+}
+.patch-composer textarea {
+  resize: vertical;
+  font: inherit;
+  font-size: 11px;
+}
+.patch-composer .button-row {
+  justify-content: flex-end;
+}
+.patch-outdated {
+  padding: 6px 0;
+  border-top: 1px solid var(--line);
+}
+.patch-outdated > small {
+  display: block;
+  padding: 0 8px 0 40px;
+  color: var(--muted);
+}
+.pr-file-comments {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  color: var(--muted);
+  font-size: 10px;
+}
+
+/* Worktrees, submodules and Git LFS. */
+.linked-dialog {
+  width: min(640px, calc(100vw - 48px));
+}
+.linked-body {
+  max-height: min(70vh, 640px);
+  overflow: auto;
+}
+.linked-body section {
+  display: grid;
+  gap: 8px;
+  padding: 18px 24px;
+  border-bottom: 1px solid var(--line);
+}
+.linked-body section:last-child {
+  border-bottom: 0;
+}
+.linked-body h3 {
+  margin: 0;
+  font-size: 13px;
+}
+.linked-body p {
+  margin: 0;
+  color: var(--muted);
+  line-height: 1.5;
+}
+.linked-body section > button {
+  justify-self: start;
+}
+.linked-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+}
+.linked-list li {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 10px;
+}
+.linked-list li + li {
+  border-top: 1px solid var(--line);
+}
+.linked-name {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+  flex: 1;
+}
+.linked-name code {
+  overflow-wrap: anywhere;
+  font-size: 11px;
+}
+.linked-name small,
+.linked-note {
+  color: var(--muted);
+  font-size: 10px;
+}
+.linked-actions {
+  display: flex;
+  gap: 6px;
+  flex-shrink: 0;
+}
+.linked-actions button:not(.danger) {
+  border: 1px solid var(--tone-384559);
+}
+.linked-add {
+  display: grid;
+  gap: 6px;
+  margin-top: 6px;
+  font-size: 12px;
+}
+.linked-add > .primary {
+  justify-self: start;
+  margin-top: 4px;
+}
+
+/* GitHub.com or GitHub Enterprise Server, chosen while signed out. */
+.github-server {
+  display: grid;
+  gap: 6px;
+  margin-top: 14px;
+  font-size: 12px;
+}
+.github-server small {
+  color: var(--muted);
+}

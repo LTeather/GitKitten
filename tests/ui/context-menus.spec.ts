@@ -9,6 +9,9 @@ test('the commit menu is keyboard operable and returns focus when closed', async
   const row = page.getByRole('button', { name: /Add live departure status/ });
   await row.click({ button: 'right' });
   const menu = page.getByRole('menu', { name: `Actions for commit ${oid(99).slice(0, 7)}` });
+  // The first enabled item takes focus: this commit is unpushed, so its message can change.
+  await expect(menu.getByRole('menuitem', { name: 'Edit message…' })).toBeFocused();
+  await page.keyboard.press('ArrowDown');
   await expect(menu.getByRole('menuitem', { name: 'Create branch from commit…' })).toBeFocused();
   await page.keyboard.press('ArrowDown');
   await expect(menu.getByRole('menuitem', { name: 'Create tag…' })).toBeFocused();

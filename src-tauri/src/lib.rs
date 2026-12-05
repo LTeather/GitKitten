@@ -23,6 +23,9 @@ pub struct Settings {
     git_executable: String,
     #[serde(default)]
     github_client_id: String,
+    /// github.com, or a GitHub Enterprise Server host.
+    #[serde(default = "default_github_host")]
+    github_host: String,
     #[serde(default)]
     recent_repositories: Vec<String>,
     #[serde(default)]
@@ -35,6 +38,9 @@ pub struct Settings {
     /// The program for the `custom` editor, started with the file as its argument.
     #[serde(default)]
     editor_path: String,
+}
+fn default_github_host() -> String {
+    github::DEFAULT_HOST.into()
 }
 fn default_editor() -> String {
     "vscode".into()
@@ -97,6 +103,8 @@ fn save_settings(
         settings.git_executable = default_git();
     }
     settings.accent_color = normalize_accent(&settings.accent_color);
+    settings.github_host = github::normalize_host(&settings.github_host)?;
+    settings.github_client_id = settings.github_client_id.trim().to_owned();
     if !file_actions::EDITORS.contains(&settings.editor.as_str()) {
         settings.editor = default_editor();
     }
@@ -112,6 +120,7 @@ fn save_settings(
     .map_err(git::io_error)?;
     std::fs::rename(&temporary, directory.join("settings.json")).map_err(git::io_error)?;
     *state.git.executable.lock().map_err(git::io_error)? = settings.git_executable.clone();
+    github::set_host(&settings.github_host);
     *state.settings.lock().map_err(git::io_error)? = settings;
     Ok(())
 }
@@ -217,6 +226,31 @@ async fn mutate(
 }
 
 #[tauri::command]
+async fn compare(
+    state: State<'_, AppState>,
+    path: String,
+    base: String,
+    head: String,
+) -> Result<git::Comparison> {
+    let git = state.git.clone();
+    blocking(move || git.compare(&path, &base, &head)).await
+}
+#[tauri::command]
+async fn linked(state: State<'_, AppState>, path: String) -> Result<git::Linked> {
+    let git = state.git.clone();
+    blocking(move || git.linked(&path)).await
+}
+#[tauri::command]
+async fn signing(state: State<'_, AppState>) -> Result<git::Signing> {
+    let git = state.git.clone();
+    blocking(move || Ok(git.signing(&["--global"]))).await
+}
+#[tauri::command]
+async fn save_signing(state: State<'_, AppState>, signing: git::Signing) -> Result<()> {
+    let git = state.git.clone();
+    blocking(move || git.set_signing(&["--global"], &signing)).await
+}
+#[tauri::command]
 async fn create_repository(
     state: State<'_, AppState>,
     destination: String,
@@ -281,6 +315,22 @@ fn watch_repository(app: tauri::AppHandle, state: State<'_, AppState>, path: Str
 
 #[tauri::command]
 async fn github_begin(state: State<'_, AppState>) -> Result<github::DeviceLogin> {
+    // An Enterprise Server needs an OAuth app registered on that server.
+    if github::host() != github::DEFAULT_HOST {
+        let client_id = state
+            .settings
+            .lock()
+            .map_err(git::io_error)?
+            .github_client_id
+            .clone();
+        if client_id.is_empty() {
+            return Err(AppError::new(
+                "github_setup",
+                "Enter the client ID of an OAuth app on your GitHub Enterprise server, with device flow enabled.",
+            ));
+        }
+        return state.github.begin(client_id).await;
+    }
     // Public application identity is release configuration, never user-facing setup.
     let client_id = std::env::var("GITKITTEN_GITHUB_CLIENT_ID")
         .ok()
@@ -371,7 +421,8 @@ async fn github_remote(state: State<'_, AppState>, path: String) -> Result<Value
         for remote in git.text(&root, &["remote"])?.lines() {
             let url = git.text(&root, &["remote", "get-url", remote])?;
             if let Some((owner, repo)) = github::parse_remote(&url) {
-                return Ok(json!({"owner":owner,"repo":repo,"remote":remote}));
+                let web = format!("https://{}/{owner}/{repo}", github::host());
+                return Ok(json!({"owner":owner,"repo":repo,"remote":remote,"webUrl":web}));
             }
         }
         Ok(Value::Null)
@@ -404,7 +455,7 @@ async fn checkout_pr(
         if github::parse_remote(&url).is_none() {
             return Err(AppError::new(
                 "invalid_remote",
-                "Choose a GitHub.com remote.",
+                "Choose a remote on the GitHub server you signed in to.",
             ));
         }
         // Never reset an existing local PR branch; fetching only updates a remote-tracking ref.
@@ -436,14 +487,18 @@ async fn checkout_pr(
 #[tauri::command]
 fn open_url(url: String) -> Result<()> {
     let parsed = url::Url::parse(&url).map_err(git::io_error)?;
+    let host = parsed.host_str().map(|name| match parsed.port() {
+        Some(port) => format!("{name}:{port}"),
+        None => name.to_owned(),
+    });
     if parsed.scheme() != "https"
-        || parsed.host_str() != Some("github.com")
+        || (host.as_deref() != Some(github::DEFAULT_HOST) && host != Some(github::host()))
         || !parsed.username().is_empty()
         || parsed.password().is_some()
     {
         return Err(AppError::new(
             "invalid_url",
-            "Only HTTPS GitHub.com links can be opened.",
+            "Only HTTPS links to your GitHub server can be opened.",
         ));
     }
     open::that(url).map_err(git::io_error)
@@ -499,6 +554,9 @@ pub fn run() {
                     ..Default::default()
                 });
             settings.accent_color = normalize_accent(&settings.accent_color);
+            settings.github_host = github::normalize_host(&settings.github_host)
+                .unwrap_or_else(|_| default_github_host());
+            github::set_host(&settings.github_host);
             let git = Arc::new(GitService::new(settings.git_executable.clone()));
             let prompts = Arc::new(credentials::CredentialPrompts::default());
             // If the credential bridge cannot start, normal credential helpers still work.
@@ -529,6 +587,10 @@ pub fn run() {
             conflict_file,
             mutate,
             create_repository,
+            signing,
+            save_signing,
+            compare,
+            linked,
             watch_repository,
             github_begin,
             github_poll,

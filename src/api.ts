@@ -3,12 +3,15 @@ import type {
   Blame,
   Commit,
   CommitDetails,
+  Comparison,
   ConflictFile,
   Diff,
   Environment,
+  Linked,
   Mutation,
   RemoteStatus,
   Settings,
+  Signing,
   Snapshot,
   StashDetails,
 } from './types';
@@ -61,6 +64,14 @@ export const api = {
     invoke<ConflictFile>('conflict_file', { path, file }),
   mutate: (path: string, request: Mutation) => invoke<string>('mutate', { path, request }),
   watch: (path: string) => invoke<void>('watch_repository', { path }),
+  /** What `head` has that `base` lacks, and its changed files. */
+  compare: (path: string, base: string, head: string) =>
+    invoke<Comparison>('compare', { path, base, head }).then(sortFiles),
+  /** Linked worktrees, submodules and Git LFS status. */
+  linked: (path: string) => invoke<Linked>('linked', { path }),
+  /** Commit signing from the global Git configuration. */
+  signing: () => invoke<Signing>('signing'),
+  saveSigning: (signing: Signing) => invoke<void>('save_signing', { signing }),
   create: (destination: string, remote?: string) =>
     invoke<string>('create_repository', { destination, remote: remote || null }),
   github: <T>(resource: string, page = 1, owner?: string, repo?: string, number?: number) =>

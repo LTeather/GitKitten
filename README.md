@@ -144,10 +144,11 @@ commits, and search covers the loaded history. Text diff previews are limited to
 2 MB. Supported image formats have previews with a 10 MB limit per image; other
 binary files show an indicator. Non-UTF-8 filenames on Unix are not supported.
 
-Existing linked worktrees can be opened. Dedicated worktree, submodule and LFS
-management, interactive rebase, inline PR review comments and
-GitHub Enterprise are not implemented. Rebase is non-interactive and flattens merge
-commits. No force-push action is exposed; pushing a rewritten published branch
+Worktrees can be added, opened and removed; submodules can be updated and Git LFS
+files downloaded, but submodules are not managed one by one. GitHub Enterprise
+Server needs an OAuth app with device flow on that server, and shows avatars only
+from github.com. Only unpushed commits can have their messages edited. Interactive
+rebase is not implemented: rebase is non-interactive and flattens merge commits. No force-push action is exposed; pushing a rewritten published branch
 requires a terminal.
 Operations that cannot be continued in GitKitten need to be finished in a terminal
 or the tool that started them.

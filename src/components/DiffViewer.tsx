@@ -269,7 +269,11 @@ export function DiffViewer({
         <div>
           <strong>{selection.file.path}</strong>
           <span className="diff-subtitle">
-            {selection.source === 'commit' ? 'Committed changes' : `${selection.source} changes`}
+            {selection.source === 'commit'
+              ? 'Committed changes'
+              : selection.source === 'compare'
+                ? 'Compared changes'
+                : `${selection.source} changes`}
             <LineCounts additions={counts.additions} deletions={counts.deletions} />
           </span>
         </div>

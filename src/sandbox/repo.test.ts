@@ -394,3 +394,26 @@ it('undoes an unpushed commit, keeping its changes staged', () => {
   run(r, 'push', 'origin');
   expect(error(() => run(r, 'commit_undo', r.headOid()!))).toMatch(/already been pushed/);
 });
+
+it('rewords an older unpushed commit and keeps later ones', () => {
+  const r = repo();
+  commit(r, 'dog.txt', 'howl\n', 'two');
+  const two = r.headOid()!;
+  commit(r, 'cat.txt', 'meow\n', 'three');
+  r.worktree['dog.txt'] = 'edited\n';
+  r.mutate({ action: 'commit_reword', value: two, target: 'two, reworded' });
+  const log = r.history(10).map((item) => item.subject);
+  expect(log).toEqual(['three', 'two, reworded', 'base']);
+  expect(r.headTree()['cat.txt']).toBe('meow\n');
+  expect(r.worktree['dog.txt']).toBe('edited\n');
+  expect(error(() => r.mutate({ action: 'commit_reword', value: two, target: 'x' }))).toMatch(
+    /current branch's history/,
+  );
+
+  r.remote = { url: 'https://github.com/kitten/cat.git', refs: new Map() };
+  run(r, 'push', 'origin');
+  const tip = r.headOid()!;
+  expect(error(() => r.mutate({ action: 'commit_reword', value: tip, target: 'x' }))).toMatch(
+    /already been pushed/,
+  );
+});

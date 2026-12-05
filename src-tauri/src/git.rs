@@ -50,7 +50,7 @@ impl GitService {
         args: &[&str],
         index: Option<&Path>,
     ) -> Result<Vec<u8>> {
-        self.run_with_input_and_index(cwd, args, index, None, true)
+        self.run_with_input_and_index(cwd, args, index, None, true, &[])
     }
     pub(crate) fn run_with_input(
         &self,
@@ -58,7 +58,17 @@ impl GitService {
         args: &[&str],
         input: &[u8],
     ) -> Result<Vec<u8>> {
-        self.run_with_input_and_index(cwd, args, None, Some(input), true)
+        self.run_with_input_and_index(cwd, args, None, Some(input), true, &[])
+    }
+    /// Run with extra environment variables, such as a preserved author.
+    pub(crate) fn run_with_env(
+        &self,
+        cwd: &Path,
+        args: &[&str],
+        input: Option<&[u8]>,
+        env: &[(&str, &str)],
+    ) -> Result<Vec<u8>> {
+        self.run_with_input_and_index(cwd, args, None, input, true, env)
     }
     fn run_with_input_and_index(
         &self,
@@ -69,6 +79,7 @@ impl GitService {
         // Background work must never ask for credentials: without the bridge,
         // Git fails instead of prompting.
         prompt: bool,
+        env: &[(&str, &str)],
     ) -> Result<Vec<u8>> {
         let executable = self.executable.lock().map_err(io_error)?.clone();
         let mut command = Command::new(executable);
@@ -92,6 +103,7 @@ impl GitService {
         if let Some(index) = index {
             command.env("GIT_INDEX_FILE", index);
         }
+        command.envs(env.iter().copied());
         let askpass = if prompt {
             self.askpass.lock().map_err(io_error)?.clone()
         } else {
@@ -198,6 +210,7 @@ impl GitService {
                     None,
                     None,
                     false,
+                    &[],
                 )
                 .is_ok();
         }
@@ -475,6 +488,183 @@ impl GitService {
         let bytes = self.run(&root, &args)?;
         Ok(parse_history(&bytes))
     }
+    /// Compare `head` with `base` like a pull request would: the commits each
+    /// has that the other lacks, and the files `head` changed since they forked.
+    pub fn compare(&self, path: &str, base: &str, head: &str) -> Result<Comparison> {
+        let root = self.root(path)?;
+        validate_ref(base)?;
+        validate_ref(head)?;
+        let resolve = |name: &str| {
+            self.text(
+                &root,
+                &["rev-parse", "--verify", &format!("{name}^{{commit}}")],
+            )
+            .map_err(|_| AppError::new("invalid_ref", format!("{name} is not a branch or commit.")))
+        };
+        let base_oid = resolve(base)?;
+        let head_oid = resolve(head)?;
+        let commits = |range: &str| -> Result<Vec<Commit>> {
+            Ok(parse_history(&self.run(
+                &root,
+                &[
+                    "log",
+                    "--topo-order",
+                    "-z",
+                    "--format=%H%x00%P%x00%an%x00%ae%x00%aI%x00%s",
+                    "--max-count=500",
+                    range,
+                    "--",
+                ],
+            )?))
+        };
+        let ahead = commits(&format!("{base_oid}..{head_oid}"))?;
+        let behind = commits(&format!("{head_oid}..{base_oid}"))?;
+        // Unrelated histories have no merge base; nothing to diff then.
+        let merge_base = self
+            .text(&root, &["merge-base", &base_oid, &head_oid])
+            .ok()
+            .filter(|oid| !oid.is_empty());
+        let mut files = Vec::new();
+        if let Some(from) = &merge_base {
+            let names = self.run(
+                &root,
+                &[
+                    "diff",
+                    "--name-status",
+                    "--no-renames",
+                    "-z",
+                    from,
+                    &head_oid,
+                    "--",
+                ],
+            )?;
+            let fields: Vec<_> = names.split(|byte| *byte == 0).collect();
+            for pair in fields
+                .chunks(2)
+                .filter(|pair| pair.len() == 2 && !pair[1].is_empty())
+            {
+                files.push(FileChange {
+                    path: decode_path(pair[1])?,
+                    original_path: None,
+                    index: String::from_utf8_lossy(pair[0]).into(),
+                    worktree: " ".into(),
+                    additions: None,
+                    deletions: None,
+                });
+            }
+            if let Ok(stats) = self.run(
+                &root,
+                &[
+                    "diff",
+                    "--numstat",
+                    "--no-renames",
+                    "-z",
+                    from,
+                    &head_oid,
+                    "--",
+                ],
+            ) {
+                apply_line_stats(&mut files, &parse_numstat(&stats));
+            }
+        }
+        Ok(Comparison {
+            base: base_oid,
+            head: head_oid,
+            merge_base,
+            ahead,
+            behind,
+            files,
+        })
+    }
+    /// Linked worktrees, submodules and whether Git LFS is installed and used.
+    pub fn linked(&self, path: &str) -> Result<Linked> {
+        let root = self.root(path)?;
+        let listed = self.text(&root, &["worktree", "list", "--porcelain"])?;
+        let mut worktrees = parse_worktrees(&listed);
+        let here = std::fs::canonicalize(&root).ok();
+        for worktree in &mut worktrees {
+            worktree.current = std::fs::canonicalize(&worktree.path).ok() == here && here.is_some();
+        }
+        let submodules = if root.join(".gitmodules").exists() {
+            parse_submodules(&self.text(&root, &["submodule", "status", "--recursive"])?)
+        } else {
+            vec![]
+        };
+        let lfs = Lfs {
+            installed: self.run(&root, &["lfs", "version"]).is_ok(),
+            used: std::fs::read_to_string(root.join(".gitattributes"))
+                .is_ok_and(|text| text.contains("filter=lfs")),
+        };
+        Ok(Linked {
+            worktrees,
+            submodules,
+            lfs,
+        })
+    }
+    /// Add a working folder for a branch, creating the branch (from `start`,
+    /// or HEAD) when it does not exist yet. The folder must be new or empty.
+    fn worktree_add(
+        &self,
+        root: &Path,
+        folder: &str,
+        branch: &str,
+        start: Option<&str>,
+    ) -> Result<String> {
+        let target = Path::new(folder);
+        if !target.is_absolute() {
+            return Err(AppError::new(
+                "invalid_path",
+                "Choose a folder for the worktree.",
+            ));
+        }
+        if target.exists()
+            && std::fs::read_dir(target)
+                .map_err(io_error)?
+                .next()
+                .is_some()
+        {
+            return Err(AppError::new(
+                "invalid_path",
+                "Choose an empty folder for the worktree.",
+            ));
+        }
+        self.check_branch(root, branch)?;
+        let exists = self
+            .run(
+                root,
+                &["rev-parse", "--verify", &format!("refs/heads/{branch}")],
+            )
+            .is_ok();
+        let mut args = vec!["worktree", "add"];
+        if exists {
+            args.extend(["--", folder, branch]);
+        } else {
+            args.extend(["-b", branch, "--", folder]);
+            args.extend(start);
+        }
+        self.text(root, &args)
+    }
+    /// Remove a linked worktree's folder. Git refuses when it has changes, so
+    /// nothing uncommitted is lost; the main and open worktrees stay.
+    fn worktree_remove(&self, root: &Path, folder: &str) -> Result<String> {
+        let listed = self.text(root, &["worktree", "list", "--porcelain"])?;
+        let worktrees = parse_worktrees(&listed);
+        let here = std::fs::canonicalize(root).ok();
+        let worktree = worktrees
+            .iter()
+            .find(|worktree| worktree.path == folder)
+            .ok_or_else(|| AppError::new("invalid_request", "That worktree no longer exists."))?;
+        if worktree.main || std::fs::canonicalize(&worktree.path).ok() == here {
+            return Err(AppError::new(
+                "invalid_request",
+                "The main worktree and the one open here cannot be removed.",
+            ));
+        }
+        if worktree.prunable {
+            return self.text(root, &["worktree", "prune"]);
+        }
+        self.text(root, &["worktree", "remove", "--", folder])
+    }
     /// Squash a branch's changes into one new commit on the current branch,
     /// using the message Git prepares. Needs a clean tree, so the commit holds
     /// only the branch's changes; conflicts are left to resolve and commit.
@@ -677,6 +867,30 @@ impl GitService {
             )?;
             return Ok(diff_preview(&bytes));
         }
+        if source == "compare" {
+            // "<base>..<head>": the change from the merge base to the compared tip.
+            let range = oid.unwrap_or_default();
+            let (base, head) = range
+                .split_once("..")
+                .ok_or_else(|| AppError::new("invalid_request", "Choose what to compare."))?;
+            validate_oid(base)?;
+            validate_oid(head)?;
+            let literal = format!(":(literal){file}");
+            let bytes = self.run(
+                &root,
+                &[
+                    "diff",
+                    "--no-ext-diff",
+                    "--no-textconv",
+                    "--no-renames",
+                    base,
+                    head,
+                    "--",
+                    &literal,
+                ],
+            )?;
+            return Ok(diff_preview(&bytes));
+        }
         if let Some(mime) = crate::image_preview::mime_type(file) {
             return crate::image_preview::load(self, &root, file, source, oid, mime);
         }
@@ -815,6 +1029,15 @@ impl GitService {
             "conflict_resolve" | "conflict_take"
         ) {
             return crate::conflicts::resolve(self, &root, &snapshot, &request);
+        }
+        if request.action == "worktree_add" {
+            return self.worktree_add(&root, value, request.target.as_deref().unwrap_or(""), start);
+        }
+        if request.action == "worktree_remove" {
+            return self.worktree_remove(&root, value);
+        }
+        if request.action == "commit_reword" {
+            return self.reword(&root, value, request.target.as_deref().unwrap_or(""));
         }
         if request.action == "merge_squash" {
             return self.merge_squash(&root, &snapshot, value);
@@ -1044,6 +1267,10 @@ impl GitService {
                 validate_ref(value)?;
                 vec!["tag", "-d", value]
             }
+            // Check out every submodule at the commit the repository records.
+            "submodule_update" => vec!["submodule", "update", "--init", "--recursive"],
+            // Download the large files for the checked-out commit.
+            "lfs_pull" => vec!["lfs", "pull"],
             "fetch" => {
                 if value.is_empty() {
                     vec!["fetch", "--all", "--prune"]
@@ -1365,6 +1592,210 @@ impl GitService {
             ));
         }
         Ok(())
+    }
+    /// Give an unpushed commit on the current branch a new message. The commit
+    /// and every later commit descending from it are recreated with the same
+    /// trees, parents (rewritten), authors and messages, so the index and working
+    /// tree are untouched; only the branch moves, guarded by its old value.
+    fn reword(&self, root: &Path, oid: &str, message: &str) -> Result<String> {
+        validate_oid(oid)?;
+        if message.trim().is_empty() {
+            return Err(AppError::new(
+                "invalid_request",
+                "A commit message is required.",
+            ));
+        }
+        let branch = self
+            .text(root, &["symbolic-ref", "-q", "HEAD"])
+            .ok()
+            .filter(|name| name.starts_with("refs/heads/"))
+            .ok_or_else(|| {
+                AppError::new("invalid_request", "Check out a branch to edit its commits.")
+            })?;
+        let head = self.text(root, &["rev-parse", "--verify", "HEAD"])?;
+        if self
+            .run(root, &["merge-base", "--is-ancestor", oid, "HEAD"])
+            .is_err()
+        {
+            return Err(AppError::new(
+                "invalid_request",
+                "Choose a commit from the current branch's history.",
+            ));
+        }
+        let pushed = self.text(
+            root,
+            &[
+                "for-each-ref",
+                "--contains",
+                oid,
+                "--format=%(refname)",
+                "refs/remotes",
+            ],
+        )?;
+        if !pushed.is_empty() {
+            return Err(AppError::new(
+                "already_pushed",
+                "This commit has already been pushed. Changing its message would rewrite shared history.",
+            ));
+        }
+        let range = format!("{oid}..HEAD");
+        let later = self.text(
+            root,
+            &[
+                "rev-list",
+                "--topo-order",
+                "--reverse",
+                "--ancestry-path",
+                &range,
+            ],
+        )?;
+        let mut rewritten: HashMap<String, String> = HashMap::new();
+        let first = self.recommit(root, oid, Some(message), &rewritten)?;
+        rewritten.insert(oid.to_owned(), first);
+        for commit in later.lines().filter(|line| !line.is_empty()) {
+            let copy = self.recommit(root, commit, None, &rewritten)?;
+            rewritten.insert(commit.to_owned(), copy);
+        }
+        let new_head = rewritten.get(&head).cloned().ok_or_else(|| {
+            AppError::new(
+                "invalid_request",
+                "The branch moved. Refresh and try again.",
+            )
+        })?;
+        self.run(
+            root,
+            &[
+                "update-ref",
+                "-m",
+                "GitKitten: edit commit message",
+                &branch,
+                &new_head,
+                &head,
+            ],
+        )?;
+        Ok(String::new())
+    }
+    /// Copy one commit with its tree and author, mapping rewritten parents and
+    /// optionally replacing its message. Returns the new commit ID.
+    fn recommit(
+        &self,
+        root: &Path,
+        oid: &str,
+        message: Option<&str>,
+        rewritten: &HashMap<String, String>,
+    ) -> Result<String> {
+        let raw = self.run(root, &["cat-file", "commit", oid])?;
+        let raw = String::from_utf8_lossy(&raw);
+        let (headers, original) = raw.split_once("\n\n").unwrap_or((&raw, ""));
+        let header = |name: &str| -> Vec<String> {
+            headers
+                .lines()
+                .filter_map(|line| line.strip_prefix(name))
+                .map(str::to_owned)
+                .collect()
+        };
+        let tree = header("tree ").into_iter().next().unwrap_or_default();
+        let author = header("author ").into_iter().next().unwrap_or_default();
+        // "Name <email> 1700000000 +0100"
+        let (identity, date) = author
+            .rsplit_once('>')
+            .map(|(who, when)| (format!("{who}>"), when.trim().to_owned()))
+            .unwrap_or_default();
+        let (name, email) = identity
+            .rsplit_once(" <")
+            .map(|(name, email)| (name.to_owned(), email.trim_end_matches('>').to_owned()))
+            .unwrap_or_default();
+        let parents: Vec<String> = header("parent ")
+            .into_iter()
+            .map(|parent| rewritten.get(&parent).cloned().unwrap_or(parent))
+            .collect();
+        let mut args = vec!["commit-tree".to_owned(), tree];
+        for parent in parents {
+            args.push("-p".into());
+            args.push(parent);
+        }
+        args.extend(["-F".into(), "-".into()]);
+        let args: Vec<&str> = args.iter().map(String::as_str).collect();
+        let text = message.map_or_else(
+            || original.to_owned(),
+            |text| format!("{}\n", text.trim_end()),
+        );
+        let output = self.run_with_env(
+            root,
+            &args,
+            Some(text.as_bytes()),
+            &[
+                ("GIT_AUTHOR_NAME", &name),
+                ("GIT_AUTHOR_EMAIL", &email),
+                ("GIT_AUTHOR_DATE", &date),
+            ],
+        )?;
+        Ok(String::from_utf8_lossy(&output).trim().to_owned())
+    }
+    /// Read commit signing from the global Git configuration (`scope` is
+    /// `--global`, or `--file <path>` in tests).
+    pub fn signing(&self, scope: &[&str]) -> Signing {
+        let get = |key: &str| {
+            let mut args = vec!["config"];
+            args.extend_from_slice(scope);
+            args.extend(["--get", key]);
+            self.text(Path::new("."), &args).unwrap_or_default()
+        };
+        let format = get("gpg.format");
+        Signing {
+            enabled: matches!(
+                get("commit.gpgsign").to_ascii_lowercase().as_str(),
+                "true" | "yes" | "on" | "1"
+            ),
+            format: if format.is_empty() {
+                "openpgp".into()
+            } else {
+                format
+            },
+            key: get("user.signingkey"),
+        }
+    }
+    /// Turn commit signing on or off for every repository, with its format and key.
+    pub fn set_signing(&self, scope: &[&str], signing: &Signing) -> Result<()> {
+        if !SIGNING_FORMATS.contains(&signing.format.as_str()) {
+            return Err(AppError::new(
+                "invalid_request",
+                "Choose GPG, SSH or X.509 signing.",
+            ));
+        }
+        let key = signing.key.trim();
+        if key.len() > 4096 || key.chars().any(char::is_control) {
+            return Err(AppError::new(
+                "invalid_request",
+                "The signing key must be a single line.",
+            ));
+        }
+        if signing.enabled && signing.format == "ssh" && key.is_empty() {
+            return Err(AppError::new(
+                "invalid_request",
+                "SSH signing needs a key: the path of your public key, such as ~/.ssh/id_ed25519.pub.",
+            ));
+        }
+        let set = |name: &str, value: &str| {
+            let mut args = vec!["config"];
+            args.extend_from_slice(scope);
+            args.extend([name, value]);
+            self.run(Path::new("."), &args).map(|_| ())
+        };
+        set("gpg.format", &signing.format)?;
+        if key.is_empty() {
+            let mut args = vec!["config"];
+            args.extend_from_slice(scope);
+            args.extend(["--unset", "user.signingkey"]);
+            // Already unset is fine.
+            let _ = self.run(Path::new("."), &args);
+        } else {
+            set("user.signingkey", key)?;
+        }
+        set(
+            "commit.gpgsign",
+            if signing.enabled { "true" } else { "false" },
+        )
     }
     /// A remote name must be usable as `refs/remotes/<name>/...`.
     fn check_remote_name(&self, root: &Path, value: &str) -> Result<()> {
@@ -1729,6 +2160,69 @@ pub struct BlameLine {
     oid: String,
     text: String,
 }
+/// Two branches compared: commits only `head` has (ahead), commits only
+/// `base` has (behind), and the files `head` changed since the merge base.
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Comparison {
+    pub base: String,
+    pub head: String,
+    pub merge_base: Option<String>,
+    pub ahead: Vec<Commit>,
+    pub behind: Vec<Commit>,
+    pub files: Vec<FileChange>,
+}
+/// A repository's other working folders: linked worktrees, submodules and LFS.
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Linked {
+    pub worktrees: Vec<Worktree>,
+    pub submodules: Vec<Submodule>,
+    pub lfs: Lfs,
+}
+#[derive(Debug, Serialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct Worktree {
+    pub path: String,
+    pub head: Option<String>,
+    /// Checked-out branch, without `refs/heads/`; none when detached.
+    pub branch: Option<String>,
+    /// The repository's main working tree, which cannot be removed.
+    pub main: bool,
+    /// The working tree GitKitten has open.
+    pub current: bool,
+    pub locked: bool,
+    /// Its folder is gone; `git worktree prune` would forget it.
+    pub prunable: bool,
+}
+#[derive(Debug, Serialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct Submodule {
+    pub path: String,
+    pub oid: String,
+    /// `ready`, `uninitialized`, `changed` (checked out at another commit) or `conflict`.
+    pub state: String,
+}
+#[derive(Debug, Serialize, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct Lfs {
+    /// Whether the `git lfs` extension is installed.
+    pub installed: bool,
+    /// Whether `.gitattributes` routes any files through LFS.
+    pub used: bool,
+}
+/// How Git signs new commits, from the user's global Git configuration.
+#[derive(Debug, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct Signing {
+    pub enabled: bool,
+    /// `openpgp` (GPG), `ssh` or `x509`.
+    pub format: String,
+    /// `user.signingkey`: a GPG key ID, or an SSH public key or its file.
+    pub key: String,
+}
+pub const SIGNING_FORMATS: [&str; 3] = ["openpgp", "ssh", "x509"];
+
 #[derive(Debug, Serialize)]
 pub struct Blame {
     lines: Vec<BlameLine>,
@@ -1777,6 +2271,62 @@ fn parse_blame(text: &str) -> Blame {
     blame
 }
 
+/// Read `git worktree list --porcelain`: blocks of `key value` lines.
+fn parse_worktrees(text: &str) -> Vec<Worktree> {
+    let mut worktrees: Vec<Worktree> = Vec::new();
+    for line in text.lines() {
+        let (key, rest) = line.split_once(' ').unwrap_or((line, ""));
+        if key == "worktree" {
+            worktrees.push(Worktree {
+                path: rest.to_owned(),
+                head: None,
+                branch: None,
+                main: worktrees.is_empty(),
+                current: false,
+                locked: false,
+                prunable: false,
+            });
+            continue;
+        }
+        let Some(worktree) = worktrees.last_mut() else {
+            continue;
+        };
+        match key {
+            "HEAD" => worktree.head = Some(rest.to_owned()),
+            "branch" => {
+                worktree.branch = Some(rest.trim_start_matches("refs/heads/").to_owned());
+            }
+            "locked" => worktree.locked = true,
+            "prunable" => worktree.prunable = true,
+            _ => {}
+        }
+    }
+    worktrees
+}
+/// Read `git submodule status`: a state character, the commit, the path and
+/// an optional `(description)`.
+fn parse_submodules(text: &str) -> Vec<Submodule> {
+    text.lines()
+        .filter_map(|line| {
+            let state = match line.chars().next()? {
+                '-' => "uninitialized",
+                '+' => "changed",
+                'U' => "conflict",
+                _ => "ready",
+            };
+            let (oid, rest) = line.get(1..)?.split_once(' ')?;
+            let path = match rest.rfind(" (") {
+                Some(at) if rest.ends_with(')') => &rest[..at],
+                _ => rest,
+            };
+            Some(Submodule {
+                path: path.to_owned(),
+                oid: oid.to_owned(),
+                state: state.to_owned(),
+            })
+        })
+        .collect()
+}
 fn parse_history(bytes: &[u8]) -> Vec<Commit> {
     let fields: Vec<_> = bytes.split(|b| *b == 0).collect();
     fields
@@ -2997,6 +3547,302 @@ b
         assert_eq!(undo(&second).unwrap_err().code, "already_pushed");
     }
 
+    #[test]
+    fn adds_and_removes_worktrees_and_updates_submodules() {
+        let (dir, git) = repo();
+        let path = dir.path().to_str().unwrap();
+        std::fs::write(dir.path().join("cat"), "one").unwrap();
+        git.run(dir.path(), &["add", "cat"]).unwrap();
+        git.run(dir.path(), &["commit", "-m", "one"]).unwrap();
+        let linked = git.linked(path).unwrap();
+        assert_eq!(linked.worktrees.len(), 1);
+        assert!(linked.worktrees[0].main && linked.worktrees[0].current);
+        assert_eq!(linked.worktrees[0].branch.as_deref(), Some("main"));
+        assert!(linked.submodules.is_empty() && !linked.lfs.used);
+
+        // A new branch in a new folder, then an existing branch.
+        let outside = tempfile::tempdir().unwrap();
+        let folder = outside.path().join("feature");
+        let folder = folder.to_str().unwrap();
+        let add = |folder: &str, branch: &str| {
+            let mut request = request("worktree_add", Some(folder), &[]);
+            request.target = Some(branch.into());
+            git.mutate(path, request)
+        };
+        add(folder, "feature").unwrap();
+        assert!(Path::new(folder).join("cat").exists());
+        let worktrees = git.linked(path).unwrap().worktrees;
+        let added = worktrees.iter().find(|w| !w.main).unwrap();
+        assert_eq!(added.branch.as_deref(), Some("feature"));
+        assert!(!added.current);
+        // Refused: relative or non-empty folders, and a branch already checked out.
+        assert_eq!(add("relative", "x").unwrap_err().code, "invalid_path");
+        assert_eq!(add(folder, "y").unwrap_err().code, "invalid_path");
+        let other = outside.path().join("other");
+        assert!(add(other.to_str().unwrap(), "main").is_err());
+        // The main worktree cannot be removed; a dirty one is kept by Git.
+        let main = worktrees.iter().find(|w| w.main).unwrap().path.clone();
+        let remove = |folder: &str| git.mutate(path, request("worktree_remove", Some(folder), &[]));
+        assert_eq!(remove(&main).unwrap_err().code, "invalid_request");
+        std::fs::write(Path::new(folder).join("cat"), "edited").unwrap();
+        assert!(remove(&added.path).is_err());
+        std::fs::write(Path::new(folder).join("cat"), "one").unwrap();
+        remove(&added.path).unwrap();
+        assert!(!Path::new(folder).exists());
+        assert_eq!(git.linked(path).unwrap().worktrees.len(), 1);
+
+        // A submodule, cloned uninitialized, then updated.
+        let (library, _) = repo();
+        std::fs::write(library.path().join("lib"), "code").unwrap();
+        git.run(library.path(), &["add", "lib"]).unwrap();
+        git.run(library.path(), &["commit", "-m", "lib"]).unwrap();
+        git.run(dir.path(), &["config", "protocol.file.allow", "always"])
+            .unwrap();
+        git.run(
+            dir.path(),
+            &[
+                "-c",
+                "protocol.file.allow=always",
+                "submodule",
+                "add",
+                library.path().to_str().unwrap(),
+                "vendor/lib",
+            ],
+        )
+        .unwrap();
+        git.run(dir.path(), &["commit", "-m", "add lib"]).unwrap();
+        let submodules = git.linked(path).unwrap().submodules;
+        assert_eq!(submodules.len(), 1);
+        assert_eq!(submodules[0].path, "vendor/lib");
+        assert_eq!(submodules[0].state, "ready");
+        git.run(dir.path(), &["submodule", "deinit", "--all"])
+            .unwrap();
+        assert_eq!(
+            git.linked(path).unwrap().submodules[0].state,
+            "uninitialized"
+        );
+        git.mutate(path, request("submodule_update", None, &[]))
+            .unwrap();
+        assert_eq!(git.linked(path).unwrap().submodules[0].state, "ready");
+        assert!(dir.path().join("vendor/lib/lib").exists());
+    }
+    #[test]
+    fn parses_worktree_and_submodule_listings() {
+        let worktrees = parse_worktrees(
+            "worktree C:/code/app\nHEAD abc\nbranch refs/heads/main\n\nworktree C:/code/app 2\nHEAD def\ndetached\nlocked\nprunable gitdir file points to non-existent location\n",
+        );
+        assert_eq!(worktrees.len(), 2);
+        assert_eq!(worktrees[1].path, "C:/code/app 2");
+        assert!(!worktrees[1].main && worktrees[1].locked && worktrees[1].prunable);
+        assert_eq!(worktrees[1].branch, None);
+        let submodules = parse_submodules(
+            " 1111111111111111111111111111111111111111 lib/a (v1.0)\n-2222222222222222222222222222222222222222 lib/b c\n+3333333333333333333333333333333333333333 lib/c (heads/main)\n",
+        );
+        let summary: Vec<_> = submodules
+            .iter()
+            .map(|s| (s.path.as_str(), s.state.as_str()))
+            .collect();
+        assert_eq!(
+            summary,
+            [
+                ("lib/a", "ready"),
+                ("lib/b c", "uninitialized"),
+                ("lib/c", "changed")
+            ]
+        );
+    }
+    #[test]
+    fn compares_branches_like_a_pull_request() {
+        let (dir, git) = repo();
+        let path = dir.path().to_str().unwrap();
+        let commit = |name: &str, text: &str| {
+            std::fs::write(dir.path().join(name), text).unwrap();
+            git.run(dir.path(), &["add", name]).unwrap();
+            git.run(dir.path(), &["commit", "-m", text]).unwrap();
+        };
+        commit("cat", "one\n");
+        git.run(dir.path(), &["switch", "-c", "feature"]).unwrap();
+        commit("dog", "woof\n");
+        commit("cat", "one\ntwo\n");
+        git.run(dir.path(), &["switch", "main"]).unwrap();
+        commit("bird", "tweet\n");
+
+        let compared = git.compare(path, "main", "feature").unwrap();
+        let subjects = |commits: &[Commit]| -> Vec<String> {
+            commits
+                .iter()
+                .map(|commit| commit.subject.clone())
+                .collect()
+        };
+        assert_eq!(
+            subjects(&compared.ahead),
+            ["one\ntwo".replace('\n', " "), "woof".into()]
+        );
+        assert_eq!(subjects(&compared.behind), ["tweet"]);
+        // Only the feature's own changes, not main's bird.
+        let files: Vec<_> = compared
+            .files
+            .iter()
+            .map(|file| (file.path.as_str(), file.index.as_str(), file.additions))
+            .collect();
+        assert_eq!(files, [("cat", "M", Some(1)), ("dog", "A", Some(1))]);
+        let range = format!("{}..{}", compared.merge_base.unwrap(), compared.head);
+        let diff = git.diff(path, "cat", "compare", Some(&range)).unwrap();
+        assert!(diff.text.contains("+two"));
+        assert!(git
+            .diff(path, "cat", "compare", Some("main..feature"))
+            .is_err());
+        assert_eq!(
+            git.compare(path, "main", "missing").unwrap_err().code,
+            "invalid_ref"
+        );
+        assert!(git.compare(path, "main", "--output=x").is_err());
+    }
+    #[test]
+    fn signing_settings_round_trip_through_a_config_file() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("gitconfig");
+        std::fs::write(&file, "").unwrap();
+        let file = file.to_str().unwrap();
+        let scope = ["--file", file];
+        let git = GitService::new("git".into());
+        assert_eq!(
+            git.signing(&scope),
+            Signing {
+                enabled: false,
+                format: "openpgp".into(),
+                key: String::new()
+            }
+        );
+        let ssh = Signing {
+            enabled: true,
+            format: "ssh".into(),
+            key: " ~/.ssh/id_ed25519.pub ".into(),
+        };
+        git.set_signing(&scope, &ssh).unwrap();
+        assert_eq!(
+            git.signing(&scope),
+            Signing {
+                key: "~/.ssh/id_ed25519.pub".into(),
+                ..ssh
+            }
+        );
+        // Turning it off keeps the format; an empty key is removed.
+        git.set_signing(
+            &scope,
+            &Signing {
+                enabled: false,
+                format: "ssh".into(),
+                key: String::new(),
+            },
+        )
+        .unwrap();
+        let off = git.signing(&scope);
+        assert!(!off.enabled && off.key.is_empty() && off.format == "ssh");
+        // Invalid requests change nothing.
+        let invalid = |format: &str, key: &str| {
+            git.set_signing(
+                &scope,
+                &Signing {
+                    enabled: true,
+                    format: format.into(),
+                    key: key.into(),
+                },
+            )
+            .unwrap_err()
+            .code
+        };
+        assert_eq!(invalid("pgp", "ABC"), "invalid_request");
+        assert_eq!(invalid("ssh", ""), "invalid_request");
+        assert_eq!(invalid("openpgp", "ABC\nevil"), "invalid_request");
+        assert!(!git.signing(&scope).enabled);
+    }
+    #[test]
+    fn rewords_an_older_unpushed_commit_and_keeps_later_ones() {
+        let (dir, git) = repo();
+        let path = dir.path().to_str().unwrap();
+        let head = || git.text(dir.path(), &["rev-parse", "HEAD"]).unwrap();
+        let commit = |name: &str, text: &str| {
+            std::fs::write(dir.path().join(name), text).unwrap();
+            git.mutate(path, request("stage", None, &[name])).unwrap();
+            git.mutate(path, request("commit", Some(text), &[]))
+                .unwrap();
+            head()
+        };
+        let reword = |oid: &str, message: &str| {
+            let mut request = request("commit_reword", Some(oid), &[]);
+            request.target = Some(message.into());
+            git.mutate(path, request)
+        };
+        let first = commit("cat", "one");
+        // Published history cannot be reworded.
+        let remote = tempfile::tempdir().unwrap();
+        git.run(remote.path(), &["init", "--bare"]).unwrap();
+        git.run(
+            dir.path(),
+            &["remote", "add", "origin", remote.path().to_str().unwrap()],
+        )
+        .unwrap();
+        git.run(dir.path(), &["push", "-u", "origin", "main"])
+            .unwrap();
+        assert_eq!(reword(&first, "x").unwrap_err().code, "already_pushed");
+
+        let second = commit("dog", "two");
+        // A different author, so authorship is seen to survive the rewrite.
+        std::fs::write(dir.path().join("bird"), "three").unwrap();
+        git.run(dir.path(), &["add", "bird"]).unwrap();
+        git.run(
+            dir.path(),
+            &[
+                "commit",
+                "-m",
+                "three\n\nwith a body",
+                "--author",
+                "Tabby <tabby@example.com>",
+                "--date",
+                "2001-02-03T04:05:06+01:00",
+            ],
+        )
+        .unwrap();
+        // Uncommitted work is left exactly as it was.
+        std::fs::write(dir.path().join("cat"), "edited").unwrap();
+        std::fs::write(dir.path().join("new"), "untracked").unwrap();
+
+        reword(&second, "two, reworded\n\nNow with a description").unwrap();
+        assert_eq!(
+            git.text(dir.path(), &["log", "--format=%B%x00", "-n", "3"])
+                .unwrap(),
+            "three\n\nwith a body\n\x00\ntwo, reworded\n\nNow with a description\n\x00\none\n\x00"
+        );
+        assert_eq!(
+            git.text(
+                dir.path(),
+                &["log", "-1", "--format=%an <%ae> %ad", "--date=iso-strict"]
+            )
+            .unwrap(),
+            "Tabby <tabby@example.com> 2001-02-03T04:05:06+01:00"
+        );
+        // The pushed commit is shared; trees are unchanged.
+        assert_eq!(
+            git.text(dir.path(), &["rev-parse", "HEAD~2"]).unwrap(),
+            first
+        );
+        assert_eq!(
+            git.text(dir.path(), &["ls-tree", "--name-only", "HEAD"])
+                .unwrap(),
+            "bird\ncat\ndog"
+        );
+        let files = git.snapshot(path).unwrap().files;
+        assert_eq!(files.len(), 2);
+        assert_eq!(
+            std::fs::read_to_string(dir.path().join("cat")).unwrap(),
+            "edited"
+        );
+
+        // The old commit is no longer on the branch, and messages are required.
+        assert_eq!(reword(&second, "x").unwrap_err().code, "invalid_request");
+        assert_eq!(reword(&head(), "  ").unwrap_err().code, "invalid_request");
+    }
     #[test]
     fn amends_the_unpushed_tip_and_resets_to_earlier_commits() {
         let (dir, git) = repo();

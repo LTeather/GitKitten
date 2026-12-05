@@ -4,6 +4,8 @@ import { useState } from 'react';
 import { open } from '@tauri-apps/plugin-dialog';
 import { Github } from 'lucide-react';
 import { SettingsSection } from './SettingsSection';
+import { CommitSigning } from './CommitSigning';
+import { GitHubServer } from './GitHubServer';
 import { EDITORS } from '../editors';
 import type { GitHubAuth } from '../hooks/useGitHubAuth';
 import { errorMessage, type Appearance, type Settings } from '../types';
@@ -16,6 +18,8 @@ interface Props {
   onSave: (settings: Settings) => Promise<void>;
   /** Save just the editor choice, apart from unsaved Git edits. */
   onSaveEditor: (editor: string, editorPath: string) => Promise<void>;
+  /** Save the GitHub server to sign in to. */
+  onSaveGitHubServer: (host: string, clientId: string) => Promise<void>;
   onSaveAppearance: (appearance: Appearance) => Promise<void>;
   onError: (message: string) => void;
 }
@@ -28,6 +32,7 @@ export function SettingsPanel({
   onSaveAppearance,
   onError,
   onSaveEditor,
+  onSaveGitHubServer,
 }: Props) {
   const [settings, setSettings] = useState(initial);
   const [busy, setBusy] = useState(false);
@@ -42,6 +47,15 @@ export function SettingsPanel({
       {/* Both start folded, except when they need attention: signed out, or no Git. */}
       <SettingsSection title="GitHub account" icon={<Github size={17} />} open={!auth.account}>
         <GitHubConnection auth={auth} />
+        {!auth.checking && !auth.login && (
+          <GitHubServer
+            host={initial.githubHost || 'github.com'}
+            clientId={initial.githubClientId}
+            signedIn={!!auth.account}
+            onSave={onSaveGitHubServer}
+            onError={onError}
+          />
+        )}
         <small>Tokens stay in your OS credential vault.</small>
       </SettingsSection>
       <SettingsSection title="Git executable" open={!gitVersion}>
@@ -152,6 +166,7 @@ export function SettingsPanel({
           </button>
         </div>
       </SettingsSection>
+      <CommitSigning onError={onError} />
       <UpdateSettings />
       <footer className="settings-about">
         <div className="brand">

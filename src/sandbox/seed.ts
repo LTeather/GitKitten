@@ -273,6 +273,17 @@ export function createSandbox(): Sandbox {
         merged: false,
         updated: ago(0, 20),
         reviews: [],
+        comments: [
+          {
+            id: 1,
+            body: 'Teal reads nicely against the dark board.',
+            path: 'src/styles/terminal.css',
+            line: 7,
+            side: 'RIGHT',
+            user: { login: 'tabby-reviewer' },
+            created_at: new Date(ago(0, 19)).toISOString(),
+          },
+        ],
       },
       {
         number: 15,
