@@ -3191,6 +3191,10 @@ span.line-toggle {
   border-top: 1px solid var(--line);
   margin: 6px 0;
 }
+.repo-picker .menu-divider {
+  margin: 8px 0;
+  border-top-color: var(--tone-51617c);
+}
 .switch-options {
   display: grid;
   margin: 16px 24px;
@@ -3714,6 +3718,7 @@ button.blame-commit:hover {
   display: flex;
   align-items: center;
   gap: 10px;
+  width: 100%;
 }
 .recent-menu-item > span:first-child {
   min-width: 0;

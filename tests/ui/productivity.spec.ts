@@ -163,6 +163,16 @@ for (const theme of ['light', 'dark'] as const) {
     await openSample(page);
     await expect(page.locator('html')).toHaveAttribute('data-theme', theme);
     await page.locator('.repo-picker summary').click();
+    await expect(page.locator('.repo-picker .menu-group-label')).toHaveText('Repositories');
+    const repositoryRow = page.locator('.repo-picker .recent-menu-item').first();
+    const groupBox = await page.locator('.repo-picker .repository-group').first().boundingBox();
+    const rowBox = await repositoryRow.boundingBox();
+    expect(rowBox!.width).toBeCloseTo(groupBox!.width, 0);
+    await repositoryRow.hover({ position: { x: rowBox!.width - 8, y: rowBox!.height / 2 } });
+    await page.screenshot({ path: `test-results/repository-menu-${theme}.png` });
+    await repositoryRow.click({ position: { x: rowBox!.width - 8, y: rowBox!.height / 2 } });
+    await expect(page.locator('.repo-picker')).not.toHaveAttribute('open');
+    await page.locator('.repo-picker summary').click();
     await page.getByRole('button', { name: 'Workspaces…' }).click();
     const dialog = page.getByRole('dialog', { name: 'Repository workspaces' });
     await dialog.getByRole('textbox', { name: 'New workspace name' }).fill('Airport');

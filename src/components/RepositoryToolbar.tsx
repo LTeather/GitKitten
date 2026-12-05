@@ -210,9 +210,9 @@ export function RepositoryToolbar({
               aria-label={group.name ? `${group.name} workspace` : 'Other repositories'}
             >
               <hr className="menu-divider" />
-              {(groups.length > 1 || group.name) && (
-                <small className="menu-group-label">{group.name ?? 'Other'}</small>
-              )}
+              <small className="menu-group-label">
+                {group.name ?? (groups.length > 1 ? 'Other repositories' : 'Repositories')}
+              </small>
               {group.paths.map((path) => (
                 <button
                   key={path}
