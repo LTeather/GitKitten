@@ -72,7 +72,9 @@ continue the operation. Changes on disk since opening block a stale save. Binary
 symlinked or oversized files use whole-version choices or an external merge tool.
 Merge can be continued/aborted; rebase, cherry-pick and revert also support skip.
 Choose **Three-way view** to inspect the base, current and incoming file versions
-and edit the resolved result underneath. Remove all conflict markers before saving.
+and edit the resolved result underneath. All four panes use syntax highlighting
+and line numbers; large or unrecognized files fall back to plain text. Remove all
+conflict markers before saving.
 The same stale-file checks apply to both editor views.
 
 ## GitHub and linked repositories

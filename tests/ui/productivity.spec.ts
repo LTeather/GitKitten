@@ -107,14 +107,18 @@ test('edits a three-way merge result and records the operation', async ({ page }
   await page.getByRole('button', { name: 'src/components/FlightBoard.tsx', exact: true }).click();
   const editor = page.getByRole('region', { name: 'Conflict editor' });
   await editor.getByRole('button', { name: 'Three-way view' }).click();
-  const current = await editor
-    .getByRole('region', { name: 'current version', exact: true })
-    .locator('pre')
-    .textContent();
   await expect(editor.getByRole('region', { name: 'base version', exact: true })).toBeVisible();
+  for (const side of ['base', 'current', 'incoming']) {
+    const source = editor.getByRole('region', { name: `${side} version`, exact: true });
+    await expect(source.locator('.hljs-keyword').first()).toBeVisible();
+    await expect(source.locator('.line-number').first()).toHaveText('1');
+  }
   const result = editor.getByRole('textbox', { name: /Resolved contents/ });
   await expect(editor.getByRole('button', { name: 'Save and mark resolved' })).toBeDisabled();
-  await result.fill(current!);
+  await result.fill(
+    '// The resolved departure board\nexport const FlightBoard = () => <section>Resolved departures</section>;\n',
+  );
+  await expect(editor.locator('.code-editor-highlight .hljs-keyword').first()).toBeVisible();
   await page.screenshot({ path: 'test-results/productivity-merge.png' });
   await editor.getByRole('button', { name: 'Save and mark resolved' }).click();
   await expect(editor).toBeHidden();

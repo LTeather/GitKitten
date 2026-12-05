@@ -9,6 +9,8 @@ import {
   type ConflictBlock,
 } from '../conflicts';
 import { errorMessage, type ConflictFile, type Mutation } from '../types';
+import { CodeEditor } from './CodeEditor';
+import { MergeSource } from './MergeSource';
 
 interface Props {
   path: string;
@@ -161,19 +163,18 @@ export function ConflictEditor({ path, busy, load, onMutate, onConfirm, onClose 
               {(['base', 'current', 'incoming'] as const).map((side) => (
                 <section key={side} aria-label={`${side} version`}>
                   <h3>{side === 'base' ? 'Base' : side === 'current' ? 'Current' : 'Incoming'}</h3>
-                  <pre>{file.versions?.[side] ?? '(absent, binary or over the preview limit)'}</pre>
+                  <MergeSource path={path} text={file.versions?.[side] ?? null} />
                 </section>
               ))}
             </div>
             <label htmlFor="merge-result">Resolved result</label>
-            <textarea
+            <CodeEditor
               id="merge-result"
-              className="conflict-manual"
-              aria-label={`Resolved contents of ${path}`}
+              path={path}
+              label={`Resolved contents of ${path}`}
               value={result ?? ''}
-              spellCheck={false}
               disabled={disabled}
-              onChange={(event) => setManual(event.target.value)}
+              onChange={setManual}
             />
             {markersLeft && (
               <p>
@@ -189,13 +190,12 @@ export function ConflictEditor({ path, busy, load, onMutate, onConfirm, onClose 
                 The conflict markers in this file could not be read automatically. Edit it by hand.
               </div>
             )}
-            <textarea
-              className="conflict-manual"
-              aria-label={`Resolved contents of ${path}`}
-              spellCheck={false}
+            <CodeEditor
+              path={path}
+              label={`Resolved contents of ${path}`}
               value={manual}
               disabled={disabled}
-              onChange={(event) => setManual(event.target.value)}
+              onChange={setManual}
             />
           </>
         ) : segments ? (
