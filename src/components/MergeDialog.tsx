@@ -1,7 +1,14 @@
 import { useEffect, useRef, useState } from 'react';
-import { Check, ChevronDown } from 'lucide-react';
+import { AlertTriangle, Check, CheckCircle2, ChevronDown, LoaderCircle } from 'lucide-react';
 import { api } from '../api';
-import { errorMessage, shortRef, type Mutation, type Reference, type Snapshot } from '../types';
+import {
+  errorMessage,
+  shortRef,
+  type MergePreflight,
+  type Mutation,
+  type Reference,
+  type Snapshot,
+} from '../types';
 import { BranchFilter, BranchList } from './BranchPicker';
 import { Modal } from './Modal';
 
@@ -73,6 +80,29 @@ export function MergeDialog({ snapshot, busy, onMutate, onClose }: Props) {
     };
   }, [snapshot.root, selected?.name, tip, head]);
 
+  // Preview conflicts between the committed tips; never touches refs, index or files.
+  const previewKey = selected ? JSON.stringify([snapshot.root, selected.name, tip, head]) : '';
+  const [preview, setPreview] = useState<{
+    key: string;
+    value?: MergePreflight;
+    error?: string;
+  } | null>(null);
+  useEffect(() => {
+    if (!selected || !tip || !head || snapshot.operation) return;
+    let current = true;
+    api
+      .mergePreflight(snapshot.root, selected.name)
+      .then((value) => {
+        if (current && value.head === head && value.target === tip)
+          setPreview({ key: previewKey, value });
+      })
+      .catch((error) => current && setPreview({ key: previewKey, error: errorMessage(error) }));
+    return () => {
+      current = false;
+    };
+  }, [previewKey, snapshot.operation]);
+  const shownPreview = preview?.key === previewKey ? preview : null;
+
   async function merge() {
     if (!selected) return;
     setMerging(true);
@@ -133,6 +163,9 @@ export function MergeDialog({ snapshot, busy, onMutate, onClose }: Props) {
             </>
           )}
         </p>
+        {selected && count?.status === 'ready' && !upToDate && (
+          <MergePreview preview={shownPreview} blocked={!!snapshot.operation} />
+        )}
         <div
           className="merge-split"
           onBlur={(event) => {
@@ -212,5 +245,64 @@ export function MergeDialog({ snapshot, busy, onMutate, onClose }: Props) {
         </div>
       </div>
     </Modal>
+  );
+}
+
+/** Whether the chosen branch's committed tip merges cleanly into the current one. */
+function MergePreview({
+  preview,
+  blocked,
+}: {
+  preview: { value?: MergePreflight; error?: string } | null;
+  blocked: boolean;
+}) {
+  const conflicts = preview?.value && !preview.value.clean ? preview.value : null;
+  return (
+    <section
+      className={`merge-preview${conflicts ? ' merge-risk' : preview?.value ? ' merge-clean' : ''}`}
+      aria-label="Merge preview"
+      aria-live="polite"
+    >
+      <div className="merge-preview-line">
+        {blocked ? (
+          <span>Finish the current operation to preview conflicts.</span>
+        ) : preview?.error ? (
+          <span data-tooltip={preview.error}>Conflict preview unavailable.</span>
+        ) : !preview?.value ? (
+          <>
+            <LoaderCircle size={14} className="spinning" />
+            <span>Checking for conflicts…</span>
+          </>
+        ) : conflicts ? (
+          <>
+            <AlertTriangle size={14} />
+            <span>
+              <strong>
+                {conflicts.count} conflicting {conflicts.count === 1 ? 'file' : 'files'}
+              </strong>{' '}
+              will need resolving.
+            </span>
+          </>
+        ) : (
+          <>
+            <CheckCircle2 size={14} />
+            <span>No conflicts. This can be merged automatically.</span>
+          </>
+        )}
+      </div>
+      {conflicts && (
+        <details>
+          <summary>Show files</summary>
+          <ul>
+            {conflicts.files.map((file) => (
+              <li key={file}>{file}</li>
+            ))}
+          </ul>
+          {conflicts.count > conflicts.files.length && (
+            <p>Showing the first {conflicts.files.length} files.</p>
+          )}
+        </details>
+      )}
+    </section>
   );
 }

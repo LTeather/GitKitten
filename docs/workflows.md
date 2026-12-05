@@ -46,11 +46,10 @@ the merge base. Drag a commit onto the current branch to cherry-pick, or drag a
 branch to merge; the app asks before running either action.
 
 File history follows renames from HEAD or the selected branch, using Git's rename
-detection. The **Merge preview** bar checks the selected target against your current
-committed tip. It defaults to the remote default branch when available; choose
-another local/remote branch or **Off**, remembered per repository. Conflicts list
-affected files; **Compare** opens the branch comparison. Checks refresh when either
-tip changes or through the refresh button. Local edits are excluded. This preview
+detection. After you pick a branch in the **Merge** dialog, a preview above the
+merge button checks it against your current committed tip and reports either a
+clean merge or the conflicting files. It rechecks when either tip changes. Local
+edits are excluded. This preview
 needs Git 2.38+ and may create unreachable Git objects, but does not change refs,
 working files, the index or operation state. Finish active operations first.
 
@@ -125,16 +124,18 @@ the Git LFS executable.
 
 ## Projects and activity
 
-Opened repositories appear in the tab bar; closing a tab keeps its repository on
-disk. **Workspaces…** groups recent repositories into named local workspaces. Open
-a workspace's tabs or fetch all its repositories. Workspace fetch updates remote
+Switch repositories from the **Current repository** menu. **Workspaces…** in that
+menu groups recent repositories into named local workspaces. When the current
+repository belongs to a workspace, the menu lists that workspace's repositories
+first, then the other recent repositories. Fetch all of a workspace's repositories
+from the Workspaces dialog. Workspace fetch updates remote
 references and never pulls working files. A failed fetch is reported and the
 remaining repositories are still fetched.
 
-The toolbar's **Activity log** shows the latest 200 Git operations, including failed
+The account menu's **Activity log** shows the latest 200 Git operations, including failed
 operations and hook output. Operation metadata persists on this device; detailed
 output stays in memory for the current session. Clear the log from its dialog.
-**Open terminal** launches an external terminal in the current repository or worktree.
+**Open terminal**, also in the account menu, launches an external terminal in the current repository or worktree.
 In the browser sandbox this action is simulated and never launches a real program.
 
 ## Settings and shortcuts

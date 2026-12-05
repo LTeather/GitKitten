@@ -233,13 +233,15 @@ ${description.trimEnd()}`
   return (
     <div className="changes-panel">
       <div className="changes-filter">
-        <Search size={14} />
-        <input
-          aria-label="Filter changed files"
-          placeholder="Filter files"
-          value={filter}
-          onChange={(event) => setFilter(event.target.value)}
-        />
+        <label className="search-field">
+          <Search size={14} />
+          <input
+            aria-label="Filter changed files"
+            placeholder="Filter files"
+            value={filter}
+            onChange={(event) => setFilter(event.target.value)}
+          />
+        </label>
       </div>
       <label
         className="changes-select-all"

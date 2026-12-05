@@ -1,15 +1,27 @@
 import { useEffect, useRef, useState, type KeyboardEvent } from 'react';
-import { ChevronDown, Keyboard, LogOut, Settings } from 'lucide-react';
+import { ChevronDown, Keyboard, ListChecks, LogOut, Settings, Terminal } from 'lucide-react';
 import type { GitHubAccount } from '../types';
 
 interface Props {
   account: GitHubAccount;
   onSettings: () => void;
   onShortcuts: () => void;
+  onActivity: () => void;
+  /** Open a terminal in the current repository; absent with no repository open. */
+  onTerminal?: () => void;
+  terminalDisabled?: boolean;
   onSignOut: () => Promise<void>;
 }
 
-export function AccountMenu({ account, onSettings, onShortcuts, onSignOut }: Props) {
+export function AccountMenu({
+  account,
+  onSettings,
+  onShortcuts,
+  onActivity,
+  onTerminal,
+  terminalDisabled,
+  onSignOut,
+}: Props) {
   const [open, setOpen] = useState(false);
   const [failedAvatar, setFailedAvatar] = useState<string | null>(null);
   const root = useRef<HTMLDivElement>(null);
@@ -18,7 +30,7 @@ export function AccountMenu({ account, onSettings, onShortcuts, onSignOut }: Pro
 
   useEffect(() => {
     if (!open) return;
-    menu.current?.querySelector<HTMLButtonElement>('[role="menuitem"]')?.focus();
+    menu.current?.querySelector<HTMLButtonElement>('[role="menuitem"]:not(:disabled)')?.focus();
     const outside = (event: PointerEvent) => {
       if (!root.current?.contains(event.target as Node)) setOpen(false);
     };
@@ -35,7 +47,7 @@ export function AccountMenu({ account, onSettings, onShortcuts, onSignOut }: Pro
     else if (['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(event.key)) {
       event.preventDefault();
       const items = Array.from(
-        menu.current?.querySelectorAll<HTMLButtonElement>('[role="menuitem"]') || [],
+        menu.current?.querySelectorAll<HTMLButtonElement>('[role="menuitem"]:not(:disabled)') || [],
       );
       const current = items.indexOf(document.activeElement as HTMLButtonElement);
       const next =
@@ -93,6 +105,29 @@ export function AccountMenu({ account, onSettings, onShortcuts, onSignOut }: Pro
             <small>Signed in as</small>
             <strong>{account.login}</strong>
           </div>
+          <button
+            role="menuitem"
+            onClick={() => {
+              setOpen(false);
+              onActivity();
+            }}
+          >
+            <ListChecks size={15} />
+            Activity log
+          </button>
+          {onTerminal && (
+            <button
+              role="menuitem"
+              disabled={terminalDisabled}
+              onClick={() => {
+                setOpen(false);
+                onTerminal();
+              }}
+            >
+              <Terminal size={15} />
+              Open terminal
+            </button>
+          )}
           <button
             role="menuitem"
             onClick={() => {

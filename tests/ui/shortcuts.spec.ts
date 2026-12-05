@@ -51,6 +51,8 @@ test('branch shortcuts focus the picker and preserve changes confirmation', asyn
   );
   await page.getByRole('button', { name: 'Account menu' }).click();
   await expect(page.getByRole('menuitem')).toHaveText([
+    'Activity log',
+    'Open terminal',
     'Keyboard shortcuts',
     'Settings',
     'Sign out',

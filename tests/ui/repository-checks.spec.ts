@@ -1,6 +1,5 @@
 import { expect, test } from '@playwright/test';
 import { openWorkspace } from './workspace';
-import { chooseChoice } from './choice';
 
 test('protected commits keep drafts on cancel and continue only after the warning', async ({
   page,
@@ -32,20 +31,28 @@ test('protected commits keep drafts on cancel and continue only after the warnin
     .toContain('commit_selected');
 });
 
-test('merge previews show conflicts, compare branches and remember off without mutations', async ({
-  page,
-}) => {
+test('the merge dialog previews conflicts and clean merges without mutations', async ({ page }) => {
   await openWorkspace(page, { mergeConflicts: ['src/Gate.tsx', 'src/Board.tsx'] });
-  const bar = page.locator('.repository-checks');
-  await expect(bar).toContainText('2 conflicting files');
-  await bar.getByText('Files', { exact: true }).click();
-  await expect(bar).toContainText('src/Gate.tsx');
+  await expect(page.locator('.repository-checks')).toHaveCount(0);
+  await page.getByLabel('Current branch', { exact: true }).click();
+  await page.getByRole('button', { name: 'Choose a branch to merge into main' }).click();
+  const dialog = page.getByRole('dialog', { name: 'Merge into main' });
+  await dialog.getByRole('option', { name: /feature\/flight-board/ }).click();
+  const preview = dialog.getByRole('region', { name: 'Merge preview' });
+  await expect(preview).toContainText('2 conflicting files');
+  await preview.getByText('Show files', { exact: true }).click();
+  await expect(preview).toContainText('src/Gate.tsx');
   await page.screenshot({ path: 'test-results/merge-preview.png' });
   expect(await page.evaluate(() => (window as any).__gitkittenTest.mutations)).toEqual([]);
-  await bar.getByRole('button', { name: 'Compare', exact: true }).click();
-  await expect(page.getByRole('heading', { name: 'Compare branches' })).toBeVisible();
-  await chooseChoice(bar.getByRole('button', { name: 'Merge preview target' }), '');
-  await expect(bar).toContainText('Preview off');
+});
+
+test('the merge dialog reports a clean merge preview', async ({ page }) => {
+  await openWorkspace(page);
+  await page.getByLabel('Current branch', { exact: true }).click();
+  await page.getByRole('button', { name: 'Choose a branch to merge into main' }).click();
+  const dialog = page.getByRole('dialog', { name: 'Merge into main' });
+  await dialog.getByRole('option', { name: /feature\/flight-board/ }).click();
+  await expect(dialog.getByRole('region', { name: 'Merge preview' })).toContainText('No conflicts');
 });
 
 test('large history and whole-file diffs keep DOM and memory bounded', async ({ page }) => {

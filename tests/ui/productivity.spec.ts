@@ -33,6 +33,7 @@ test('diff display options preserve partial commit selections', async ({ page })
 
 test('groups repositories into a workspace, opens tabs and fetches the group', async ({ page }) => {
   await openSample(page);
+  await page.locator('.repo-picker summary').click();
   await page.getByRole('button', { name: 'Workspaces…' }).click();
   const dialog = page.getByRole('dialog', { name: 'Repository workspaces' });
   await dialog.getByRole('textbox', { name: 'New workspace name' }).fill('Airport');
@@ -47,15 +48,24 @@ test('groups repositories into a workspace, opens tabs and fetches the group', a
   await dialog.getByRole('button', { name: 'Fetch workspace' }).click();
   await expect(dialog.getByRole('button', { name: 'Fetch workspace' })).toBeEnabled();
   await page.screenshot({ path: 'test-results/productivity-workspace.png' });
-  await dialog.getByRole('button', { name: 'Open workspace tabs' }).click();
-  const tabs = page.getByRole('navigation', { name: 'Open repositories' });
-  await tabs.getByRole('button', { name: 'runway-tools', exact: true }).click();
-  await expect(tabs.getByRole('button', { name: 'runway-tools', exact: true })).toHaveAttribute(
+  await dialog.getByRole('button', { name: 'Close dialog', exact: true }).click();
+  await page.locator('.repo-picker summary').click();
+  const group = page.getByRole('group', { name: 'Airport workspace' });
+  await expect(group.getByRole('button', { name: /idle-airways/ })).toHaveAttribute(
     'aria-current',
-    'page',
+    'true',
   );
-  await tabs.getByRole('button', { name: 'idle-airways', exact: true }).click();
-  await page.getByRole('button', { name: 'Activity log', exact: true }).click();
+  await page.screenshot({ path: 'test-results/productivity-workspace-menu.png' });
+  await group.getByRole('button', { name: /runway-tools/ }).click();
+  await expect(page.locator('.repo-picker summary strong')).toHaveText('runway-tools');
+  await page.locator('.repo-picker summary').click();
+  await page
+    .getByRole('group', { name: 'Airport workspace' })
+    .getByRole('button', { name: /idle-airways/ })
+    .click();
+  await expect(page.locator('.repo-picker summary strong')).toHaveText('idle-airways');
+  await page.getByRole('button', { name: 'Account menu' }).click();
+  await page.getByRole('menuitem', { name: 'Activity log' }).click();
   const log = page.getByRole('dialog', { name: 'Activity log' });
   await expect(log.getByRole('list', { name: 'Git operations' }).getByRole('listitem')).toHaveCount(
     2,
@@ -122,7 +132,8 @@ test('edits a three-way merge result and records the operation', async ({ page }
   await page.screenshot({ path: 'test-results/productivity-merge.png' });
   await editor.getByRole('button', { name: 'Save and mark resolved' }).click();
   await expect(editor).toBeHidden();
-  await page.getByRole('button', { name: 'Activity log', exact: true }).click();
+  await page.getByRole('button', { name: 'Account menu' }).click();
+  await page.getByRole('menuitem', { name: 'Activity log' }).click();
   await expect(page.getByRole('dialog', { name: 'Activity log' })).toContainText(
     'conflict resolve · success',
   );
@@ -134,6 +145,7 @@ for (const theme of ['light', 'dark'] as const) {
     await page.emulateMedia({ colorScheme: theme });
     await openSample(page);
     await expect(page.locator('html')).toHaveAttribute('data-theme', theme);
+    await page.locator('.repo-picker summary').click();
     await page.getByRole('button', { name: 'Workspaces…' }).click();
     const dialog = page.getByRole('dialog', { name: 'Repository workspaces' });
     await dialog.getByRole('textbox', { name: 'New workspace name' }).fill('Airport');

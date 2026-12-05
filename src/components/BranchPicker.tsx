@@ -120,7 +120,7 @@ export function BranchFilter({
   inputRef?: Ref<HTMLInputElement>;
 }) {
   return (
-    <label className="branch-search">
+    <label className="branch-search search-field">
       <Search size={13} />
       <input
         ref={inputRef}

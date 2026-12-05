@@ -139,7 +139,7 @@ export function CloneDialog({ initialUrl, recentRepositories, busy, onClose, onC
     <Modal title="Clone a repository" className="clone-dialog" onClose={onClose}>
       <form onSubmit={(event) => void submit(event)}>
         <div className="clone-filter">
-          <label className="clone-search">
+          <label className="clone-search search-field">
             <Search size={14} />
             <input
               autoFocus

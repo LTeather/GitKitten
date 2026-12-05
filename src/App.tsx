@@ -56,8 +56,7 @@ import { Sidebar } from './components/Sidebar';
 import { ChangesPanel } from './components/ChangesPanel';
 import { DiffViewer } from './components/DiffViewer';
 import { ActivityDialog } from './components/ActivityDialog';
-import { ListChecks, Terminal } from 'lucide-react';
-import { RepositoryTabs } from './components/RepositoryTabs';
+import { useWorkspaces, WorkspaceDialog } from './components/WorkspaceDialog';
 import { ConflictEditor } from './components/ConflictEditor';
 import { GitHubPanel } from './components/GitHubPanel';
 import { inSandbox } from './sandbox/flag';
@@ -137,6 +136,8 @@ export default function App() {
   const [diff, setDiff] = useState<Diff | null>(null);
   const [diffOptions, setDiffOptions] = useState({ context: 3, ignoreWhitespace: false });
   const [activityOpen, setActivityOpen] = useState(false);
+  const [workspacesOpen, setWorkspacesOpen] = useState(false);
+  const [workspaceLayout, setWorkspaceLayout] = useWorkspaces();
   useEffect(
     () => setDiffOptions({ context: 3, ignoreWhitespace: false }),
     [file?.file.path, file?.source, file?.oid, repo.path],
@@ -782,29 +783,6 @@ export default function App() {
   );
   const headerActions = (
     <div className="header-right">
-      {auth.account && (
-        <>
-          <button
-            aria-label="Activity log"
-            data-tooltip="Activity log"
-            onClick={() => setActivityOpen(true)}
-          >
-            <ListChecks size={18} />
-          </button>
-          {snapshot && (
-            <button
-              aria-label="Open terminal"
-              data-tooltip="Open terminal"
-              disabled={!!repo.busy}
-              onClick={() =>
-                void api.openTerminal(repo.path).catch((error) => reportError(errorMessage(error)))
-              }
-            >
-              <Terminal size={18} />
-            </button>
-          )}
-        </>
-      )}
       {!auth.account && (
         <button
           aria-label="Keyboard shortcuts"
@@ -826,6 +804,16 @@ export default function App() {
         <AccountMenu
           account={auth.account}
           onShortcuts={() => setShortcutsOpen(true)}
+          onActivity={() => setActivityOpen(true)}
+          onTerminal={
+            snapshot
+              ? () =>
+                  void api
+                    .openTerminal(repo.path)
+                    .catch((error) => reportError(errorMessage(error)))
+              : undefined
+          }
+          terminalDisabled={!!repo.busy}
           onSettings={() => setDialog({ kind: 'settings' })}
           onSignOut={async () => setConfirmSignOut(true)}
         />
@@ -864,15 +852,17 @@ export default function App() {
       )}
       <UpdateBanner />
       {activityOpen && <ActivityDialog onClose={() => setActivityOpen(false)} />}
-      {auth.account && (
-        <RepositoryTabs
+      {auth.account && workspacesOpen && (
+        <WorkspaceDialog
           path={snapshot?.root || ''}
           busy={!!repo.busy || repo.loading}
           recent={environment.settings.recentRepositories}
+          layout={workspaceLayout}
+          setLayout={setWorkspaceLayout}
           onOpen={openRepository}
-          onClose={repo.close}
           onError={reportError}
           onRefresh={repo.refresh}
+          onClose={() => setWorkspacesOpen(false)}
         />
       )}
       {environment.gitError && (
@@ -893,6 +883,8 @@ export default function App() {
             fetching={['fetch', 'pull', 'pull ff only'].includes(repo.busy)}
             onOpen={chooseRepository}
             onClone={() => clone()}
+            workspaces={workspaceLayout.workspaces}
+            onWorkspaces={() => setWorkspacesOpen(true)}
             onRecent={openRepository}
             onMutate={mutate}
             onInput={input}
@@ -906,16 +898,8 @@ export default function App() {
             onDropOnBranch={dropOnBranch}
           />
           <RepositoryChecks
-            key={`checks:${snapshot.root}`}
-            snapshot={snapshot}
             policy={branchPolicy?.policy ?? null}
-            busy={!!repo.busy}
             onBranch={() => input('branch_create', 'New branch', 'Branch name')}
-            onCompare={(base) => {
-              setComparing({ base, head: `refs/heads/${snapshot.branch}` });
-              setFile(null);
-              setSelected(null);
-            }}
           />
           <main className="workspace">
             <aside className="repository-sidebar">
@@ -1119,7 +1103,7 @@ export default function App() {
                       </button>
                     )}
                   </div>
-                  <div className="search-input">
+                  <div className="search-input search-field">
                     <Search size={14} />
                     <input
                       id="history-search"

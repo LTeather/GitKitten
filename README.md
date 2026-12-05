@@ -171,9 +171,9 @@ older commits. Text diff previews are limited to
 2 MB. Supported image formats have previews with a 10 MB limit per image; other
 binary files show an indicator. Non-UTF-8 filenames on Unix are not supported.
 
-Repository tabs and local workspaces group related projects, with a shared fetch
-action. An activity log records recent Git operations, and the toolbar can open a
-terminal in the current repository. The conflict editor offers a three-way view
+Local workspaces group related projects in the repository menu, with a shared
+fetch action. An activity log records recent Git operations, and the account menu
+can open a terminal in the current repository. The conflict editor offers a three-way view
 of base, current and incoming versions beside an editable result.
 
 Worktrees can be added, opened and removed; submodules can be added, removed, opened,
@@ -184,8 +184,8 @@ pushed history requires explicit confirmation. Rewrites preserve merges; ranges
 containing merges keep their order and merge commits cannot be dropped or squashed.
 Force push is only offered with a lease, when a branch and its upstream diverge.
 File history follows renames on the selected branch. History and branch comparison
-results remain bounded. Merge previews flag conflicting committed tips without
-changing working files or staging. GitHub protected branches show a warning before
+results remain bounded. The merge dialog previews conflicts between committed tips
+without changing working files or staging. GitHub protected branches show a warning before
 commit or push, with a new-branch option; available rules depend on account access.
 Git LFS must be installed separately for repositories that use it;
 adding tracking patterns does not migrate previously committed files.

@@ -27,6 +27,10 @@ interface Props {
   fetching: boolean;
   onOpen: () => Promise<void>;
   onClone: () => void;
+  /** Open the dialog that groups repositories into workspaces. */
+  onWorkspaces?: () => void;
+  /** Named groups of repositories, listed as sections of the repository menu. */
+  workspaces?: { name: string; paths: string[] }[];
   onRecent: (path: string) => Promise<void>;
   onMutate: (request: Mutation) => Promise<boolean>;
   onInput: (action: string, title: string, placeholder: string) => void;
@@ -59,6 +63,8 @@ export function RepositoryToolbar({
   fetching,
   onOpen,
   onClone,
+  onWorkspaces,
+  workspaces = [],
   onRecent,
   onMutate,
   onInput,
@@ -156,6 +162,15 @@ export function RepositoryToolbar({
     // Whether they exist, not their identity: App re-creates them each render.
   }, [hasBrand, hasActions]);
 
+  // Like GitHub Desktop's grouped list: the active repository's workspaces, then
+  // the remaining recent repositories.
+  const active = workspaces.filter((item) => item.paths.includes(snapshot.root));
+  const grouped = new Set(active.flatMap((item) => item.paths));
+  const groups = [
+    ...active.map((item) => ({ name: item.name as string | null, paths: item.paths })),
+    { name: null, paths: recentRepositories.filter((path) => !grouped.has(path)) },
+  ].filter((group) => group.paths.length);
+
   return (
     <div className="workspace-toolbar desktop-toolbar" ref={toolbar}>
       <details className="repo-picker">
@@ -170,23 +185,40 @@ export function RepositoryToolbar({
         <div className="menu-popover">
           <button onClick={() => void onOpen()}>Open repository…</button>
           <button onClick={onClone}>Clone repository…</button>
-          {!!recentRepositories.length && <hr className="menu-divider" />}
-          {recentRepositories.map((path) => (
-            <button
-              key={path}
-              className="recent-menu-item"
-              data-tooltip={path}
-              onClick={() => void onRecent(path)}
+          {onWorkspaces && <button onClick={onWorkspaces}>Workspaces…</button>}
+          {groups.map((group) => (
+            <div
+              key={group.name ?? ''}
+              className="repository-group"
+              role="group"
+              aria-label={group.name ? `${group.name} workspace` : 'Other repositories'}
             >
-              <span>{repositoryName(path)}</span>
-              {path === snapshot.root ? (
-                <SyncCounts ahead={snapshot.ahead} behind={snapshot.behind} />
-              ) : (
-                remoteStatus[path] && (
-                  <SyncCounts ahead={remoteStatus[path].ahead} behind={remoteStatus[path].behind} />
-                )
+              <hr className="menu-divider" />
+              {(groups.length > 1 || group.name) && (
+                <small className="menu-group-label">{group.name ?? 'Other'}</small>
               )}
-            </button>
+              {group.paths.map((path) => (
+                <button
+                  key={path}
+                  className={`recent-menu-item${path === snapshot.root ? ' current' : ''}`}
+                  aria-current={path === snapshot.root ? 'true' : undefined}
+                  data-tooltip={path}
+                  onClick={() => void onRecent(path)}
+                >
+                  <span>{repositoryName(path)}</span>
+                  {path === snapshot.root ? (
+                    <SyncCounts ahead={snapshot.ahead} behind={snapshot.behind} />
+                  ) : (
+                    remoteStatus[path] && (
+                      <SyncCounts
+                        ahead={remoteStatus[path].ahead}
+                        behind={remoteStatus[path].behind}
+                      />
+                    )
+                  )}
+                </button>
+              ))}
+            </div>
           ))}
         </div>
       </details>
