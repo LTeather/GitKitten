@@ -35,6 +35,7 @@ import {
 } from 'lucide-react';
 import { api, desktop } from './api';
 import { useRepository } from './hooks/useRepository';
+import { sameDiff } from './historyIndex';
 import { useGitHubAuth } from './hooks/useGitHubAuth';
 import { useRemoteStatus } from './hooks/useRemoteStatus';
 import { useDismissMenus } from './hooks/useDismissMenus';
@@ -210,6 +211,7 @@ export default function App() {
   );
   const detailRequest = useRef(0);
   const diffRequest = useRef(0);
+  const diffTarget = useRef<string | null>(null);
   const snapshot = auth.account ? repo.snapshot : null;
   const branchPolicy = useBranchPolicy(snapshot);
   const [protectedAction, setProtectedAction] = useState<Mutation | null>(null);
@@ -652,9 +654,19 @@ export default function App() {
       });
   }, [selected, repo.path, reportError]);
 
+  // Only working-tree diffs follow repository refreshes; commit, compare and stash
+  // diffs are fixed by their commit IDs.
+  const workingDiff =
+    !!file && ['staged', 'unstaged', 'untracked', 'working'].includes(file.source);
+  const diffRevision = workingDiff ? repo.revision : 0;
   useEffect(() => {
     const request = ++diffRequest.current;
-    setDiff(null);
+    const target = file
+      ? JSON.stringify([repo.path, file.file.path, file.source, file.oid, diffOptions])
+      : null;
+    // A refresh of the same file reloads in place instead of blanking the view.
+    if (target !== diffTarget.current) setDiff(null);
+    diffTarget.current = target;
     if (!file || file.source === 'conflict') return;
     void api
       .diff(
@@ -665,8 +677,9 @@ export default function App() {
         diffOptions.context,
         diffOptions.ignoreWhitespace,
       )
-      .then((diff) => {
-        if (request === diffRequest.current) setDiff(diff);
+      .then((next) => {
+        if (request === diffRequest.current)
+          setDiff((previous) => (sameDiff(previous, next) ? previous : next));
       })
       .catch((error) => {
         if (request === diffRequest.current) {
@@ -674,7 +687,7 @@ export default function App() {
           setDiff({ text: errorMessage(error), binary: true, truncated: false });
         }
       });
-  }, [file, repo.path, repo.snapshot, reportError, diffOptions]);
+  }, [file, repo.path, diffRevision, reportError, diffOptions]);
 
   useEffect(() => {
     const keydown = (event: KeyboardEvent) => {

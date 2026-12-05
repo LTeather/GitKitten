@@ -1,4 +1,4 @@
-import type { Commit, Reference } from './types';
+import type { Commit, Diff, Reference, Snapshot } from './types';
 import type { GraphRow } from './graph';
 
 export function indexReferences(references: Reference[]) {
@@ -34,4 +34,12 @@ export function sameHistory(before: Commit[], after: Commit[]) {
     before.length === after.length &&
     before.every((commit, index) => commit.oid === after[index].oid)
   );
+}
+/** Snapshots are plain JSON from the backend, so structural equality is exact. */
+export function sameSnapshot(before: Snapshot | null, after: Snapshot) {
+  return !!before && JSON.stringify(before) === JSON.stringify(after);
+}
+/** Diffs are plain JSON from the backend, so structural equality is exact. */
+export function sameDiff(before: Diff | null, after: Diff) {
+  return !!before && JSON.stringify(before) === JSON.stringify(after);
 }

@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { listen } from '@tauri-apps/api/event';
 import { api, desktop } from '../api';
 import { errorMessage, type Commit, type Mutation, type Snapshot } from '../types';
-import { sameHistory } from '../historyIndex';
+import { sameHistory, sameSnapshot } from '../historyIndex';
 
 export function useRepository(reportError: (message: string) => void) {
   const [path, setPath] = useState('');
@@ -14,6 +14,8 @@ export function useRepository(reportError: (message: string) => void) {
   const [limit, setLimit] = useState(250);
   const [loading, setLoading] = useState(false);
   const [busy, setBusy] = useState('');
+  // Counts completed refreshes: working-tree contents can change while the snapshot does not.
+  const [revision, setRevision] = useState(0);
   const active = useRef({ path, reference, limit, historyFile });
   active.current = { path, reference, limit, historyFile };
   const generation = useRef(0);
@@ -47,8 +49,10 @@ export function useRepository(reportError: (message: string) => void) {
               api.history(current.path, current.limit, current.reference, current.historyFile),
             ]);
             if (isCurrent()) {
-              setSnapshot(next);
+              // Keep unchanged state so views not affected by a file event stay put.
+              setSnapshot((previous) => (sameSnapshot(previous, next) ? previous : next));
               setCommits((previous) => (sameHistory(previous, history) ? previous : history));
+              setRevision((value) => value + 1);
             }
           } catch (error) {
             if (isCurrent()) reportError(errorMessage(error));
@@ -153,6 +157,7 @@ export function useRepository(reportError: (message: string) => void) {
   return {
     path,
     snapshot,
+    revision,
     commits,
     reference,
     setReference,
