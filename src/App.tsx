@@ -32,6 +32,9 @@ import { useCommitSelection } from './hooks/useCommitSelection';
 import { selectableHunks } from './diff';
 import { useAuthorAvatars } from './hooks/useAuthorAvatars';
 import { CloneDialog } from './components/CloneDialog';
+import { RemotesDialog } from './components/RemotesDialog';
+import { BlameView } from './components/BlameView';
+import { editorName } from './editors';
 import { CommitGraph } from './components/CommitGraph';
 import { Sidebar } from './components/Sidebar';
 import { ChangesPanel } from './components/ChangesPanel';
@@ -108,9 +111,33 @@ export default function App() {
   const [sidebarTab, setSidebarTab] = useState<'changes' | 'branches'>('changes');
   // Signing out closes the open repository, so the account menu asks first.
   const [confirmSignOut, setConfirmSignOut] = useState(false);
+  const [remotesOpen, setRemotesOpen] = useState(false);
+  // A file shown with its blame in place of the history or a diff.
+  const [blameFile, setBlameFile] = useState<string | null>(null);
+  // Opening a diff replaces any blame view.
+  useEffect(() => {
+    if (file) setBlameFile(null);
+  }, [file]);
+  /** Narrow the history to commits that changed `path`. */
+  const showFileHistory = (path: string) => {
+    repo.setHistoryFile(path);
+    setFile(null);
+    setBlameFile(null);
+    setSelected(null);
+  };
+  const showBlame = (path: string) => {
+    setFile(null);
+    setBlameFile(path);
+  };
   const avatarFor = useAuthorAvatars(repo.path, !!auth.account);
   // An undone commit's message, waiting to be put back in the commit box.
   const [restoredMessage, setRestoredMessage] = useState<string | null>(null);
+  // The commit the commit box is amending, with its full message.
+  const [amending, setAmending] = useState<{
+    oid: string;
+    subject: string;
+    message: string;
+  } | null>(null);
   const [switchRequest, setSwitchRequest] = useState<Mutation | null>(null);
   const [switchMode, setSwitchMode] = useState<'stash' | 'move'>('stash');
   const [sidebarWidth, setSidebarWidth] = useState(() =>
@@ -349,6 +376,16 @@ export default function App() {
         rename: branch,
       });
     },
+    amendCommit: (commit) =>
+      void api
+        .details(repo.path, commit.oid)
+        .then((details) => details.message)
+        .catch(() => commit.subject)
+        .then((message) => {
+          setSelected(null);
+          setSidebarTab('changes');
+          setAmending({ oid: commit.oid, subject: commit.subject, message });
+        }),
     undoCommit: (commit) =>
       void (async () => {
         const message = await api
@@ -507,6 +544,7 @@ export default function App() {
                   action: dialog.action,
                   value: dialogValue,
                   ...(dialog.base ? { base: dialog.base } : {}),
+                  ...(dialog.paths ? { paths: dialog.paths } : {}),
                 }
             : dialog.request,
         );
@@ -599,6 +637,7 @@ export default function App() {
             onRefMenu={openRefMenu}
             brand={brand}
             actions={headerActions}
+            onRemotes={() => setRemotesOpen(true)}
           />
           <main className="workspace">
             <aside className="repository-sidebar">
@@ -668,6 +707,7 @@ export default function App() {
                     setGithubVisible(true);
                     setSidebarTab('changes');
                   }}
+                  onRemotes={() => setRemotesOpen(true)}
                 />
               </div>
               <div
@@ -716,6 +756,23 @@ export default function App() {
                   />
                 ) : (
                   <ChangesPanel
+                    editorName={editorName(
+                      environment.settings.editor,
+                      environment.settings.editorPath,
+                    )}
+                    onStashFiles={(paths) => {
+                      setDialogValue('');
+                      setDialog({
+                        kind: 'input',
+                        action: 'stash_save',
+                        title:
+                          paths.length === 1 ? `Stash ${paths[0]}` : `Stash ${paths.length} files`,
+                        placeholder: 'A note for later',
+                        paths,
+                      });
+                    }}
+                    onFileHistory={showFileHistory}
+                    onBlame={showBlame}
                     onStashes={() => setSelectedStash(snapshot.stashes[0]?.name ?? null)}
                     onError={reportError}
                     key={snapshot.root}
@@ -731,6 +788,9 @@ export default function App() {
                     onRestored={() => setRestoredMessage(null)}
                     lastCommit={undoable}
                     onUndo={() => undoable && menuActions.undoCommit(undoable)}
+                    onAmend={() => undoable && menuActions.amendCommit(undoable)}
+                    amending={amending}
+                    onCancelAmend={() => setAmending(null)}
                   />
                 )}
               </div>
@@ -742,15 +802,22 @@ export default function App() {
               onPointerDown={resize}
             />
             <section className="center-panel">
-              <div className="history-view" hidden={!!file}>
+              <div className="history-view" hidden={!!file || !!blameFile}>
                 <div className="history-toolbar">
                   <div className="history-title">
                     <GitCommitHorizontal size={18} />
                     <h2>
-                      {repo.reference
-                        ? repo.reference.replace(/^refs\/(heads|remotes|tags)\//, '')
-                        : 'Commit history'}
+                      {repo.historyFile
+                        ? `History of ${repo.historyFile}`
+                        : repo.reference
+                          ? repo.reference.replace(/^refs\/(heads|remotes|tags)\//, '')
+                          : 'Commit history'}
                     </h2>
+                    {repo.historyFile && (
+                      <button className="history-clear" onClick={() => repo.setHistoryFile('')}>
+                        Show all history
+                      </button>
+                    )}
                   </div>
                   <div className="search-input">
                     <Search size={14} />
@@ -794,13 +861,24 @@ export default function App() {
                     menus.open(
                       event,
                       `Actions for commit ${commit.oid.slice(0, 7)}`,
-                      commitMenu(commit, snapshot, !!repo.busy, menuActions),
+                      commitMenu(commit, snapshot, !!repo.busy, menuActions, commits),
                     );
                   }}
                   onRefMenu={openRefMenu}
                 />
               </div>
-              {file?.source === 'conflict' ? (
+              {blameFile ? (
+                <BlameView
+                  key={blameFile}
+                  path={repo.path}
+                  file={blameFile}
+                  onSelectCommit={(oid) => {
+                    setBlameFile(null);
+                    setSelected(oid);
+                  }}
+                  onClose={() => setBlameFile(null)}
+                />
+              ) : file?.source === 'conflict' ? (
                 <ConflictEditor
                   key={file.file.path}
                   path={file.file.path}
@@ -813,6 +891,28 @@ export default function App() {
               ) : (
                 file && (
                   <DiffViewer
+                    onDiscardLines={(lines, what) =>
+                      confirm(
+                        'Discard changes?',
+                        `Discard ${what} of ${file.file.path}? The file goes back to its committed version for those lines. This cannot be undone.`,
+                        {
+                          action: 'discard_lines',
+                          value: file.file.path,
+                          hunks: [
+                            {
+                              path: file.file.path,
+                              exclude: [],
+                              lines: Object.entries(lines).map(([hunk, offsets]) => ({
+                                hunk,
+                                lines: offsets,
+                              })),
+                            },
+                          ],
+                        },
+                      )
+                    }
+                    onHistory={showFileHistory}
+                    onBlame={showBlame}
                     selection={file}
                     counts={
                       file.source === 'commit'
@@ -966,6 +1066,14 @@ export default function App() {
           </form>
         </Modal>
       )}
+      {remotesOpen && snapshot && (
+        <RemotesDialog
+          snapshot={snapshot}
+          busy={!!repo.busy}
+          onMutate={mutate}
+          onClose={() => setRemotesOpen(false)}
+        />
+      )}
       {confirmSignOut && (
         <Modal title="Sign out of GitHub?" onClose={() => setConfirmSignOut(false)}>
           <p className="dialog-description">
@@ -1011,6 +1119,7 @@ export default function App() {
               githubClientId: settings.githubClientId,
             })
           }
+          onSaveEditor={(editor, editorPath) => persistSettings({ editor, editorPath })}
           onSaveAppearance={async (appearance) => {
             setAppearancePreview(appearance);
             try {

@@ -12,6 +12,7 @@ const actions = (): MenuActions => ({
   copy: vi.fn(),
   viewOnGitHub: vi.fn(),
   undoCommit: vi.fn(),
+  amendCommit: vi.fn(),
   rename: vi.fn(),
 });
 const labels = (items: MenuItem[]) =>
@@ -96,6 +97,27 @@ describe('branch and tag menus', () => {
     expect(find(tag, 'Delete tag…').danger).toBe(true);
   });
 
+  it('pushes a tag to origin and deletes it there after confirmation', () => {
+    const a = actions();
+    const tag = refMenu(ref('refs/tags/v0.8.0'), demoSnapshot, false, a);
+    find(tag, 'Push tag to origin').onSelect();
+    expect(a.mutate).toHaveBeenCalledWith({
+      action: 'tag_push',
+      value: 'v0.8.0',
+      target: 'origin',
+    });
+    const remove = find(tag, 'Delete tag on origin…');
+    expect(remove.danger).toBe(true);
+    remove.onSelect();
+    expect(a.confirm).toHaveBeenCalledWith(
+      'Delete remote tag?',
+      expect.stringContaining('Your local tag is kept'),
+      { action: 'tag_remote_delete', value: 'v0.8.0', target: 'origin' },
+    );
+    const offline = refMenu(ref('refs/tags/v0.8.0'), { ...demoSnapshot, remotes: [] }, false, a);
+    expect(find(offline, 'Push tag to origin').disabled).toMatch(/Add a remote/);
+  });
+
   it('deletes a remote branch on its remote after confirmation, but never origin/HEAD', () => {
     const a = actions();
     const items = refMenu(ref('refs/remotes/origin/main'), demoSnapshot, false, a);
@@ -134,6 +156,8 @@ describe('commit menu', () => {
     const items = commitMenu(commit(1), demoSnapshot, false, a);
     expect(labels(items)).toEqual([
       'Undo commit',
+      'Amend commit…',
+      'Reset to this commit…',
       '—',
       'Create branch from commit…',
       'Create tag…',
@@ -180,6 +204,35 @@ describe('commit menu', () => {
     expect(reason(atTip(), commit(2))).toMatch(/Only the latest commit/);
     expect(reason(demoSnapshot, commit(0))).toMatch(/Merge commits/);
     expect(reason(atTip(), tip, true)).toMatch(/Wait/);
+  });
+
+  it('amends like undo, and resets only past unpushed commits', () => {
+    const a = actions();
+    // main is a merge, so it cannot be amended.
+    expect(find(commitMenu(commit(0), demoSnapshot, false, a), 'Amend commit…').disabled).toMatch(
+      /Merge commits cannot be amended/,
+    );
+    // Resetting to origin/main's commit removes the merge and the two commits
+    // only it brings in; allowed while all of them are unpushed.
+    const local = { ...demoSnapshot, unpushed: [0, 1, 3].map((index) => commit(index).oid) };
+    const reset = find(
+      commitMenu(commit(2), local, false, a, demoCommits),
+      'Reset to this commit…',
+    );
+    expect(reset.disabled).toBeFalsy();
+    reset.onSelect();
+    expect(a.confirm).toHaveBeenCalledWith(
+      expect.stringContaining('Reset main to'),
+      expect.stringContaining('none of their changes are lost'),
+      { action: 'reset_to', value: commit(2).oid },
+    );
+    // Resetting to commit 1 would drop the merged-in, already pushed origin/main.
+    expect(
+      find(commitMenu(commit(1), local, false, a, demoCommits), 'Reset to this commit…').disabled,
+    ).toMatch(/already been pushed/);
+    expect(
+      find(commitMenu(commit(0), local, false, a, demoCommits), 'Reset to this commit…').disabled,
+    ).toMatch(/already the latest/);
   });
 
   it('disables cherry-pick and revert for merges, and cherry-pick for the branch tip', () => {

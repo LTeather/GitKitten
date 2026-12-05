@@ -8,11 +8,13 @@ export function useRepository(reportError: (message: string) => void) {
   const [snapshot, setSnapshot] = useState<Snapshot | null>(null);
   const [commits, setCommits] = useState<Commit[]>([]);
   const [reference, setReference] = useState('');
+  // Show only the commits that changed this file (empty for all history).
+  const [historyFile, setHistoryFile] = useState('');
   const [limit, setLimit] = useState(250);
   const [loading, setLoading] = useState(false);
   const [busy, setBusy] = useState('');
-  const active = useRef({ path, reference, limit });
-  active.current = { path, reference, limit };
+  const active = useRef({ path, reference, limit, historyFile });
+  active.current = { path, reference, limit, historyFile };
   const generation = useRef(0);
   const mutationRunning = useRef(false);
   const opening = useRef(false);
@@ -36,11 +38,12 @@ export function useRepository(reportError: (message: string) => void) {
             request === generation.current &&
             current.path === active.current.path &&
             current.reference === active.current.reference &&
+            current.historyFile === active.current.historyFile &&
             current.limit === active.current.limit;
           try {
             const [next, history] = await Promise.all([
               api.repository(current.path),
-              api.history(current.path, current.limit, current.reference),
+              api.history(current.path, current.limit, current.reference, current.historyFile),
             ]);
             if (isCurrent()) {
               setSnapshot(next);
@@ -61,7 +64,7 @@ export function useRepository(reportError: (message: string) => void) {
 
   useEffect(() => {
     void refresh();
-  }, [path, reference, limit, refresh]);
+  }, [path, reference, historyFile, limit, refresh]);
   useEffect(() => {
     if (!path || !desktop) return;
     let timeout: ReturnType<typeof setTimeout>;
@@ -96,10 +99,11 @@ export function useRepository(reportError: (message: string) => void) {
         : '';
       const history = await api.history(next.root, 250, filter);
       if (request !== navigation.current) return;
-      active.current = { path: next.root, reference: filter, limit: 250 };
+      active.current = { path: next.root, reference: filter, limit: 250, historyFile: '' };
       setSnapshot(next);
       setCommits(history);
       setReference(filter);
+      setHistoryFile('');
       setLimit(250);
       setPath(next.root);
       return next.root;
@@ -136,11 +140,12 @@ export function useRepository(reportError: (message: string) => void) {
     ++navigation.current;
     opening.current = false;
     refreshPending.current = false;
-    active.current = { path: '', reference: '', limit: 250 };
+    active.current = { path: '', reference: '', limit: 250, historyFile: '' };
     setPath('');
     setSnapshot(null);
     setCommits([]);
     setReference('');
+    setHistoryFile('');
     setLoading(false);
   }, []);
 
@@ -150,6 +155,8 @@ export function useRepository(reportError: (message: string) => void) {
     commits,
     reference,
     setReference,
+    historyFile,
+    setHistoryFile,
     loading,
     busy,
     open,

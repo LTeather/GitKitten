@@ -144,6 +144,172 @@ fn edit_hunk(hunk: &str, excluded: &HashSet<usize>) -> Option<String> {
     changed.then(|| out.join("\n"))
 }
 
+/// Rewrite a hunk so that reverse-applying it to the working file removes only
+/// the chosen lines. Every other change counts as already made: its removals
+/// are dropped and its additions become context. Pairs within a block match
+/// `edit_hunk`, so a restored line returns to its pair's place. `None` when no
+/// chosen change is in the hunk.
+fn discard_hunk(hunk: &str, chosen: &HashSet<usize>) -> Option<String> {
+    let raw: Vec<&str> = hunk.split('\n').collect();
+    let mut body: Vec<HunkLine> = vec![];
+    for (index, text) in raw.iter().enumerate().skip(1) {
+        match body.last_mut() {
+            Some(last) if text.starts_with('\\') => last.marker = Some(text),
+            _ => body.push(HunkLine {
+                index,
+                text,
+                marker: None,
+            }),
+        }
+    }
+    let mut out = vec![raw[0].to_string()];
+    let mut changed = false;
+    let emit = |line: &HunkLine, text: String, out: &mut Vec<String>| {
+        out.push(text);
+        out.extend(line.marker.map(str::to_owned));
+    };
+    let mut at = 0;
+    while at < body.len() {
+        if !body[at].text.starts_with(['+', '-']) {
+            emit(&body[at], body[at].text.to_string(), &mut out);
+            at += 1;
+            continue;
+        }
+        let end = (at..body.len())
+            .find(|&i| !body[i].text.starts_with(['+', '-']))
+            .unwrap_or(body.len());
+        let block = &body[at..end];
+        let removed: Vec<&HunkLine> = block.iter().filter(|l| l.text.starts_with('-')).collect();
+        let added: Vec<&HunkLine> = block.iter().filter(|l| l.text.starts_with('+')).collect();
+        for pair in 0..removed.len().max(added.len()) {
+            if let Some(line) = removed.get(pair) {
+                if chosen.contains(&line.index) {
+                    changed = true;
+                    emit(line, line.text.to_string(), &mut out);
+                }
+            }
+            if let Some(line) = added.get(pair) {
+                if chosen.contains(&line.index) {
+                    changed = true;
+                    emit(line, line.text.to_string(), &mut out);
+                } else {
+                    emit(line, format!(" {}", &line.text[1..]), &mut out);
+                }
+            }
+        }
+        at = end;
+    }
+    changed.then(|| out.join("\n"))
+}
+
+/// Discard chosen lines of a tracked file's working changes, leaving its other
+/// changes and Git's index alone. The caller holds the repository lock.
+pub fn discard(
+    git: &GitService,
+    root: &Path,
+    snapshot: &Snapshot,
+    path: &str,
+    lines: &[LineExclusion],
+) -> Result<String> {
+    let file = snapshot
+        .files
+        .iter()
+        .find(|file| file.path == path)
+        .ok_or_else(|| {
+            AppError::new(
+                "stale_selection",
+                "The file is no longer in the change list. Refresh and retry.",
+            )
+        })?;
+    if file.index == "?" || file.original_path.is_some() || file.worktree == "D" {
+        return Err(AppError::new(
+            "invalid_request",
+            format!("{path} cannot be discarded in parts. Discard the whole file instead."),
+        ));
+    }
+    let stale = || {
+        AppError::new(
+            "stale_selection",
+            format!("{path} changed since you chose its lines. Review the file and try again."),
+        )
+    };
+    let literal = format!(":(literal){path}");
+    let bytes = git.run(
+        root,
+        &[
+            "diff",
+            "--no-color",
+            "--no-ext-diff",
+            "--no-textconv",
+            "--no-renames",
+            "--src-prefix=a/",
+            "--dst-prefix=b/",
+            "HEAD",
+            "--",
+            &literal,
+        ],
+    )?;
+    let text = std::str::from_utf8(&bytes).map_err(|_| stale())?;
+    let (header, hunks) = split_hunks(text);
+    if hunks.is_empty()
+        || header.lines().any(|line| {
+            line.starts_with("new file mode")
+                || line.starts_with("deleted file mode")
+                || line.starts_with("Binary files ")
+        })
+    {
+        return Err(AppError::new(
+            "invalid_request",
+            format!("{path} cannot be discarded in parts. Discard the whole file instead."),
+        ));
+    }
+    let mut patch = header;
+    for hunk in &hunks {
+        let chosen: HashSet<usize> = lines
+            .iter()
+            .filter(|item| item.hunk == *hunk)
+            .flat_map(|item| item.lines.iter().copied())
+            .collect();
+        if chosen.is_empty() {
+            continue;
+        }
+        let body: Vec<&str> = hunk.split('\n').collect();
+        if chosen.iter().any(|&index| {
+            index == 0
+                || !body
+                    .get(index)
+                    .is_some_and(|line| line.starts_with(['+', '-']))
+        }) {
+            return Err(stale());
+        }
+        if let Some(rewritten) = discard_hunk(hunk, &chosen) {
+            patch.push('\n');
+            patch.push_str(&rewritten);
+        }
+    }
+    if lines.iter().any(|item| !hunks.contains(&item.hunk)) {
+        return Err(stale());
+    }
+    if !patch.contains("\n@@ ") {
+        return Err(AppError::new("invalid_request", "Choose lines to discard."));
+    }
+    patch.push('\n');
+    let git_dir = git.text(root, &["rev-parse", "--absolute-git-dir"])?;
+    let temporary = tempfile::Builder::new()
+        .prefix("gitkitten-discard-")
+        .tempdir_in(git_dir)
+        .map_err(io_error)?;
+    let file = temporary.path().join("discard.patch");
+    fs::write(&file, patch).map_err(io_error)?;
+    let file = file.to_string_lossy();
+    // Without --index or --cached, apply touches only the working file.
+    git.run(
+        root,
+        &["apply", "-R", "--recount", "--whitespace=nowarn", &file],
+    )?;
+    Ok(String::new())
+}
+
 /// Split a unified diff into its file header and hunks. Hunk text runs from an
 /// `@@` line up to the next one, joined with `\n`, matching `splitHunks` in diff.ts.
 pub fn split_hunks(text: &str) -> (String, Vec<String>) {
@@ -269,8 +435,10 @@ pub fn commit(
     message: &str,
     paths: &[String],
     exclusions: &[HunkExclusion],
+    amend: bool,
 ) -> Result<String> {
-    if message.trim().is_empty() || paths.is_empty() {
+    // Amending may change only the message, so it needs no files.
+    if message.trim().is_empty() || (paths.is_empty() && !amend) {
         return Err(AppError::new(
             "invalid_request",
             "Enter a summary and select at least one file.",
@@ -376,18 +544,23 @@ pub fn commit(
             Some(&selected_index),
         )?;
     }
-    let output = git.run_with_index(
-        root,
-        &["-c", "core.editor=true", "commit", "-m", message],
-        Some(&selected_index),
-    )?;
+    let mut commit = vec!["-c", "core.editor=true", "commit"];
+    if amend {
+        commit.push("--amend");
+    }
+    commit.extend(["-m", message]);
+    let output = git.run_with_index(root, &commit, Some(&selected_index))?;
 
     // HEAD now contains only the chosen files. Update those paths in the saved
     // real index, leaving every unchecked index entry at its original contents.
     let mut reconcile = || -> Result<()> {
-        let mut reset = vec!["reset", "--quiet", "HEAD", "--"];
-        reset.extend(selected.iter().map(String::as_str));
-        git.run_with_index(root, &reset, Some(&preserved_index))?;
+        // With no paths, `reset HEAD --` would reset everything; a message-only
+        // amend changes no file, so the saved index needs no update.
+        if !selected.is_empty() {
+            let mut reset = vec!["reset", "--quiet", "HEAD", "--"];
+            reset.extend(selected.iter().map(String::as_str));
+            git.run_with_index(root, &reset, Some(&preserved_index))?;
+        }
         lock.install(&preserved_index, &index)
     };
     if let Err(error) = reconcile() {

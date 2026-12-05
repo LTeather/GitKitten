@@ -48,6 +48,16 @@ Git transport still uses your configured SSH agent or Git credential helper.
   patch is applied with `git apply --cached --recount`. It then reconciles selected index entries with the new HEAD while
   preserving unchecked staging and the worktree. New, deleted, renamed and binary
   files are committed whole.
+- Discarding chosen lines reverse-applies a patch of just those lines to the working
+  file (other changes count as already made), leaving Git's index alone.
+- Amend, undo and reset only rewrite commits no remote branch contains; reset keeps
+  the removed commits' changes staged. Remote tag pushes and deletions, remote
+  management and partial stashes are fixed actions validated in Rust.
+- File history passes a literal pathspec to `git log` (renames are not followed, as
+  `--follow` cannot combine with the graph's parent rewriting). Blame parses
+  `git blame --porcelain` for working files up to 2 MB.
+- Open in editor uses the chosen editor's URL scheme, or starts a chosen absolute
+  program path directly with the file as its only argument, never through a shell.
 - Unified/split diffs, syntax-highlighted source, line counts and commit details.
   Supported images show before/after previews; other binary files show an indicator.
   Text previews are limited to 2 MB, images to 10 MB per image. Syntax highlighting

@@ -15,6 +15,11 @@ const CONTEXT = 3;
 /** Lines including their terminator, so a missing final newline is a change too. */
 export const lines = (text: string) => text.match(/[^\n]*\n|[^\n]+$/g) ?? [];
 
+/** The line-by-line edit from `before` to `after`, as kept, removed or added lines. */
+export function lineOps(before: string, after: string): { kind: ' ' | '-' | '+'; text: string }[] {
+  return ops(before, after);
+}
+
 function ops(before: string, after: string): Op[] {
   const a = lines(before);
   const b = lines(after);

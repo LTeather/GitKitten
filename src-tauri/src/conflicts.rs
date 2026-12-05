@@ -178,6 +178,7 @@ mod tests {
             base: None,
             changes: None,
             target: None,
+            amend: false,
         }
     }
 

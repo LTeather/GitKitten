@@ -11,6 +11,8 @@ export interface MenuActions {
   copy: (text: string, what: string) => void;
   viewOnGitHub: (oid: string) => void;
   undoCommit: (commit: Commit) => void;
+  /** Put the commit box into amend mode for this commit. */
+  amendCommit: (commit: Commit) => void;
   /** Ask for a new name for a local branch. */
   rename: (branch: string) => void;
 }
@@ -147,6 +149,34 @@ export function refMenu(
         ),
     });
   }
+  if (kind === 'tag') {
+    // Tags are pushed to and removed from origin, or the only remote.
+    const remote = snapshot.remotes.includes('origin')
+      ? 'origin'
+      : snapshot.remotes.length === 1
+        ? snapshot.remotes[0]
+        : null;
+    const noRemote = !remote && 'Add a remote named origin to share tags.';
+    items.push(
+      'separator',
+      {
+        label: `Push tag to ${remote ?? 'origin'}`,
+        disabled: unavailable || noRemote,
+        onSelect: () => actions.mutate({ action: 'tag_push', value: name, target: remote! }),
+      },
+      {
+        label: `Delete tag on ${remote ?? 'origin'}…`,
+        danger: true,
+        disabled: unavailable || noRemote,
+        onSelect: () =>
+          actions.confirm(
+            'Delete remote tag?',
+            `Delete the tag ${name} from ${remote}? This removes it for everyone using ${remote}. Your local tag is kept.`,
+            { action: 'tag_remote_delete', value: name, target: remote! },
+          ),
+      },
+    );
+  }
   if (kind === 'tag')
     items.push('separator', {
       label: 'Delete tag…',
@@ -165,18 +195,59 @@ export function refMenu(
  * Why a commit cannot be undone, or false if it can. The backend makes the
  * final check; this catches what the snapshot can show.
  */
-export function undoBlocker(commit: Commit, snapshot: Snapshot): string | false {
+export function undoBlocker(
+  commit: Commit,
+  snapshot: Snapshot,
+  verb: 'undone' | 'amended' = 'undone',
+): string | false {
   const tip = snapshot.references.some((ref) => ref.current && ref.oid === commit.oid);
   const pushed =
     (!!snapshot.upstream && snapshot.ahead === 0) ||
     snapshot.references.some(
       (ref) => ref.name.startsWith('refs/remotes/') && ref.oid === commit.oid,
     );
-  if (!tip) return 'Only the latest commit on the current branch can be undone.';
-  if (commit.parents.length > 1) return 'Merge commits cannot be undone. Revert the merge instead.';
-  if (!commit.parents.length) return 'The first commit in a repository cannot be undone.';
+  if (!tip) return `Only the latest commit on the current branch can be ${verb}.`;
+  if (commit.parents.length > 1)
+    return `Merge commits cannot be ${verb}. Revert the merge instead.`;
+  if (!commit.parents.length) return `The first commit in a repository cannot be ${verb}.`;
   if (pushed) return 'This commit has already been pushed. Revert it instead.';
   return false;
+}
+
+/**
+ * Why the branch cannot be reset to `commit`, or false if it can: the commit
+ * must be in the branch's history, and every commit that would leave the branch
+ * (all ancestors of the tip that are not ancestors of `commit`, including those
+ * a merge brought in) must be unpushed. The backend checks again.
+ */
+export function resetBlocker(
+  commit: Commit,
+  snapshot: Snapshot,
+  history: Commit[],
+): string | false {
+  const tip = snapshot.references.find((ref) => ref.current)?.oid;
+  if (!tip) return 'Check out a branch to reset it.';
+  if (tip === commit.oid) return 'This is already the latest commit.';
+  const byOid = new Map(history.map((item) => [item.oid, item]));
+  const ancestors = (start: string) => {
+    const seen = new Set<string>();
+    for (const queue = [start]; queue.length; ) {
+      const oid = queue.pop()!;
+      if (seen.has(oid)) continue;
+      seen.add(oid);
+      queue.push(...(byOid.get(oid)?.parents ?? []));
+    }
+    return seen;
+  };
+  const fromTip = ancestors(tip);
+  if (!fromTip.has(commit.oid))
+    return "Only commits in the current branch's history can be reset to.";
+  const kept = ancestors(commit.oid);
+  const unpushed = new Set(snapshot.unpushed);
+  const leaving = [...fromTip].filter((oid) => !kept.has(oid));
+  return leaving.every((oid) => unpushed.has(oid))
+    ? false
+    : 'Later commits have already been pushed. Revert them instead.';
 }
 
 export function commitMenu(
@@ -184,6 +255,7 @@ export function commitMenu(
   snapshot: Snapshot,
   busy: boolean,
   actions: MenuActions,
+  history: Commit[] = [],
 ): MenuItem[] {
   const short = commit.oid.slice(0, 7);
   const label = `${short} “${commit.subject}”`;
@@ -199,6 +271,21 @@ export function commitMenu(
       label: 'Undo commit',
       disabled: unavailable || undoBlocker(commit, snapshot),
       onSelect: () => actions.undoCommit(commit),
+    },
+    {
+      label: 'Amend commit…',
+      disabled: unavailable || undoBlocker(commit, snapshot, 'amended'),
+      onSelect: () => actions.amendCommit(commit),
+    },
+    {
+      label: 'Reset to this commit…',
+      disabled: unavailable || resetBlocker(commit, snapshot, history),
+      onSelect: () =>
+        actions.confirm(
+          `Reset ${branch} to ${short}?`,
+          `Move ${branch} back to ${label}. The later commits leave the branch, but none of their changes are lost: they stay in your working changes, ready to commit again.`,
+          { action: 'reset_to', value: commit.oid },
+        ),
     },
     'separator',
     {

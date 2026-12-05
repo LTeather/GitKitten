@@ -4,6 +4,7 @@ import { useState } from 'react';
 import { open } from '@tauri-apps/plugin-dialog';
 import { Github } from 'lucide-react';
 import { SettingsSection } from './SettingsSection';
+import { EDITORS } from '../editors';
 import type { GitHubAuth } from '../hooks/useGitHubAuth';
 import { errorMessage, type Appearance, type Settings } from '../types';
 import { GitHubConnection } from './GitHubConnection';
@@ -13,6 +14,8 @@ interface Props {
   gitVersion: string | null;
   auth: GitHubAuth;
   onSave: (settings: Settings) => Promise<void>;
+  /** Save just the editor choice, apart from unsaved Git edits. */
+  onSaveEditor: (editor: string, editorPath: string) => Promise<void>;
   onSaveAppearance: (appearance: Appearance) => Promise<void>;
   onError: (message: string) => void;
 }
@@ -24,10 +27,15 @@ export function SettingsPanel({
   onSave,
   onSaveAppearance,
   onError,
+  onSaveEditor,
 }: Props) {
   const [settings, setSettings] = useState(initial);
   const [busy, setBusy] = useState(false);
   const [status, setStatus] = useState('');
+  const [editor, setEditor] = useState(initial.editor ?? 'vscode');
+  const [editorPath, setEditorPath] = useState(initial.editorPath ?? '');
+  const [editorBusy, setEditorBusy] = useState(false);
+  const [editorStatus, setEditorStatus] = useState('');
   return (
     <div className="settings-body">
       <AppearanceSettings appearance={initial} onSave={onSaveAppearance} onError={onError} />
@@ -75,6 +83,69 @@ export function SettingsPanel({
                 .then(() => setStatus('Saved.'))
                 .catch((error) => onError(errorMessage(error)))
                 .finally(() => setBusy(false));
+            }}
+          >
+            Save
+          </button>
+        </div>
+      </SettingsSection>
+      <SettingsSection title="External editor">
+        <p>
+          Used by Open in editor. Other editors are started with the file as their only argument.
+        </p>
+        <div className="input-row">
+          <select
+            aria-label="External editor"
+            value={editor}
+            onChange={(event) => setEditor(event.target.value)}
+          >
+            {EDITORS.map((item) => (
+              <option key={item.id} value={item.id}>
+                {item.name}
+              </option>
+            ))}
+          </select>
+        </div>
+        {editor === 'custom' && (
+          <div className="input-row editor-path">
+            <input
+              aria-label="Editor program"
+              placeholder="Choose the editor's program"
+              value={editorPath}
+              onChange={(event) => setEditorPath(event.target.value)}
+            />
+            <button
+              onClick={() =>
+                void open({ title: 'Select your editor', multiple: false })
+                  .then((path) => {
+                    if (typeof path === 'string') setEditorPath(path);
+                  })
+                  .catch((error) => onError(errorMessage(error)))
+              }
+            >
+              Browse
+            </button>
+          </div>
+        )}
+        <div className="settings-save">
+          {editorStatus && (
+            <span className="settings-status" role="status">
+              {editorStatus}
+            </span>
+          )}
+          <button
+            className="primary"
+            disabled={
+              editorBusy ||
+              (editor === 'custom' && !editorPath.trim()) ||
+              (editor === (initial.editor ?? 'vscode') && editorPath === (initial.editorPath ?? ''))
+            }
+            onClick={() => {
+              setEditorBusy(true);
+              void onSaveEditor(editor, editor === 'custom' ? editorPath.trim() : '')
+                .then(() => setEditorStatus('Saved.'))
+                .catch((error) => onError(errorMessage(error)))
+                .finally(() => setEditorBusy(false));
             }}
           >
             Save

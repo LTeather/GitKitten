@@ -3003,13 +3003,13 @@ span.line-toggle {
 .sidebar-tabs {
   display: flex;
   border-bottom: 1px solid var(--line);
-  padding: 6px 8px 0;
+  padding: 4px 8px 0;
   gap: 4px;
 }
 .sidebar-tabs [role='tab'] {
   flex: 1;
   border-radius: 6px 6px 0 0;
-  padding: 12px 8px;
+  padding: 7px 8px;
   border-bottom: 2px solid transparent;
 }
 .sidebar-tabs [aria-selected='true'] {
@@ -3112,17 +3112,26 @@ span.line-toggle {
 .last-commit {
   flex-shrink: 0;
   display: flex;
-  align-items: center;
-  gap: 12px;
-  padding: 10px 18px;
+  flex-direction: column;
+  gap: 4px;
+  padding: 8px 18px 10px;
   border-bottom: 1px solid var(--line);
 }
-.last-commit > div {
+.last-commit-top {
   display: flex;
-  flex-direction: column;
-  gap: 2px;
-  min-width: 0;
+  align-items: center;
+  gap: 8px;
+}
+.last-commit-top small {
   flex: 1;
+  min-width: 0;
+}
+/* Amend mode reuses the last-commit bar, tinted so the change of mode is clear. */
+.last-commit.amending {
+  background: color-mix(in srgb, var(--accent) 10%, transparent);
+}
+.last-commit.amending small {
+  color: var(--accent);
 }
 .last-commit small {
   color: var(--muted);
@@ -3136,7 +3145,7 @@ span.line-toggle {
 }
 .last-commit button {
   flex-shrink: 0;
-  padding: 4px 12px;
+  padding: 2px 10px;
   background: var(--surface);
   border: 1px solid var(--line);
   border-radius: 6px;
@@ -3341,4 +3350,183 @@ span.line-toggle {
 }
 .change-file {
   user-select: none;
+}
+
+/* Remotes dialog: one row per remote, then a form to add another. */
+.remote-list {
+  list-style: none;
+  margin: 0;
+  padding: 8px 16px;
+  border-bottom: 1px solid var(--line);
+}
+.remote-list > li {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 8px;
+}
+.remote-list > li + li {
+  border-top: 1px solid var(--line);
+}
+.remote-info {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.remote-info small {
+  color: var(--tone-8190a8);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.remote-list button,
+.remote-add-fields button:not(.primary) {
+  border: 1px solid var(--line);
+  padding: 6px 12px;
+}
+.remote-rename,
+.remote-confirm {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.remote-rename input {
+  flex: 1;
+}
+.remote-confirm span {
+  flex: 1;
+  font-size: 12px;
+}
+.remote-add {
+  padding: 16px 24px 22px;
+}
+.remote-add h3 {
+  margin: 0 0 10px;
+  font-size: 13px;
+}
+.remote-add-fields {
+  display: grid;
+  grid-template-columns: 120px 1fr auto;
+  gap: 8px;
+}
+
+/* Blame: a commit gutter on the first line of each run, then the line itself. */
+.blame-line {
+  display: flex;
+  min-height: 20px;
+  white-space: pre;
+}
+.blame-line.starts {
+  border-top: 1px solid var(--line);
+}
+.blame-line:first-child {
+  border-top: 0;
+}
+.blame-commit {
+  flex-shrink: 0;
+  width: 260px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 0 10px;
+  border-radius: 0;
+  justify-content: flex-start;
+  font-size: 10px;
+  color: var(--tone-8190a8);
+  border-right: 1px solid var(--line);
+}
+button.blame-commit:hover {
+  background: var(--hover-05);
+  color: var(--tone-c8d0df);
+}
+.blame-commit code {
+  color: var(--accent);
+}
+.blame-author {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  text-align: left;
+}
+.blame-age {
+  flex-shrink: 0;
+}
+.blame-commit.uncommitted {
+  font-style: italic;
+}
+.history-clear {
+  margin-left: 10px;
+  padding: 3px 10px;
+  border: 1px solid var(--line);
+  font-size: 11px;
+}
+.verified-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  margin-left: 8px;
+  padding: 1px 6px;
+  border: 1px solid color-mix(in srgb, var(--tone-66bfa1) 60%, transparent);
+  border-radius: 10px;
+  color: var(--tone-66bfa1);
+  font-size: 10px;
+  font-weight: 500;
+  vertical-align: middle;
+}
+
+/* Co-authors: a toggle beside the summary and a field under the description. */
+.description-box {
+  position: relative;
+}
+/* Room at the bottom of the description for its toolbar, inside the box's
+   original 95px default height. */
+.description-box textarea {
+  display: block;
+  height: 95px;
+  padding-bottom: 32px;
+}
+.description-tools {
+  position: absolute;
+  left: 6px;
+  bottom: 8px;
+  display: flex;
+  gap: 4px;
+}
+.co-author-toggle {
+  padding: 4px;
+  color: var(--tone-8190a8);
+}
+.co-author-toggle:hover {
+  color: var(--tone-c8d0df);
+}
+.co-author-toggle.active {
+  color: var(--accent);
+}
+/* Outranks the composer's small-caps label rule. */
+.commit-composer label.co-authors {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin: 8px 0 0;
+  font-size: 11px;
+  letter-spacing: normal;
+  color: var(--tone-a8b6cb);
+}
+.co-authors input {
+  width: 100%;
+  font-size: 11px;
+  padding: 8px 10px;
+}
+.co-authors-error {
+  color: var(--tone-ef9a90);
+}
+.input-row select {
+  flex: 1;
+}
+.input-row.editor-path {
+  margin-top: 10px;
 }

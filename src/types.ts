@@ -8,6 +8,9 @@ export interface Settings extends Appearance {
   gitExecutable: string;
   githubClientId: string;
   recentRepositories: string[];
+  /** "Open in editor": a known editor id, or `custom` with `editorPath`. */
+  editor?: string;
+  editorPath?: string;
 }
 
 export interface GitHubAccount {
@@ -62,6 +65,8 @@ export interface Snapshot {
   defaultBranch: string | null;
   /** Up to five recently checked-out local branches, newest first. */
   recentBranches: string[];
+  /** Each remote's fetch URL, by remote name. */
+  remoteUrls: Record<string, string>;
 }
 export interface Commit {
   oid: string;
@@ -70,6 +75,11 @@ export interface Commit {
   email: string;
   date: string;
   subject: string;
+}
+/** Who last changed each line of a file; uncommitted lines use the all-zero ID. */
+export interface Blame {
+  lines: { oid: string; text: string }[];
+  commits: Record<string, { author: string; time: number; summary: string }>;
 }
 export interface CommitDetails {
   message: string;
@@ -104,6 +114,8 @@ export interface Mutation {
   value?: string;
   /** For branch_rename: the branch's new name. */
   target?: string;
+  /** For commit_selected: replace the tip named by `base` instead of adding a commit. */
+  amend?: boolean;
   paths?: string[];
   force?: boolean;
   /**

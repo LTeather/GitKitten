@@ -238,3 +238,145 @@ test('renaming a branch keeps it in the lists under its new name', async ({ page
     page.locator('.branch-row .branch-name', { hasText: /^fix\/passenger-routing$/ }),
   ).toHaveCount(0);
 });
+
+test('amends the last commit message, then resets back to the pushed commit', async ({ page }) => {
+  await openSample(page);
+  const bar = page.getByRole('group', { name: 'Last commit' });
+  await bar.getByRole('button', { name: 'Amend' }).click();
+  const amending = page.getByRole('group', { name: 'Amending' });
+  await expect(amending).toContainText('Add an arrivals board');
+  const summary = page.getByRole('textbox', { name: 'Commit summary' });
+  await expect(summary).toHaveValue('Add an arrivals board');
+  // Leave the working changes out: only the message changes.
+  await page.getByRole('checkbox', { name: 'Select all visible files' }).uncheck();
+  await summary.fill('Add the arrivals board');
+  await page.getByRole('button', { name: 'Amend last commit', exact: true }).click();
+  await expect(toast(page, 'Commit amended.')).toBeVisible();
+  await expect(amending).toBeHidden();
+  await expect(page.getByRole('button', { name: /Add the arrivals board/ })).toBeVisible();
+  await expect(page.getByRole('button', { name: /Add an arrivals board/ })).toHaveCount(0);
+
+  await page.getByRole('button', { name: /Rename the departure board/ }).click({ button: 'right' });
+  await page.getByRole('menuitem', { name: 'Reset to this commit…' }).click();
+  await page.getByRole('button', { name: 'Confirm' }).click();
+  await expect(toast(page, /Reset to /)).toBeVisible();
+  await expect(page.getByRole('button', { name: /Add the arrivals board/ })).toHaveCount(0);
+  // The commit's file is back among the working changes (close the inspector
+  // that right-clicking opened).
+  await page.getByRole('button', { name: 'Show working changes' }).click();
+  await expect(
+    page.getByRole('button', { name: 'src/components/ArrivalsBoard.tsx', exact: true }),
+  ).toBeVisible();
+});
+
+test('pushes a tag to origin and deletes it there', async ({ page }) => {
+  await openSample(page);
+  await page.getByRole('tab', { name: 'Branches', exact: true }).click();
+  const tag = page.locator('.branch-row', { hasText: 'v0.8.0' }).first();
+  await tag.click({ button: 'right' });
+  await page.getByRole('menuitem', { name: 'Push tag to origin' }).click();
+  await expect(toast(page, 'Pushed tag v0.8.0 to origin.')).toBeVisible();
+  await tag.click({ button: 'right' });
+  await page.getByRole('menuitem', { name: 'Delete tag on origin…' }).click();
+  await page.getByRole('button', { name: 'Confirm' }).click();
+  await expect(toast(page, 'Deleted tag v0.8.0 from origin.')).toBeVisible();
+  // Deleting it again fails: it is no longer on origin.
+  await tag.click({ button: 'right' });
+  await page.getByRole('menuitem', { name: 'Delete tag on origin…' }).click();
+  await page.getByRole('button', { name: 'Confirm' }).click();
+  await expect(
+    page.getByRole('alert').filter({ hasText: 'remote ref does not exist' }).first(),
+  ).toBeVisible();
+});
+
+test('adds, renames and removes a remote', async ({ page }) => {
+  await openSample(page);
+  await page.getByRole('tab', { name: 'Branches', exact: true }).click();
+  await page.getByRole('button', { name: 'Manage remotes' }).click();
+  const dialog = page.getByRole('dialog', { name: 'Remotes' });
+  const list = dialog.getByRole('list', { name: 'Remotes' });
+  await expect(list).toContainText('https://github.com/kitten/idle-airways.git');
+
+  await dialog.getByRole('textbox', { name: 'Remote name' }).fill('upstream');
+  await dialog
+    .getByRole('textbox', { name: 'Remote URL' })
+    .fill('https://github.com/airport/idle-airways.git');
+  await dialog.getByRole('button', { name: 'Add', exact: true }).click();
+  await expect(list.getByText('upstream', { exact: true })).toBeVisible();
+  await expect(toast(page, 'Added remote upstream.')).toBeVisible();
+
+  await dialog.getByRole('button', { name: 'Rename upstream' }).click();
+  await dialog.getByRole('textbox', { name: 'New name for upstream' }).fill('airport');
+  await dialog.getByRole('button', { name: 'Rename', exact: true }).click();
+  await expect(list.getByText('airport', { exact: true })).toBeVisible();
+  await page.screenshot({ path: 'test-results/remotes-dialog.png' });
+
+  await dialog.getByRole('button', { name: 'Remove airport' }).click();
+  await dialog
+    .getByRole('group', { name: 'Remove airport' })
+    .getByRole('button', { name: 'Remove' })
+    .click();
+  await expect(list.getByText('airport', { exact: true })).toHaveCount(0);
+  await expect(toast(page, 'Removed remote airport.')).toBeVisible();
+});
+
+test('narrows history to one file and blames its lines', async ({ page }) => {
+  await openSample(page);
+  const file = page.getByRole('button', { name: 'src/components/FlightBoard.tsx', exact: true });
+  await file.click({ button: 'right' });
+  await page.getByRole('menuitem', { name: 'Show file history' }).click();
+  await expect(
+    page.getByRole('heading', { name: /History of src\/components\/FlightBoard\.tsx/ }),
+  ).toBeVisible();
+  // Commits that never touched the file are gone.
+  await expect(page.getByRole('button', { name: /Tune runway spacing/ })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: /Show live departure status/ })).toBeVisible();
+  await page.getByRole('button', { name: 'Show all history' }).click();
+  await expect(page.getByRole('button', { name: /Tune runway spacing/ })).toBeVisible();
+
+  await file.click({ button: 'right' });
+  await page.getByRole('menuitem', { name: 'Blame', exact: true }).click();
+  const blame = page.getByRole('region', { name: 'Blame' });
+  await expect(blame).toContainText('Not committed yet');
+  await expect(blame.locator('.blame-author').first()).toHaveText(/Demo Kitten|Tabby Reviewer/);
+  await page.screenshot({ path: 'test-results/blame.png' });
+  // A commit in the gutter opens it in the history.
+  await blame.locator('button.blame-commit').first().click();
+  await expect(blame).toBeHidden();
+  await expect(page.getByRole('heading', { name: 'Commit details' })).toBeVisible();
+});
+
+test('discards one change of a file from the diff, keeping the other', async ({ page }) => {
+  await openSample(page);
+  await page.getByRole('button', { name: 'src/components/FlightBoard.tsx', exact: true }).click();
+  const diff = page.getByRole('region', { name: 'File diff' });
+  await diff
+    .locator('.diff-line.add', { hasText: 'Departures now boarding' })
+    .click({ button: 'right' });
+  await page.getByRole('menuitem', { name: 'Discard change 1…' }).click();
+  await expect(page.getByRole('dialog')).toContainText('cannot be undone');
+  await page.getByRole('button', { name: 'Confirm' }).click();
+  await expect(toast(page, /Discarded the chosen lines/)).toBeVisible();
+  // The title change is gone; the footer change is still there.
+  await expect(diff).not.toContainText('Departures now boarding');
+  await expect(diff).toContainText('Updated every 30 seconds');
+});
+
+test('stashes one file and leaves the other changes alone', async ({ page }) => {
+  await openSample(page);
+  const board = page.getByRole('button', { name: 'src/components/FlightBoard.tsx', exact: true });
+  await board.click({ button: 'right' });
+  await page.getByRole('menuitem', { name: 'Stash file…' }).click();
+  await expect(page.getByRole('dialog')).toContainText('Stash src/components/FlightBoard.tsx');
+  await page.getByRole('dialog').getByRole('textbox').fill('Board only');
+  await page.getByRole('button', { name: 'Continue' }).click();
+  await expect(board).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'README.md', exact: true })).toBeVisible();
+
+  // Restoring the stash brings just that file back.
+  await page.getByRole('button', { name: /^Stashed changes/ }).click();
+  const dialog = page.getByRole('dialog', { name: 'Stashed changes' });
+  await expect(dialog).toContainText('Board only');
+  await dialog.getByRole('button', { name: 'Restore changes', exact: true }).click();
+  await expect(board).toBeVisible();
+});

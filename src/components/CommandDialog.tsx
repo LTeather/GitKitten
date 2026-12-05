@@ -15,6 +15,8 @@ export type Dialog =
       base?: string;
       /** For branch_rename: the branch being renamed (the input is its new name). */
       rename?: string;
+      /** For stash_save: stash only these files. */
+      paths?: string[];
     }
   | { kind: 'confirm'; title: string; message: string; request: Mutation }
   | null;
@@ -31,6 +33,7 @@ interface Props {
   error: string;
   onSaveSettings: (settings: Settings) => Promise<void>;
   onSaveAppearance: (appearance: Appearance) => Promise<void>;
+  onSaveEditor: (editor: string, editorPath: string) => Promise<void>;
   onError: (message: string) => void;
   onClose: () => void;
   onSubmit: (event: FormEvent) => Promise<void>;
@@ -48,6 +51,7 @@ export function CommandDialog({
   error,
   onSaveSettings,
   onSaveAppearance,
+  onSaveEditor,
   onError,
   onClose,
   onSubmit,
@@ -76,6 +80,7 @@ export function CommandDialog({
           gitVersion={gitVersion}
           onSave={onSaveSettings}
           onSaveAppearance={onSaveAppearance}
+          onSaveEditor={onSaveEditor}
           onError={onError}
         />
       ) : (

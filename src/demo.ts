@@ -50,6 +50,7 @@ export const demoSnapshot: Snapshot = {
   unpushed: [demoCommits[0].oid, demoCommits[1].oid],
   defaultBranch: 'main',
   recentBranches: ['main', 'fix/passenger-routing'],
+  remoteUrls: { origin: 'https://github.com/kitten/idle-airways.git' },
   files: [
     {
       path: 'src/components/FlightBoard.tsx',

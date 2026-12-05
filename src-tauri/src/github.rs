@@ -179,19 +179,13 @@ impl GitHub {
         send(client().get(format!("{API}{path}"))).await
     }
 
-    pub async fn commit_avatar(
-        &self,
-        owner: &str,
-        repo: &str,
-        oid: &str,
-    ) -> Result<Option<String>> {
+    /// What GitHub knows about one commit: its author's avatar and whether
+    /// GitHub verified its signature.
+    pub async fn commit_github(&self, owner: &str, repo: &str, oid: &str) -> Result<CommitGitHub> {
         crate::git::validate_oid(oid)?;
         let path = repo_path(Some(owner), Some(repo))?;
         let value = send(client().get(format!("{API}{path}/commits/{oid}"))).await?;
-        Ok(value["author"]["avatar_url"]
-            .as_str()
-            .filter(|url| is_avatar_url(url))
-            .map(str::to_owned))
+        Ok(commit_github_info(&value))
     }
 
     /// Avatars for recent commit authors, keyed by lower-case commit email, from
@@ -266,6 +260,25 @@ fn read_path(
             ))
         }
     })
+}
+
+#[derive(Debug, Serialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct CommitGitHub {
+    avatar_url: Option<String>,
+    verified: bool,
+}
+
+fn commit_github_info(commit: &Value) -> CommitGitHub {
+    CommitGitHub {
+        avatar_url: commit["author"]["avatar_url"]
+            .as_str()
+            .filter(|url| is_avatar_url(url))
+            .map(str::to_owned),
+        verified: commit["commit"]["verification"]["verified"]
+            .as_bool()
+            .unwrap_or(false),
+    }
 }
 
 fn is_avatar_url(url: &str) -> bool {
@@ -429,6 +442,32 @@ mod tests {
         );
         assert!(parse_remote("https://github.com.evil.test/cat/kitten").is_none());
         assert!(parse_remote("https://github.com/cat/../kitten").is_none());
+    }
+
+    #[test]
+    fn commit_info_reads_avatar_and_verification() {
+        let verified = serde_json::json!({
+            "author": {"avatar_url": "https://avatars.githubusercontent.com/u/1?v=4"},
+            "commit": {"verification": {"verified": true, "reason": "valid"}}
+        });
+        assert_eq!(
+            commit_github_info(&verified),
+            CommitGitHub {
+                avatar_url: Some("https://avatars.githubusercontent.com/u/1?v=4".into()),
+                verified: true
+            }
+        );
+        let unsigned = serde_json::json!({
+            "author": {"avatar_url": "https://evil.example/a.png"},
+            "commit": {"verification": {"verified": false, "reason": "unsigned"}}
+        });
+        assert_eq!(
+            commit_github_info(&unsigned),
+            CommitGitHub {
+                avatar_url: None,
+                verified: false
+            }
+        );
     }
 
     #[test]

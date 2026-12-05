@@ -29,6 +29,15 @@ pub struct Settings {
     theme: ThemeMode,
     #[serde(default = "default_accent")]
     accent_color: String,
+    /// Which editor "Open in editor" uses: a known editor or a chosen program.
+    #[serde(default = "default_editor")]
+    editor: String,
+    /// The program for the `custom` editor, started with the file as its argument.
+    #[serde(default)]
+    editor_path: String,
+}
+fn default_editor() -> String {
+    "vscode".into()
 }
 #[derive(Clone, Default, Serialize, Deserialize, Debug, PartialEq)]
 #[serde(rename_all = "lowercase")]
@@ -88,6 +97,9 @@ fn save_settings(
         settings.git_executable = default_git();
     }
     settings.accent_color = normalize_accent(&settings.accent_color);
+    if !file_actions::EDITORS.contains(&settings.editor.as_str()) {
+        settings.editor = default_editor();
+    }
     settings.recent_repositories.truncate(20);
     let directory = app.path().app_config_dir().map_err(git::io_error)?;
     std::fs::create_dir_all(&directory).map_err(git::io_error)?;
@@ -116,9 +128,15 @@ async fn history(
     path: String,
     limit: usize,
     reference: Option<String>,
+    file: Option<String>,
 ) -> Result<Vec<git::Commit>> {
     let git = state.git.clone();
-    blocking(move || git.history(&path, limit, reference.as_deref())).await
+    blocking(move || git.history(&path, limit, reference.as_deref(), file.as_deref())).await
+}
+#[tauri::command]
+async fn blame(state: State<'_, AppState>, path: String, file: String) -> Result<git::Blame> {
+    let git = state.git.clone();
+    blocking(move || git.blame(&path, &file)).await
 }
 #[tauri::command]
 async fn commit_details(
@@ -294,13 +312,13 @@ async fn author_avatars(
     state.github.author_avatars(&owner, &repo).await
 }
 #[tauri::command]
-async fn commit_avatar(
+async fn commit_github(
     state: State<'_, AppState>,
     owner: String,
     repo: String,
     oid: String,
-) -> Result<Option<String>> {
-    state.github.commit_avatar(&owner, &repo, &oid).await
+) -> Result<github::CommitGitHub> {
+    state.github.commit_github(&owner, &repo, &oid).await
 }
 #[tauri::command]
 async fn file_action(
@@ -311,7 +329,14 @@ async fn file_action(
 ) -> Result<()> {
     github::require_sign_in()?;
     let git = state.git.clone();
-    blocking(move || file_actions::open_file(&git, &path, &file, &action)).await
+    let editor = {
+        let settings = state.settings.lock().map_err(git::io_error)?;
+        file_actions::Editor {
+            kind: settings.editor.clone(),
+            path: settings.editor_path.clone(),
+        }
+    };
+    blocking(move || file_actions::open_file(&git, &path, &file, &action, &editor)).await
 }
 #[tauri::command]
 async fn github_pull(
@@ -479,6 +504,7 @@ pub fn run() {
             save_settings,
             repository,
             history,
+            blame,
             commit_details,
             stash_details,
             file_diff,
@@ -492,7 +518,7 @@ pub fn run() {
             github_sign_out,
             github_get,
             github_pull,
-            commit_avatar,
+            commit_github,
             author_avatars,
             file_action,
             github_remote,

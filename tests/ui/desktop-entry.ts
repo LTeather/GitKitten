@@ -257,8 +257,11 @@ mockIPC(
         };
       case 'history':
         return state.mode === 'unborn-head' ? [] : demoCommits;
-      case 'commit_avatar':
-        return 'https://avatars.githubusercontent.com/u/123?v=4';
+      case 'commit_github':
+        return {
+          avatarUrl: 'https://avatars.githubusercontent.com/u/123?v=4',
+          verified: state.mode === 'verified-commit',
+        };
       case 'author_avatars':
         return { 'developer@example.com': 'https://avatars.githubusercontent.com/u/123?v=4' };
       case 'file_action':

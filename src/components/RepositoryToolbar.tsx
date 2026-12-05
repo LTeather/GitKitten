@@ -21,6 +21,7 @@ interface Props {
   brand?: ReactNode;
   /** Sandbox badge and account menu, at the far end. */
   actions?: ReactNode;
+  onRemotes?: () => void;
 }
 
 /** Space the brand needs with its name, and as the cat alone (padding included). */
@@ -41,6 +42,7 @@ export function RepositoryToolbar({
   onRefMenu,
   brand,
   actions,
+  onRemotes,
 }: Props) {
   const [preferredRemote, setPreferredRemote] = useState('');
   const [lastFetch, setLastFetch] = useState(
@@ -201,6 +203,7 @@ export function RepositoryToolbar({
             >
               Stash changes…
             </button>
+            {onRemotes && <button onClick={onRemotes}>Manage remotes…</button>}
           </div>
         </details>
       </div>

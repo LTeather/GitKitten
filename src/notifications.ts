@@ -16,7 +16,9 @@ export function mutationSuccess(request: Mutation): string | null {
   switch (request.action) {
     case 'commit':
     case 'commit_selected':
-      return 'Commit created.';
+      return request.amend ? 'Commit amended.' : 'Commit created.';
+    case 'discard_lines':
+      return `Discarded the chosen lines of ${request.value}.`;
     case 'discard':
       return `Discarded changes in ${files(request)}.`;
     case 'branch_create':
@@ -32,6 +34,16 @@ export function mutationSuccess(request: Mutation): string | null {
       return `Deleted ${value.replace(/^refs\/remotes\//, '')} from the remote.`;
     case 'tag_create':
       return `Created tag ${value}.`;
+    case 'remote_add':
+      return `Added remote ${value}.`;
+    case 'remote_rename':
+      return `Renamed remote ${value} to ${request.target}.`;
+    case 'remote_remove':
+      return `Removed remote ${value}.`;
+    case 'tag_push':
+      return `Pushed tag ${value} to ${request.target}.`;
+    case 'tag_remote_delete':
+      return `Deleted tag ${value} from ${request.target}.`;
     case 'tag_delete':
       return `Deleted tag ${value}.`;
     case 'fetch':
@@ -45,6 +57,8 @@ export function mutationSuccess(request: Mutation): string | null {
       return 'Branch published.';
     case 'merge':
       return value ? `Merged ${value}.` : 'Merge complete.';
+    case 'reset_to':
+      return `Reset to ${value}. Later changes are back in your working changes.`;
     case 'commit_undo':
       return 'Undid the commit. Its changes are back in your working changes.';
     case 'revert':

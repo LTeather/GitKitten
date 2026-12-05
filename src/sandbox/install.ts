@@ -72,7 +72,13 @@ export function installSandbox() {
           requireSignIn();
           return repoAt(args.path).snapshot();
         case 'history':
-          return repoAt(args.path).history(Number(args.limit), args.reference as string | null);
+          return repoAt(args.path).history(
+            Number(args.limit),
+            args.reference as string | null,
+            args.file as string | null,
+          );
+        case 'blame':
+          return repoAt(args.path).blame(String(args.file));
         case 'stash_details':
           return repoAt(args.path).stashDetails(String(args.name));
         case 'commit_details':
@@ -140,8 +146,8 @@ export function installSandbox() {
           repo.checkoutPr(Number(args.number), head!);
           return;
         }
-        case 'commit_avatar':
-          return null;
+        case 'commit_github':
+          return { avatarUrl: null, verified: false };
         case 'author_avatars':
           return {};
         case 'file_action':

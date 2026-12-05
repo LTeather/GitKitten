@@ -1,6 +1,7 @@
 // An in-memory Git repository for the browser sandbox. It mirrors the command
 // contracts of src-tauri/src/git.rs closely enough to drive the real UI.
 import type {
+  Blame,
   Commit,
   CommitDetails,
   ConflictFile,
@@ -10,7 +11,7 @@ import type {
   Snapshot,
   StashDetails,
 } from '../types';
-import { lineCounts, merge3, patch, withoutHunks } from './diff';
+import { lineCounts, lineOps, lines, merge3, patch, withoutHunks } from './diff';
 
 export type Tree = Record<string, string>;
 export interface StoredCommit {
@@ -139,6 +140,8 @@ export interface RemoteServer {
   refs: Map<string, string>;
   /** The branch the remote's HEAD names, as a clone records it. */
   defaultBranch?: string;
+  /** Tags pushed to the remote, by name. */
+  tags?: Map<string, string>;
 }
 
 const subject = (message: string) => message.split('\n')[0];
@@ -158,6 +161,8 @@ export class SandboxRepo {
   stashes: { message: string; index: Tree; worktree: Tree; base?: Tree; oid?: string }[] = [];
   upstreams = new Map<string, string>();
   remote: RemoteServer | null = null;
+  /** Remotes besides origin: names and URLs only, since the sandbox fetches from origin. */
+  otherRemotes = new Map<string, string>();
   /** Checked-out branches, newest first, like the reflog GitKitten reads. */
   recent: string[] = [];
 
@@ -277,7 +282,11 @@ export class SandboxRepo {
       upstream: upstreamOid ? upstream! : null,
       ahead: upstreamOid ? count(headOid, upstreamOid) : 0,
       behind: upstreamOid ? count(upstreamOid, headOid) : 0,
-      remotes: this.remote ? ['origin'] : [],
+      remotes: [...(this.remote ? ['origin'] : []), ...this.otherRemotes.keys()],
+      remoteUrls: {
+        ...(this.remote ? { origin: this.remote.url } : {}),
+        ...Object.fromEntries(this.otherRemotes),
+      },
       unpushed: this.unpushed(),
       defaultBranch: this.remote?.defaultBranch ?? null,
       recentBranches: this.recent.filter((name) => this.refs.has(`refs/heads/${name}`)).slice(0, 5),
@@ -303,13 +312,20 @@ export class SandboxRepo {
       .slice(0, 500);
   }
 
-  history(limit: number, reference?: string | null): Commit[] {
+  history(limit: number, reference?: string | null, file?: string | null): Commit[] {
     const starts = reference
       ? [this.resolve(reference)]
       : [...new Set([...this.refs.values(), this.headOid()].filter((oid): oid is string => !!oid))];
     const all = new Set<string>();
     for (const start of starts) for (const oid of this.store.ancestors(start)) all.add(oid);
+    // With a file, only commits that changed it against their first parent.
+    const touches = (oid: string) => {
+      const commit = this.store.get(oid);
+      const parent = commit.parents[0] ? this.store.get(commit.parents[0]).tree : {};
+      return parent[file!] !== commit.tree[file!];
+    };
     return [...all]
+      .filter((oid) => !file || touches(oid))
       .map((oid) => this.store.get(oid))
       .sort((a, b) => b.date - a.date)
       .slice(0, limit)
@@ -321,6 +337,56 @@ export class SandboxRepo {
         date: new Date(commit.date).toISOString(),
         subject: subject(commit.message),
       }));
+  }
+
+  /** Who last changed each line of a working file, following first parents. */
+  blame(path: string): Blame {
+    const zero = '0'.repeat(40);
+    const chain: string[] = [];
+    for (let oid = this.headOid(); oid; oid = this.store.get(oid).parents[0] ?? null)
+      chain.unshift(oid);
+    let text = '';
+    let owners: string[] = [];
+    const advance = (next: string, owner: string) => {
+      const kept: string[] = [];
+      let index = 0;
+      for (const op of lineOps(text, next)) {
+        if (op.kind === '+') kept.push(owner);
+        else {
+          if (op.kind === ' ') kept.push(owners[index]);
+          index++;
+        }
+      }
+      text = next;
+      owners = kept;
+    };
+    for (const oid of chain) advance(this.store.get(oid).tree[path] ?? '', oid);
+    const current = this.worktree[path] ?? fail(`fatal: no such path '${path}' in HEAD`);
+    advance(current, zero);
+    const commits: Blame['commits'] = {};
+    for (const oid of new Set(owners)) {
+      if (oid === zero) {
+        commits[oid] = {
+          author: 'Not Committed Yet',
+          time: Math.floor(Date.now() / 1000),
+          summary: 'Version of ' + path + ' from the working tree',
+        };
+        continue;
+      }
+      const commit = this.store.get(oid);
+      commits[oid] = {
+        author: commit.author,
+        time: Math.floor(commit.date / 1000),
+        summary: subject(commit.message),
+      };
+    }
+    return {
+      lines: lines(current).map((line, index) => ({
+        oid: owners[index],
+        text: line.replace(/\n$/, ''),
+      })),
+      commits,
+    };
   }
 
   details(oid: string): CommitDetails {
@@ -412,6 +478,23 @@ export class SandboxRepo {
     const oid = this.store.create(tree, message, parents, author);
     this.setHead(oid);
     return oid;
+  }
+  /** Only the unpushed, single-parent tip may be undone or amended. */
+  private checkRewritable(value: string, verb: string) {
+    if (!/^[0-9a-f]{40}$/.test(value)) fail('Expected a full commit object ID', 'invalid_oid');
+    if (this.headOid() !== value)
+      fail('This is no longer the latest commit. Refresh and try again.', 'stale_request');
+    const parents = this.store.get(value).parents;
+    if (!parents.length)
+      fail(`The first commit in a repository cannot be ${verb}.`, 'invalid_request');
+    if (parents.length > 1)
+      fail(`Merge commits cannot be ${verb}. Revert the merge instead.`, 'invalid_request');
+    for (const [name, oid] of this.refs)
+      if (name.startsWith('refs/remotes/') && this.store.isAncestor(value, oid))
+        fail(
+          'This commit has already been pushed. Revert it instead, so everyone keeps the same history.',
+          'already_pushed',
+        );
   }
   private requireClean(action: string) {
     if (this.status().some((file) => file.index !== '?'))
@@ -721,8 +804,10 @@ export class SandboxRepo {
         return '';
       }
       case 'commit_selected': {
-        if (!value.trim() || !paths.length)
+        // Amending may change only the message, so it needs no files.
+        if (!value.trim() || (!paths.length && !request.amend))
           fail('Enter a summary and select at least one file.', 'invalid_request');
+        if (request.amend) this.checkRewritable(request.base ?? '', 'amended');
         if (this.conflicts.size) fail('Resolve all conflicts before committing.', 'conflicts');
         const status = this.status();
         const tree = { ...this.headTree() };
@@ -758,7 +843,11 @@ export class SandboxRepo {
           } else if (current === undefined) delete tree[path];
           else tree[path] = current;
         }
-        const parents = this.headOid() ? [this.headOid()!] : [];
+        const parents = request.amend
+          ? this.store.get(this.headOid()!).parents
+          : this.headOid()
+            ? [this.headOid()!]
+            : [];
         this.commit(tree, value, parents);
         for (const path of paths) {
           if (tree[path] === undefined) delete this.index[path];
@@ -780,22 +869,28 @@ export class SandboxRepo {
       case 'checkout':
         return this.switchTo(value.replace(/^refs\/heads\//, ''));
       case 'commit_undo': {
-        if (!/^[0-9a-f]{40}$/.test(value)) fail('Expected a full commit object ID', 'invalid_oid');
-        if (this.headOid() !== value)
-          fail('This is no longer the latest commit. Refresh and try again.', 'stale_request');
-        const parents = this.store.get(value).parents;
-        if (!parents.length)
-          fail('The first commit in a repository cannot be undone.', 'invalid_request');
-        if (parents.length > 1)
-          fail('Merge commits cannot be undone. Revert the merge instead.', 'invalid_request');
-        for (const [name, oid] of this.refs)
-          if (name.startsWith('refs/remotes/') && this.store.isAncestor(value, oid))
-            fail(
-              'This commit has already been pushed. Revert it instead, so everyone keeps the same history.',
-              'already_pushed',
-            );
+        this.checkRewritable(value, 'undone');
         // Soft reset: the index keeps the commit's changes, so they show as staged.
-        this.setHead(parents[0]);
+        this.setHead(this.store.get(value).parents[0]);
+        return '';
+      }
+      case 'reset_to': {
+        if (!/^[0-9a-f]{40}$/.test(value)) fail('Expected a full commit object ID', 'invalid_oid');
+        const head = this.headOid() ?? fail('fatal: You have no commits yet.');
+        if (!this.store.isAncestor(value, head))
+          fail("Choose a commit from the current branch's history.", 'invalid_request');
+        if (value === head) fail('This is already the latest commit.', 'invalid_request');
+        const later = this.store.only(head, value);
+        const pushed = [...this.refs]
+          .filter(([name]) => name.startsWith('refs/remotes/'))
+          .some(([, oid]) => later.some((commit) => this.store.isAncestor(commit, oid)));
+        if (pushed)
+          fail(
+            'Some later commits have already been pushed. Revert them instead, so everyone keeps the same history.',
+            'already_pushed',
+          );
+        // Soft reset: later commits leave the branch, their changes stay staged.
+        this.setHead(value);
         return '';
       }
       case 'checkout_detached': {
@@ -854,6 +949,66 @@ export class SandboxRepo {
             `error: unable to delete '${branch}': remote ref does not exist\nerror: failed to push some refs`,
           );
         this.refs.delete(value);
+        return '';
+      }
+      case 'discard_lines': {
+        const original = this.headTree()[value];
+        const current = this.worktree[value];
+        if (original === undefined || current === undefined)
+          fail(
+            `${value} cannot be discarded in parts. Discard the whole file instead.`,
+            'invalid_request',
+          );
+        const lines = request.hunks?.find((item) => item.path === value)?.lines ?? [];
+        if (!lines.length) fail('Choose lines to discard.', 'invalid_request');
+        const reverted = withoutHunks(original!, current!, [], lines);
+        if (reverted === null)
+          fail(
+            `${value} changed since you chose its lines. Review the file and try again.`,
+            'stale_selection',
+          );
+        this.worktree[value] = reverted!;
+        return '';
+      }
+      case 'remote_add':
+      case 'remote_rename':
+      case 'remote_remove': {
+        const target = (request.target ?? '').trim();
+        const known = (name: string) =>
+          (name === 'origin' && !!this.remote) || this.otherRemotes.has(name);
+        const validName = (name: string) => /^[A-Za-z0-9][A-Za-z0-9._-]*$/.test(name);
+        if (request.action !== 'remote_add' && value === 'origin')
+          fail('The browser sandbox keeps origin; add, rename or remove other remotes.', 'sandbox');
+        if (request.action === 'remote_add') {
+          if (!validName(value)) fail(`'${value}' is not a valid remote name.`, 'invalid_ref');
+          if (known(value)) fail(`A remote named ${value} already exists.`, 'invalid_request');
+          if (!target || target.startsWith('-') || /\s/.test(target))
+            fail("Enter the remote's URL.", 'invalid_request');
+          this.otherRemotes.set(value, target);
+        } else if (!known(value)) {
+          fail('Choose a configured remote.', 'invalid_request');
+        } else if (request.action === 'remote_rename') {
+          if (!validName(target)) fail(`'${target}' is not a valid remote name.`, 'invalid_ref');
+          if (known(target)) fail(`A remote named ${target} already exists.`, 'invalid_request');
+          this.otherRemotes.set(target, this.otherRemotes.get(value)!);
+          this.otherRemotes.delete(value);
+        } else {
+          this.otherRemotes.delete(value);
+        }
+        return '';
+      }
+      case 'tag_push':
+      case 'tag_remote_delete': {
+        if (!this.remote || request.target !== 'origin')
+          fail('Select a configured remote.', 'invalid_request');
+        const tags = (this.remote!.tags ??= new Map());
+        if (request.action === 'tag_push') {
+          const oid =
+            this.refs.get(`refs/tags/${value}`) ?? fail('Choose an existing tag.', 'invalid_ref');
+          tags.set(value, oid);
+        } else if (!tags.delete(value)) {
+          fail(`error: unable to delete '${value}': remote ref does not exist`);
+        }
         return '';
       }
       case 'tag_create':
@@ -1052,15 +1207,36 @@ export class SandboxRepo {
       case 'stash_save': {
         const changes = this.status();
         if (!changes.length) fail('No local changes to save');
+        for (const path of paths)
+          if (!changes.some((file) => file.path === path))
+            fail('The selected file is no longer in the change list.', 'invalid_request');
         const branch = this.branch() ?? '(no branch)';
+        const head = this.headTree();
+        // With paths, only those files are stashed and reset; the rest stay.
+        const chosen = (tree: Tree) =>
+          paths.length
+            ? Object.fromEntries(
+                [...new Set([...Object.keys(head), ...Object.keys(tree)])]
+                  .map((path) => [path, paths.includes(path) ? tree[path] : head[path]])
+                  .filter((entry): entry is [string, string] => entry[1] !== undefined),
+              )
+            : { ...tree };
         this.stashes.unshift({
           message: `On ${branch}: ${value || 'GitKitten stash'}`,
-          base: { ...this.headTree() },
-          index: { ...this.index },
-          worktree: { ...this.worktree },
+          base: { ...head },
+          index: chosen(this.index),
+          worktree: chosen(this.worktree),
         });
-        this.index = { ...this.headTree() };
-        this.worktree = { ...this.headTree() };
+        const reset = (tree: Tree) => {
+          const next = { ...tree };
+          for (const path of paths.length ? paths : Object.keys({ ...tree, ...head })) {
+            if (head[path] === undefined) delete next[path];
+            else next[path] = head[path];
+          }
+          return next;
+        };
+        this.index = reset(this.index);
+        this.worktree = reset(this.worktree);
         return '';
       }
       case 'stash_apply':

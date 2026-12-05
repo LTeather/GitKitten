@@ -1,12 +1,13 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { CommitSelection } from '../hooks/useCommitSelection';
 import { fileRange } from '../fileSelection';
+import { parseCoAuthors, withCoAuthors } from '../coauthors';
 import { exclusionRequest } from '../diff';
 import { api } from '../api';
 import { inSandbox } from '../sandbox/flag';
 import { ContextMenu, useContextMenu, type MenuItem } from './ContextMenu';
 import { FileIcon } from './FileIcon';
-import { Archive, Check, Search, Wrench } from 'lucide-react';
+import { Archive, Check, Search, UserPlus, Wrench } from 'lucide-react';
 import { FileStatusIcon } from './FileStatusIcon';
 import { LineCounts } from './LineCounts';
 import {
@@ -31,12 +32,22 @@ interface Props {
   onFile: (selection: FileSelection) => void;
   onMutate: (request: Mutation) => Promise<boolean>;
   onConfirm: (title: string, message: string, request: Mutation) => void;
+  onFileHistory?: (path: string) => void;
+  /** Stash only these files. */
+  onStashFiles?: (paths: string[]) => void;
+  /** The chosen external editor's name, for "Open in …". */
+  editorName?: string;
+  onBlame?: (path: string) => void;
   /** A message to put back in the composer, such as an undone commit's. */
   restoredMessage?: string | null;
   onRestored?: () => void;
   /** The latest commit, when it can still be undone (unpushed, single parent). */
   lastCommit?: Commit | null;
   onUndo?: () => void;
+  /** The commit being amended: the box replaces it rather than adding one. */
+  amending?: { oid: string; subject: string; message: string } | null;
+  onAmend?: () => void;
+  onCancelAmend?: () => void;
 }
 
 /** "just now", "5 minutes ago", "3 hours ago", then a date. */
@@ -64,6 +75,13 @@ export function ChangesPanel({
   onRestored,
   lastCommit,
   onUndo,
+  amending,
+  onAmend,
+  onCancelAmend,
+  onFileHistory,
+  onBlame,
+  onStashFiles,
+  editorName = 'Visual Studio Code',
 }: Props) {
   const menus = useContextMenu();
   const [summary, setSummary] = useState('');
@@ -108,7 +126,26 @@ export function ChangesPanel({
   const someVisible = selectable.some((file) => selected.has(file.path));
   const conflicts = snapshot.files.some(isConflicted);
   const resumable = isResumable(snapshot.operation);
-  const ready = !busy && !snapshot.operation && !conflicts && selectedCount > 0 && !!summary.trim();
+  // Co-authors become Co-authored-by trailers; invalid entries block the commit.
+  const [showCoAuthors, setShowCoAuthors] = useState(false);
+  const [coAuthors, setCoAuthors] = useState('');
+  const coAuthorList = parseCoAuthors(showCoAuthors ? coAuthors : '');
+  // Amending can change just the message, so it needs no files.
+  const ready =
+    !coAuthorList.invalid.length &&
+    !busy &&
+    !snapshot.operation &&
+    !conflicts &&
+    (selectedCount > 0 || !!amending) &&
+    !!summary.trim();
+  // Starting to amend loads that commit's message, replacing any draft.
+  useEffect(() => {
+    if (!amending) return;
+    const [first, ...rest] = amending.message.split('\n');
+    setSummary(first);
+    setDescription(rest.join('\n').trim());
+    // Keyed by the commit: its message is fixed, and edits after loading stay.
+  }, [amending?.oid]);
 
   useEffect(() => {
     if (selectAll.current) selectAll.current.indeterminate = someVisible && !allVisible;
@@ -351,12 +388,35 @@ export function ChangesPanel({
                   },
                   'separator',
                   {
+                    label: multiple ? `Stash ${paths.length} selected files…` : 'Stash file…',
+                    disabled:
+                      (busy && 'Wait for the current action to finish.') ||
+                      (!!snapshot.operation && `Finish or abort the ${snapshot.operation} first.`),
+                    onSelect: () => onStashFiles?.(paths),
+                  },
+                  {
+                    label: 'Show file history',
+                    disabled:
+                      (multiple && 'Choose one file.') ||
+                      (file.index === '?' && 'New files have no history yet.'),
+                    onSelect: () => onFileHistory?.(file.path),
+                  },
+                  {
+                    label: 'Blame',
+                    disabled:
+                      (multiple && 'Choose one file.') ||
+                      (file.index === '?' && 'New files have no history yet.') ||
+                      (file.worktree === 'D' && 'This file has been deleted.'),
+                    onSelect: () => onBlame?.(file.path),
+                  },
+                  'separator',
+                  {
                     label: 'Show in file manager',
                     disabled: externalDisabled,
                     onSelect: () => external('reveal'),
                   },
                   {
-                    label: 'Open in Visual Studio Code',
+                    label: `Open in ${editorName}`,
                     disabled: externalDisabled,
                     onSelect: () => external('editor'),
                   },
@@ -463,27 +523,54 @@ export function ChangesPanel({
           <span className="badge">{snapshot.stashes.length}</span>
         </button>
       )}
-      {lastCommit && onUndo && (
-        <div className="last-commit" role="group" aria-label="Last commit">
-          <div>
-            <small>Committed {committedAgo(lastCommit.date)}</small>
+      {/* The buttons share the top row with "Committed …"; the title gets the
+          full width below. */}
+      {amending ? (
+        <div className="last-commit amending" role="group" aria-label="Amending">
+          <div className="last-commit-top">
+            <small>Amending the last commit</small>
+            <button disabled={busy} onClick={onCancelAmend}>
+              Cancel
+            </button>
+          </div>
+          <strong data-tooltip={amending.subject}>{amending.subject}</strong>
+        </div>
+      ) : (
+        lastCommit &&
+        onUndo && (
+          <div className="last-commit" role="group" aria-label="Last commit">
+            <div className="last-commit-top">
+              <small>Committed {committedAgo(lastCommit.date)}</small>
+              {onAmend && (
+                <button
+                  disabled={busy || !!snapshot.operation}
+                  data-tooltip="Change this commit's message or add more changes to it"
+                  onClick={onAmend}
+                >
+                  Amend
+                </button>
+              )}
+              <button
+                disabled={busy || !!snapshot.operation}
+                data-tooltip="Undo this commit and keep its changes"
+                onClick={onUndo}
+              >
+                Undo
+              </button>
+            </div>
             <strong data-tooltip={lastCommit.subject}>{lastCommit.subject}</strong>
           </div>
-          <button
-            disabled={busy || !!snapshot.operation}
-            data-tooltip="Undo this commit and keep its changes"
-            onClick={onUndo}
-          >
-            Undo
-          </button>
-        </div>
+        )
       )}
       <form
         className="commit-composer"
         onSubmit={(event) => {
           event.preventDefault();
           if (!ready) return;
-          const value = summary.trim() + (description.trim() ? `\n\n${description.trimEnd()}` : '');
+          const value = withCoAuthors(
+            summary.trim() + (description.trim() ? `\n\n${description.trimEnd()}` : ''),
+            coAuthorList.authors,
+          );
           const paths = snapshot.files
             .filter((file) => selected.has(file.path))
             .map((file) => file.path);
@@ -495,10 +582,14 @@ export function ChangesPanel({
             value,
             paths,
             ...(hunks.length ? { hunks } : {}),
+            ...(amending ? { amend: true, base: amending.oid } : {}),
           }).then((success) => {
             if (success) {
               setSummary('');
               setDescription('');
+              setCoAuthors('');
+              setShowCoAuthors(false);
+              if (amending) onCancelAmend?.();
             }
           });
         }}
@@ -525,18 +616,55 @@ export function ChangesPanel({
             required
           />
         </div>
-        <textarea
-          aria-label="Commit description"
-          placeholder="Description"
-          value={description}
-          onChange={(event) => setDescription(event.target.value)}
-          rows={4}
-          disabled={busy || !!snapshot.operation}
-        />
+        {/* Like GitHub Desktop, extra commit options sit along the description's
+            bottom edge. */}
+        <div className="description-box">
+          <textarea
+            aria-label="Commit description"
+            placeholder="Description"
+            value={description}
+            onChange={(event) => setDescription(event.target.value)}
+            rows={4}
+            disabled={busy || !!snapshot.operation}
+          />
+          <div className="description-tools">
+            <button
+              type="button"
+              className={`co-author-toggle ${showCoAuthors ? 'active' : ''}`}
+              aria-pressed={showCoAuthors}
+              aria-label="Add co-authors"
+              data-tooltip="Add co-authors"
+              onClick={() => setShowCoAuthors(!showCoAuthors)}
+            >
+              <UserPlus size={15} />
+            </button>
+          </div>
+        </div>
+        {showCoAuthors && (
+          <label className="co-authors">
+            <span>Co-authors</span>
+            <input
+              aria-label="Co-authors"
+              placeholder="Name <email>, Name <email>"
+              value={coAuthors}
+              onChange={(event) => setCoAuthors(event.target.value)}
+              disabled={busy || !!snapshot.operation}
+            />
+            {coAuthorList.invalid.length > 0 && (
+              <small className="co-authors-error" role="alert">
+                Use Name &lt;email&gt; for {coAuthorList.invalid.join(', ')}
+              </small>
+            )}
+          </label>
+        )}
         <button className="primary wide" disabled={!ready} data-tooltip="⌘ / Ctrl + Enter">
           <Check size={15} />
           <span>
-            Commit {selectedCount} {selectedCount === 1 ? 'file' : 'files'} to {snapshot.branch}
+            {amending
+              ? selectedCount
+                ? `Amend last commit with ${selectedCount} ${selectedCount === 1 ? 'file' : 'files'}`
+                : 'Amend last commit'
+              : `Commit ${selectedCount} ${selectedCount === 1 ? 'file' : 'files'} to ${snapshot.branch}`}
           </span>
         </button>
       </form>

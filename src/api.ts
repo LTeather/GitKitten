@@ -1,5 +1,6 @@
 import { invoke, isTauri } from '@tauri-apps/api/core';
 import type {
+  Blame,
   Commit,
   CommitDetails,
   ConflictFile,
@@ -28,12 +29,18 @@ const sortFiles = <T extends { files: { path: string }[] }>(value: T): T => ({
   files: [...value.files].sort(byPath),
 });
 
+export interface CommitGitHub {
+  avatarUrl: string | null;
+  verified: boolean;
+}
+
 export const api = {
   environment: () => invoke<Environment>('environment'),
   saveSettings: (settings: Settings) => invoke<void>('save_settings', { settings }),
   repository: (path: string) => invoke<Snapshot>('repository', { path }).then(sortFiles),
-  history: (path: string, limit: number, reference?: string) =>
-    invoke<Commit[]>('history', { path, limit, reference: reference || null }),
+  history: (path: string, limit: number, reference?: string, file?: string) =>
+    invoke<Commit[]>('history', { path, limit, reference: reference || null, file: file || null }),
+  blame: (path: string, file: string) => invoke<Blame>('blame', { path, file }),
   stashDetails: (path: string, name: string) =>
     invoke<StashDetails>('stash_details', { path, name }).then(sortFiles),
   details: (path: string, oid: string) =>
@@ -66,8 +73,9 @@ export const api = {
   /** Avatar URLs for recent commit authors, keyed by lower-case email. */
   authorAvatars: (owner: string, repo: string) =>
     invoke<Record<string, string>>('author_avatars', { owner, repo }),
-  commitAvatar: (owner: string, repo: string, oid: string) =>
-    invoke<string | null>('commit_avatar', { owner, repo, oid }),
+  /** The author's GitHub avatar and whether GitHub verified the signature. */
+  commitGitHub: (owner: string, repo: string, oid: string) =>
+    invoke<CommitGitHub>('commit_github', { owner, repo, oid }),
   fileAction: (path: string, file: string, action: 'reveal' | 'editor' | 'open') =>
     invoke<void>('file_action', { path, file, action }),
   openUrl: (url: string) => invoke<void>('open_url', { url }),

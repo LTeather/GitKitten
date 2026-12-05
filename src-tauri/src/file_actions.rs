@@ -29,7 +29,53 @@ fn target(root: &Path, file: &str) -> Result<PathBuf> {
     Ok(path)
 }
 
-pub fn open_file(git: &GitService, path: &str, file: &str, action: &str) -> Result<()> {
+/// Editors "Open in editor" knows: three open through their URL schemes, and
+/// `custom` starts a chosen program directly (never through a shell).
+pub const EDITORS: [&str; 4] = ["vscode", "vscode-insiders", "cursor", "custom"];
+
+pub struct Editor {
+    pub kind: String,
+    pub path: String,
+}
+
+fn open_in_editor(file: &Path, editor: &Editor) -> Result<()> {
+    let scheme = match editor.kind.as_str() {
+        "vscode" => "vscode",
+        "vscode-insiders" => "vscode-insiders",
+        "cursor" => "cursor",
+        "custom" => {
+            let program = Path::new(editor.path.trim());
+            if !program.is_absolute() || !program.is_file() {
+                return Err(AppError::new(
+                    "editor_missing",
+                    "Choose your editor's program in Settings.",
+                ));
+            }
+            std::process::Command::new(program)
+                .arg(file)
+                .spawn()
+                .map_err(io_error)?;
+            return Ok(());
+        }
+        _ => {
+            return Err(AppError::new(
+                "invalid_request",
+                "Choose an editor in Settings.",
+            ))
+        }
+    };
+    let file_url = url::Url::from_file_path(file)
+        .map_err(|_| AppError::new("invalid_path", "Invalid file path"))?;
+    open::that(format!("{scheme}://file{}", file_url.path())).map_err(io_error)
+}
+
+pub fn open_file(
+    git: &GitService,
+    path: &str,
+    file: &str,
+    action: &str,
+    editor: &Editor,
+) -> Result<()> {
     let root = git.root(path)?;
     let file = target(&root, file)?;
     if !file.is_file() {
@@ -40,11 +86,7 @@ pub fn open_file(git: &GitService, path: &str, file: &str, action: &str) -> Resu
     }
     match action {
         "open" => open::that(&file).map_err(io_error),
-        "editor" => {
-            let file_url = url::Url::from_file_path(&file)
-                .map_err(|_| AppError::new("invalid_path", "Invalid file path"))?;
-            open::that(format!("vscode://file{}", file_url.path())).map_err(io_error)
-        }
+        "editor" => open_in_editor(&file, editor),
         "reveal" => {
             #[cfg(target_os = "windows")]
             {

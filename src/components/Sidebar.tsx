@@ -24,6 +24,7 @@ interface Props {
   onInput: (action: string, title: string, placeholder: string) => void;
   onConfirm: (title: string, message: string, request: Mutation) => void;
   onGitHub: () => void;
+  onRemotes?: () => void;
 }
 
 type SectionId = 'local' | 'remotes' | 'tags' | 'stashes';
@@ -88,6 +89,7 @@ export function Sidebar({
   onInput,
   onConfirm,
   onGitHub,
+  onRemotes,
 }: Props) {
   // The default branch leads each list, so it is always easy to find.
   const local = defaultFirst(
@@ -171,7 +173,18 @@ export function Sidebar({
       >
         {local.map((ref) => branchRow(ref))}
       </Section>
-      <Section {...section('remotes')} label="REMOTES" count={remote.length}>
+      <Section
+        {...section('remotes')}
+        label="REMOTES"
+        count={remote.length}
+        action={
+          onRemotes && (
+            <button data-tooltip="Manage remotes" aria-label="Manage remotes" onClick={onRemotes}>
+              <Plus size={14} />
+            </button>
+          )
+        }
+      >
         {remote.length ? (
           remote.map((ref) => branchRow(ref))
         ) : (

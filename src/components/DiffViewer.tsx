@@ -1,5 +1,6 @@
-import { useEffect, useMemo, useRef, useState, type PointerEvent } from 'react';
-import { Columns2, Rows3, X } from 'lucide-react';
+import { useEffect, useMemo, useRef, useState, type MouseEvent, type PointerEvent } from 'react';
+import { ContextMenu, useContextMenu } from './ContextMenu';
+import { Columns2, History, Rows3, ScrollText, X } from 'lucide-react';
 import { changeLines, parseDiff, splitDiff, type DiffLine, type LineExclusions } from '../diff';
 import type { Diff, FileChange, FileSelection } from '../types';
 import { LineCounts } from './LineCounts';
@@ -27,6 +28,11 @@ interface Props {
   /** Current line counts for the file, which change as working files are edited. */
   counts?: Pick<FileChange, 'additions' | 'deletions'>;
   onClose: () => void;
+  /** Show the commits that changed this file, or who changed each line. */
+  onHistory?: (path: string) => void;
+  onBlame?: (path: string) => void;
+  /** Throw away chosen working changes; `what` describes them for confirmation. */
+  onDiscardLines?: (lines: LineExclusions, what: string) => void;
 }
 
 export function DiffViewer({
@@ -35,6 +41,9 @@ export function DiffViewer({
   hunkChoice,
   counts = selection.file,
   onClose,
+  onHistory,
+  onBlame,
+  onDiscardLines,
 }: Props) {
   const [split, setSplit] = useState(false);
   const lines = useMemo(
@@ -211,9 +220,34 @@ export function DiffViewer({
     () => new Map(lines.map((line, index) => [line, highlighted[index]])),
     [lines, highlighted],
   );
+  // Right-clicking a changed line offers to discard it or its whole change.
+  const menus = useContextMenu();
+  const discardMenu = (line: DiffLine | null, event: MouseEvent<HTMLElement>) => {
+    if (!choice || !onDiscardLines || !isChange(line)) return;
+    const { hunk, offset } = place.get(line)!;
+    const text = choice.hunks[hunk];
+    const number = line.kind === 'add' ? line.newLine : line.oldLine;
+    menus.open(event, `Discard options for line ${number}`, [
+      {
+        label: `Discard ${line.kind === 'add' ? 'added' : 'removed'} line ${number}…`,
+        danger: true,
+        disabled: choice.disabled && 'Wait for the current action to finish.',
+        onSelect: () => onDiscardLines({ [text]: [offset] }, `line ${number}`),
+      },
+      {
+        label: `Discard change ${hunk + 1}…`,
+        danger: true,
+        disabled: choice.disabled && 'Wait for the current action to finish.',
+        onSelect: () => onDiscardLines({ [text]: changeLines(text) }, `change ${hunk + 1}`),
+      },
+    ]);
+  };
   const sign = (line: DiffLine) => (line.kind === 'add' ? '+' : line.kind === 'remove' ? '−' : ' ');
   const cell = (line: DiffLine | null, side: 'old' | 'new') => (
-    <div className={`diff-cell ${line?.kind || 'blank'} ${excludedLine(line) ? 'excluded' : ''}`}>
+    <div
+      className={`diff-cell ${line?.kind || 'blank'} ${excludedLine(line) ? 'excluded' : ''}`}
+      onContextMenu={(event) => discardMenu(line, event)}
+    >
       {lineToggle(line)}
       <span className="line-number">{side === 'old' ? line?.oldLine : line?.newLine}</span>
       <span className="diff-sign" aria-hidden="true">
@@ -247,6 +281,24 @@ export function DiffViewer({
             onClick={() => setSplit(!split)}
           >
             {split ? <Rows3 size={16} /> : <Columns2 size={16} />}
+          </button>
+        )}
+        {onHistory && selection.source !== 'untracked' && (
+          <button
+            data-tooltip="File history"
+            aria-label="File history"
+            onClick={() => onHistory(selection.file.path)}
+          >
+            <History size={16} />
+          </button>
+        )}
+        {onBlame && selection.source === 'working' && selection.file.worktree !== 'D' && (
+          <button
+            data-tooltip="Blame: who changed each line"
+            aria-label="Blame"
+            onClick={() => onBlame(selection.file.path)}
+          >
+            <ScrollText size={16} />
           </button>
         )}
         <button aria-label="Close diff" onClick={onClose}>
@@ -289,6 +341,7 @@ export function DiffViewer({
                       <div
                         className={`diff-line ${line.kind} ${excludedLine(line) ? 'excluded' : ''}`}
                         key={i}
+                        onContextMenu={(event) => discardMenu(line, event)}
                       >
                         {lineToggle(line)}
                         <span className="line-number">{line.oldLine}</span>
@@ -311,6 +364,7 @@ export function DiffViewer({
           </div>
         )}
       </div>
+      <ContextMenu menu={menus.menu} onClose={menus.close} />
     </section>
   );
 }

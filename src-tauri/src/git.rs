@@ -277,6 +277,17 @@ impl GitService {
             .lines()
             .map(str::to_owned)
             .collect();
+        // Each remote's fetch URL, for managing remotes.
+        let remote_urls: std::collections::BTreeMap<String, String> = self
+            .text(&root, &["remote", "-v"])
+            .unwrap_or_default()
+            .lines()
+            .filter_map(|line| {
+                let (name, rest) = line.split_once('\t')?;
+                let url = rest.strip_suffix(" (fetch)")?;
+                Some((name.to_owned(), url.to_owned()))
+            })
+            .collect();
         // The branch a remote's HEAD names (set when cloning), preferring origin.
         let default_branch = remotes
             .iter()
@@ -328,6 +339,7 @@ impl GitService {
             unpushed,
             default_branch,
             recent_branches,
+            remote_urls,
         })
     }
     /// Fills in lines added and removed relative to HEAD. New files (untracked, or any
@@ -359,8 +371,16 @@ impl GitService {
         path: &str,
         limit: usize,
         reference: Option<&str>,
+        file: Option<&str>,
     ) -> Result<Vec<Commit>> {
         let root = self.root(path)?;
+        // Optionally only the commits that changed one file (renames not followed:
+        // --follow cannot be combined with the graph's parent rewriting).
+        let file = file.filter(|file| !file.is_empty());
+        if let Some(file) = file {
+            validate_file_path(file)?;
+        }
+        let pathspec = file.map(|file| format!(":(literal){file}"));
         let has_head = self
             .run(&root, &["rev-parse", "--verify", "HEAD^{commit}"])
             .is_ok();
@@ -398,8 +418,24 @@ impl GitService {
             }
         }
         args.push("--");
+        args.extend(pathspec.as_deref());
         let bytes = self.run(&root, &args)?;
         Ok(parse_history(&bytes))
+    }
+    /// Who last changed each line of a working-tree file. Uncommitted lines use
+    /// the all-zero commit ID. Large files are refused, like previews.
+    pub fn blame(&self, path: &str, file: &str) -> Result<Blame> {
+        validate_file_path(file)?;
+        let root = self.root(path)?;
+        let size = std::fs::metadata(root.join(file)).map_err(io_error)?.len();
+        if size > 2 * 1024 * 1024 {
+            return Err(AppError::new(
+                "too_large",
+                "This file is too large to blame here. Use git blame in a terminal.",
+            ));
+        }
+        let bytes = self.run(&root, &["blame", "--porcelain", "--", file])?;
+        Ok(parse_blame(&String::from_utf8_lossy(&bytes)))
     }
     pub fn details(&self, path: &str, oid: &str) -> Result<CommitDetails> {
         validate_oid(oid)?;
@@ -686,7 +722,22 @@ impl GitService {
         ) {
             return crate::conflicts::resolve(self, &root, &snapshot, &request);
         }
+        if request.action == "discard_lines" {
+            let lines = request
+                .hunks
+                .iter()
+                .find(|item| item.path == value)
+                .map_or(&[][..], |item| &item.lines[..]);
+            return crate::selected_commit::discard(self, &root, &snapshot, value, lines);
+        }
         if request.action == "commit_selected" {
+            // Amending replaces the tip, so it follows the same rules as undo.
+            if request.amend {
+                let target = start.ok_or_else(|| {
+                    AppError::new("invalid_request", "Choose the commit to amend.")
+                })?;
+                self.check_rewritable(&root, target, "amended")?;
+            }
             return crate::selected_commit::commit(
                 self,
                 &root,
@@ -694,6 +745,7 @@ impl GitService {
                 value,
                 &request.paths,
                 &request.hunks,
+                request.amend,
             );
         }
         if matches!(
@@ -723,7 +775,25 @@ impl GitService {
         } else {
             None
         };
+        // tag_push and tag_remote_delete name a tag; resolve its remote and refspec.
+        let tag_target = if matches!(request.action.as_str(), "tag_push" | "tag_remote_delete") {
+            Some(tag_target(
+                &snapshot,
+                value,
+                request.target.as_deref(),
+                request.action == "tag_push",
+            )?)
+        } else {
+            None
+        };
         let mut args: Vec<&str> = match request.action.as_str() {
+            "tag_push" | "tag_remote_delete" => match &tag_target {
+                Some((remote, refspec)) if request.action == "tag_push" => {
+                    vec!["push", remote, refspec]
+                }
+                Some((remote, refspec)) => vec!["push", remote, "--delete", refspec],
+                None => unreachable!("resolved above"),
+            },
             "remote_branch_delete" => match &remote_branch {
                 Some((remote, refspec)) => vec!["push", remote, "--delete", refspec],
                 None => unreachable!("resolved above"),
@@ -774,8 +844,13 @@ impl GitService {
                 validate_oid(value)?;
                 vec!["switch", "--detach", value]
             }
+            "reset_to" => {
+                self.check_reset(&root, value)?;
+                // Later commits leave the branch; their changes stay staged.
+                vec!["reset", "--soft", value]
+            }
             "commit_undo" => {
-                self.check_undoable(&root, value)?;
+                self.check_rewritable(&root, value, "undone")?;
                 // Keeps the commit's changes staged; nothing in the worktree is lost.
                 vec!["reset", "--soft", "HEAD~1"]
             }
@@ -793,6 +868,48 @@ impl GitService {
                     ));
                 }
                 vec!["switch", "--track", value]
+            }
+            "remote_add" | "remote_rename" | "remote_remove" => {
+                let exists = |name: &str| snapshot.remotes.iter().any(|remote| remote == name);
+                let target = request.target.as_deref().unwrap_or("");
+                match request.action.as_str() {
+                    "remote_add" => {
+                        self.check_remote_name(&root, value)?;
+                        if exists(value) {
+                            return Err(AppError::new(
+                                "invalid_request",
+                                format!("A remote named {value} already exists."),
+                            ));
+                        }
+                        validate_remote_url(target)?;
+                        vec!["remote", "add", value, target]
+                    }
+                    "remote_rename" => {
+                        if !exists(value) {
+                            return Err(AppError::new(
+                                "invalid_request",
+                                "Choose a configured remote.",
+                            ));
+                        }
+                        self.check_remote_name(&root, target)?;
+                        if exists(target) {
+                            return Err(AppError::new(
+                                "invalid_request",
+                                format!("A remote named {target} already exists."),
+                            ));
+                        }
+                        vec!["remote", "rename", value, target]
+                    }
+                    _ => {
+                        if !exists(value) {
+                            return Err(AppError::new(
+                                "invalid_request",
+                                "Choose a configured remote.",
+                            ));
+                        }
+                        vec!["remote", "remove", value]
+                    }
+                }
             }
             "branch_rename" => {
                 validate_ref(value)?;
@@ -993,6 +1110,19 @@ impl GitService {
                 ))
             }
         };
+        // A stash may be limited to some files; with none it takes everything.
+        if request.action == "stash_save" && !files.is_empty() {
+            for file in &files {
+                if !snapshot.files.iter().any(|f| f.path == *file) {
+                    return Err(AppError::new(
+                        "invalid_request",
+                        "The selected file is no longer in the change list.",
+                    ));
+                }
+            }
+            args.push("--");
+            args.extend(literal_files.iter().map(String::as_str));
+        }
         if matches!(
             request.action.as_str(),
             "stage" | "unstage" | "discard" | "mergetool"
@@ -1054,8 +1184,38 @@ impl GitService {
         self.text(&root, &args)
     }
     /// Only the current tip, with exactly one parent, that no remote branch
-    /// contains: undoing anything else would rewrite history others may have.
-    fn check_undoable(&self, root: &Path, value: &str) -> Result<()> {
+    /// contains may be undone or amended. `verb` names the action in errors.
+    /// Reset may move the branch back to an earlier commit of its own history,
+    /// but never past a commit that a remote branch already has.
+    fn check_reset(&self, root: &Path, value: &str) -> Result<()> {
+        validate_oid(value)?;
+        if self
+            .run(root, &["merge-base", "--is-ancestor", value, "HEAD"])
+            .is_err()
+        {
+            return Err(AppError::new(
+                "invalid_request",
+                "Choose a commit from the current branch's history.",
+            ));
+        }
+        if self.text(root, &["rev-parse", "--verify", "HEAD"])? == value {
+            return Err(AppError::new(
+                "invalid_request",
+                "This is already the latest commit.",
+            ));
+        }
+        let range = format!("{value}..HEAD");
+        let later = self.text(root, &["rev-list", "--count", &range])?;
+        let unpushed = self.text(root, &["rev-list", "--count", &range, "--not", "--remotes"])?;
+        if later != unpushed {
+            return Err(AppError::new(
+                "already_pushed",
+                "Some later commits have already been pushed. Revert them instead, so everyone keeps the same history.",
+            ));
+        }
+        Ok(())
+    }
+    pub(crate) fn check_rewritable(&self, root: &Path, value: &str, verb: &str) -> Result<()> {
         validate_oid(value)?;
         let head = self.text(root, &["rev-parse", "--verify", "HEAD"])?;
         if head != value {
@@ -1070,13 +1230,13 @@ impl GitService {
             1 => {
                 return Err(AppError::new(
                     "invalid_request",
-                    "The first commit in a repository cannot be undone.",
+                    format!("The first commit in a repository cannot be {verb}."),
                 ))
             }
             _ => {
                 return Err(AppError::new(
                     "invalid_request",
-                    "Merge commits cannot be undone. Revert the merge instead.",
+                    format!("Merge commits cannot be {verb}. Revert the merge instead."),
                 ))
             }
         }
@@ -1097,6 +1257,27 @@ impl GitService {
             ));
         }
         Ok(())
+    }
+    /// A remote name must be usable as `refs/remotes/<name>/...`.
+    fn check_remote_name(&self, root: &Path, value: &str) -> Result<()> {
+        validate_ref(value)?;
+        if value.contains('/') {
+            return Err(AppError::new(
+                "invalid_ref",
+                "Remote names cannot contain '/'.",
+            ));
+        }
+        self.run(
+            root,
+            &["check-ref-format", &format!("refs/remotes/{value}/HEAD")],
+        )
+        .map(|_| ())
+        .map_err(|_| {
+            AppError::new(
+                "invalid_ref",
+                format!("'{value}' is not a valid remote name."),
+            )
+        })
     }
     fn check_branch(&self, root: &Path, value: &str) -> Result<()> {
         validate_ref(value)?;
@@ -1124,6 +1305,36 @@ fn diff_preview(bytes: &[u8]) -> Diff {
     }
 }
 
+/// The remote and `refs/tags/<tag>` refspec for pushing or deleting a tag. The
+/// remote must be configured; without one named, origin, else the only remote.
+/// Pushing needs the tag locally; deleting on the remote does not.
+fn tag_target(
+    snapshot: &Snapshot,
+    tag: &str,
+    remote: Option<&str>,
+    must_exist: bool,
+) -> Result<(String, String)> {
+    validate_ref(tag)?;
+    if must_exist
+        && !snapshot
+            .references
+            .iter()
+            .any(|reference| reference.name == format!("refs/tags/{tag}"))
+    {
+        return Err(AppError::new("invalid_ref", "Choose an existing tag."));
+    }
+    let remote = match remote {
+        Some(name) => snapshot.remotes.iter().find(|remote| *remote == name),
+        None => snapshot
+            .remotes
+            .iter()
+            .find(|remote| *remote == "origin")
+            .or((snapshot.remotes.len() == 1).then(|| &snapshot.remotes[0])),
+    }
+    .ok_or_else(|| AppError::new("invalid_request", "Select a configured remote."))?;
+    Ok((remote.clone(), format!("refs/tags/{tag}")))
+}
+
 /// Split an existing `refs/remotes/<remote>/<branch>` into its configured remote
 /// and the `refs/heads/<branch>` to delete there. The longest matching remote
 /// wins, so a remote named `a/b` is not mistaken for `a`.
@@ -1142,6 +1353,17 @@ fn remote_branch_target(snapshot: &Snapshot, value: &str) -> Result<(String, Str
     validate_ref(branch)?;
     validate_ref(remote)?;
     Ok((remote.clone(), format!("refs/heads/{branch}")))
+}
+
+/// A remote URL or path: never an option, never empty, no control characters.
+fn validate_remote_url(value: &str) -> Result<()> {
+    if value.trim().is_empty()
+        || value.starts_with('-')
+        || value.chars().any(|c| c.is_control() || c == ' ')
+    {
+        return Err(AppError::new("invalid_request", "Enter the remote's URL."));
+    }
+    Ok(())
 }
 
 fn validate_ref(value: &str) -> Result<()> {
@@ -1232,6 +1454,8 @@ pub struct Snapshot {
     pub default_branch: Option<String>,
     /// Up to five recently checked-out local branches, newest first.
     pub recent_branches: Vec<String>,
+    /// Each remote's fetch URL, by remote name.
+    pub remote_urls: std::collections::BTreeMap<String, String>,
 }
 #[derive(Debug, Serialize)]
 pub struct Commit {
@@ -1285,6 +1509,9 @@ pub struct Mutation {
     /// For `branch_rename`: the branch's new name.
     #[serde(default)]
     pub target: Option<String>,
+    /// For `commit_selected`: replace the tip named by `base` instead.
+    #[serde(default)]
+    pub amend: bool,
 }
 
 fn decode_path(bytes: &[u8]) -> Result<String> {
@@ -1373,6 +1600,66 @@ fn parse_status(bytes: &[u8]) -> Result<Vec<FileChange>> {
     }
     Ok(result)
 }
+#[derive(Debug, Serialize)]
+pub struct BlameCommit {
+    author: String,
+    /// When the commit was made, in seconds since the Unix epoch.
+    time: i64,
+    summary: String,
+}
+#[derive(Debug, Serialize)]
+pub struct BlameLine {
+    oid: String,
+    text: String,
+}
+#[derive(Debug, Serialize)]
+pub struct Blame {
+    lines: Vec<BlameLine>,
+    commits: std::collections::HashMap<String, BlameCommit>,
+}
+
+/// Parse `git blame --porcelain`: each line starts with "<oid> <orig> <final>",
+/// the first mention of a commit adds its fields, and a leading tab carries the text.
+fn parse_blame(text: &str) -> Blame {
+    const MAX_LINES: usize = 20_000;
+    let mut blame = Blame {
+        lines: vec![],
+        commits: std::collections::HashMap::new(),
+    };
+    let mut oid = String::new();
+    for line in text.lines() {
+        if let Some(content) = line.strip_prefix('\t') {
+            if blame.lines.len() == MAX_LINES {
+                break;
+            }
+            blame.lines.push(BlameLine {
+                oid: oid.clone(),
+                text: content.to_owned(),
+            });
+            continue;
+        }
+        let (key, value) = line.split_once(' ').unwrap_or((line, ""));
+        if key.len() == 40 && key.bytes().all(|b| b.is_ascii_hexdigit()) {
+            oid = key.to_owned();
+            blame.commits.entry(oid.clone()).or_insert(BlameCommit {
+                author: String::new(),
+                time: 0,
+                summary: String::new(),
+            });
+            continue;
+        }
+        if let Some(commit) = blame.commits.get_mut(&oid) {
+            match key {
+                "author" => commit.author = value.to_owned(),
+                "author-time" => commit.time = value.parse().unwrap_or(0),
+                "summary" => commit.summary = value.to_owned(),
+                _ => {}
+            }
+        }
+    }
+    blame
+}
+
 fn parse_history(bytes: &[u8]) -> Vec<Commit> {
     let fields: Vec<_> = bytes.split(|b| *b == 0).collect();
     fields
@@ -1418,6 +1705,7 @@ mod tests {
             base: None,
             changes: None,
             target: None,
+            amend: false,
         }
     }
     #[test]
@@ -1533,8 +1821,32 @@ mod tests {
         git.mutate(path, request("discard_file", None, &["delete.txt"]))
             .unwrap();
         assert!(!root.join("delete.txt").exists());
-        assert!(crate::file_actions::open_file(&git, path, "../outside", "open").is_err());
-        assert!(crate::file_actions::open_file(&git, path, ".git/config", "open").is_err());
+        let vscode = crate::file_actions::Editor {
+            kind: "vscode".into(),
+            path: String::new(),
+        };
+        let open = |file: &str, action: &str, editor: &crate::file_actions::Editor| {
+            crate::file_actions::open_file(&git, path, file, action, editor)
+        };
+        assert!(open("../outside", "open", &vscode).is_err());
+        assert!(open(".git/config", "open", &vscode).is_err());
+        // A custom editor must be a real program; nothing is run otherwise.
+        std::fs::write(root.join("note.txt"), "hi\n").unwrap();
+        for program in ["", "relative-editor", "/no/such/editor"] {
+            let custom = crate::file_actions::Editor {
+                kind: "custom".into(),
+                path: program.into(),
+            };
+            assert_eq!(
+                open("note.txt", "editor", &custom).unwrap_err().code,
+                "editor_missing"
+            );
+        }
+        let unknown = crate::file_actions::Editor {
+            kind: "notepad --evil".into(),
+            path: String::new(),
+        };
+        assert!(open("note.txt", "editor", &unknown).is_err());
     }
 
     #[test]
@@ -1698,7 +2010,7 @@ mod tests {
         assert_eq!(find("cat.txt").deletions, Some(1));
         assert_eq!(find("new.txt").additions, Some(2));
         assert_eq!(find("blob.bin").additions, None);
-        let commit = &git.history(path, 1, None).unwrap()[0];
+        let commit = &git.history(path, 1, None, None).unwrap()[0];
         let details = git.details(path, &commit.oid).unwrap();
         assert_eq!(details.files[0].additions, Some(3));
     }
@@ -1706,7 +2018,7 @@ mod tests {
     fn empty_repo_stage_unstage_commit_and_history() {
         let (dir, git) = repo();
         let path = dir.path().to_str().unwrap();
-        assert!(git.history(path, 200, None).unwrap().is_empty());
+        assert!(git.history(path, 200, None, None).unwrap().is_empty());
         std::fs::write(dir.path().join("cat space.txt"), "hello\n").unwrap();
         git.mutate(path, request("stage", None, &["cat space.txt"]))
             .unwrap();
@@ -1717,7 +2029,7 @@ mod tests {
             .unwrap();
         git.mutate(path, request("commit", Some("First kitten"), &[]))
             .unwrap();
-        let commits = git.history(path, 200, None).unwrap();
+        let commits = git.history(path, 200, None, None).unwrap();
         assert_eq!(commits.len(), 1);
         assert_eq!(commits[0].subject, "First kitten");
         assert_eq!(git.details(path, &commits[0].oid).unwrap().files.len(), 1);
@@ -1751,7 +2063,7 @@ mod tests {
         assert!(git
             .run(dir.path(), &["rev-parse", "--verify", "HEAD"])
             .is_err());
-        assert!(git.history(path, 200, None).unwrap().is_empty());
+        assert!(git.history(path, 200, None, None).unwrap().is_empty());
         assert_eq!(git.snapshot(path).unwrap().branch, "main");
         // Remote-only repositories still have useful history before local checkout.
         git.run(
@@ -1759,7 +2071,7 @@ mod tests {
             &["update-ref", "refs/remotes/origin/main", &checkpoint],
         )
         .unwrap();
-        let history = git.history(path, 200, None).unwrap();
+        let history = git.history(path, 200, None, None).unwrap();
         assert_eq!(history.len(), 1);
         assert_eq!(history[0].oid, checkpoint);
     }
@@ -1785,17 +2097,19 @@ mod tests {
         .unwrap();
         git.run(dir.path(), &["update-ref", "refs/heads/main", &user_commit])
             .unwrap();
-        assert_eq!(git.history(path, 200, None).unwrap().len(), 1);
+        assert_eq!(git.history(path, 200, None, None).unwrap().len(), 1);
         let detached = git
             .text(dir.path(), &["commit-tree", &tree, "-m", "Detached work"])
             .unwrap();
         git.run(dir.path(), &["switch", "--detach", &detached])
             .unwrap();
-        let history = git.history(path, 200, None).unwrap();
+        let history = git.history(path, 200, None, None).unwrap();
         assert_eq!(history.len(), 2);
         assert!(history.iter().any(|commit| commit.oid == detached));
         assert!(!history.iter().any(|commit| commit.oid == checkpoint));
-        let filtered = git.history(path, 200, Some("refs/heads/main")).unwrap();
+        let filtered = git
+            .history(path, 200, Some("refs/heads/main"), None)
+            .unwrap();
         assert_eq!(filtered.len(), 1);
         assert_eq!(filtered[0].oid, user_commit);
     }
@@ -1831,7 +2145,10 @@ mod tests {
         git.mutate(path, request("merge_continue", None, &[]))
             .unwrap();
         assert!(git.snapshot(path).unwrap().operation.is_none());
-        assert_eq!(git.history(path, 10, None).unwrap()[0].parents.len(), 2);
+        assert_eq!(
+            git.history(path, 10, None, None).unwrap()[0].parents.len(),
+            2
+        );
     }
     /// feature: base → feature-a (`cat`) → feature-b (`kitten`); main: base → "main" in `main_file`.
     fn diverged(main_file: &str) -> (tempfile::TempDir, GitService, String, String) {
@@ -1862,7 +2179,7 @@ mod tests {
             .unwrap();
         assert!(dir.path().join("kitten").exists());
         assert_eq!(
-            git.history(path, 10, Some("main")).unwrap()[0].subject,
+            git.history(path, 10, Some("main"), None).unwrap()[0].subject,
             "feature-b"
         );
 
@@ -1902,7 +2219,7 @@ mod tests {
             .unwrap();
         assert!(git.snapshot(path).unwrap().operation.is_none());
         assert_eq!(
-            git.history(path, 10, Some("main")).unwrap()[0].subject,
+            git.history(path, 10, Some("main"), None).unwrap()[0].subject,
             "feature-a"
         );
     }
@@ -1943,7 +2260,7 @@ mod tests {
             .is_err());
         git.mutate(path, request("rebase", Some("main"), &[]))
             .unwrap();
-        let history = git.history(path, 10, Some("feature")).unwrap();
+        let history = git.history(path, 10, Some("feature"), None).unwrap();
         assert_eq!(history[0].subject, "feature-b");
         assert_eq!(history[2].oid, main);
         assert_eq!(git.snapshot(path).unwrap().branch, "feature");
@@ -1975,7 +2292,7 @@ mod tests {
         let snapshot = git.snapshot(path).unwrap();
         assert!(snapshot.operation.is_none());
         assert_eq!(snapshot.branch, "feature");
-        let history = git.history(path, 10, Some("feature")).unwrap();
+        let history = git.history(path, 10, Some("feature"), None).unwrap();
         assert_eq!(history[0].subject, "feature-b");
         assert_eq!(history[1].subject, "feature-a");
         assert_eq!(history[2].subject, "main");
@@ -2158,6 +2475,105 @@ b
     }
 
     #[test]
+    fn stashes_only_the_chosen_files() {
+        let (dir, git) = repo();
+        let path = dir.path().to_str().unwrap();
+        for name in ["cat.txt", "dog.txt"] {
+            std::fs::write(dir.path().join(name), "one\n").unwrap();
+        }
+        git.mutate(path, request("stage", None, &["cat.txt", "dog.txt"]))
+            .unwrap();
+        git.mutate(path, request("commit", Some("base"), &[]))
+            .unwrap();
+        std::fs::write(dir.path().join("cat.txt"), "two\n").unwrap();
+        std::fs::write(dir.path().join("dog.txt"), "two\n").unwrap();
+        std::fs::write(dir.path().join("new.txt"), "new\n").unwrap();
+        assert!(git
+            .mutate(path, request("stash_save", Some("x"), &["missing.txt"]))
+            .is_err());
+        git.mutate(
+            path,
+            request("stash_save", Some("Cat only"), &["cat.txt", "new.txt"]),
+        )
+        .unwrap();
+        let snapshot = git.snapshot(path).unwrap();
+        let left: Vec<&str> = snapshot.files.iter().map(|f| f.path.as_str()).collect();
+        assert_eq!(left, ["dog.txt"]);
+        assert_eq!(snapshot.stashes.len(), 1);
+        git.mutate(path, request("stash_pop", Some("stash@{0}"), &[]))
+            .unwrap();
+        assert_eq!(
+            std::fs::read_to_string(dir.path().join("cat.txt")).unwrap(),
+            "two\n"
+        );
+        assert_eq!(
+            std::fs::read_to_string(dir.path().join("new.txt")).unwrap(),
+            "new\n"
+        );
+    }
+
+    #[test]
+    fn discards_chosen_lines_and_keeps_the_rest() {
+        let (dir, git) = repo();
+        let path = dir.path().to_str().unwrap();
+        std::fs::write(dir.path().join("cat.txt"), "one\ntwo\nthree\nfour\n").unwrap();
+        git.mutate(path, request("stage", None, &["cat.txt"]))
+            .unwrap();
+        git.mutate(path, request("commit", Some("base"), &[]))
+            .unwrap();
+        std::fs::write(dir.path().join("cat.txt"), "one\nTWO\nTHREE\nfour\n").unwrap();
+        let hunk = || {
+            let diff = git.diff(path, "cat.txt", "working", None).unwrap().text;
+            crate::selected_commit::split_hunks(&diff).1.remove(0)
+        };
+        let discard = |hunk: &str, lines: Vec<usize>| {
+            let mut request = request("discard_lines", Some("cat.txt"), &[]);
+            request.hunks = vec![crate::selected_commit::HunkExclusion {
+                path: "cat.txt".into(),
+                exclude: vec![],
+                lines: vec![crate::selected_commit::LineExclusion {
+                    hunk: hunk.into(),
+                    lines,
+                }],
+            }];
+            git.mutate(path, request)
+        };
+        let first = hunk();
+        let body: Vec<&str> = first.split('\n').collect();
+        let at = |line: &str| body.iter().position(|l| *l == line).unwrap();
+        // Context lines and stale hunks are refused; nothing changes.
+        assert_eq!(
+            discard(&first, vec![at(" one")]).unwrap_err().code,
+            "stale_selection"
+        );
+        assert!(discard("@@ -1 +1 @@\n-gone\n+here", vec![1]).is_err());
+
+        // Discard only two -> TWO: "two" comes back in place, THREE stays.
+        discard(&first, vec![at("-two"), at("+TWO")]).unwrap();
+        assert_eq!(
+            std::fs::read_to_string(dir.path().join("cat.txt")).unwrap(),
+            "one\ntwo\nTHREE\nfour\n"
+        );
+        // The index is untouched: nothing was staged.
+        assert_eq!(
+            git.text(dir.path(), &["diff", "--cached", "--name-only"])
+                .unwrap(),
+            ""
+        );
+        // Discarding the rest restores the committed file.
+        let rest = hunk();
+        let body: Vec<&str> = rest.split('\n').collect();
+        let changes: Vec<usize> = (1..body.len())
+            .filter(|&i| body[i].starts_with(['+', '-']))
+            .collect();
+        discard(&rest, changes).unwrap();
+        assert_eq!(
+            std::fs::read_to_string(dir.path().join("cat.txt")).unwrap(),
+            "one\ntwo\nthree\nfour\n"
+        );
+    }
+
+    #[test]
     fn split_hunks_separates_header_and_hunks() {
         let (header, hunks) = crate::selected_commit::split_hunks(concat!(
             "diff --git a/x b/x\n--- a/x\n+++ b/x\n",
@@ -2212,7 +2628,7 @@ b
         git.mutate(path, request("revert", Some(&head), &[]))
             .unwrap();
         assert!(!dir.path().join("dog").exists());
-        assert!(git.history(path, 1, None).unwrap()[0]
+        assert!(git.history(path, 1, None, None).unwrap()[0]
             .subject
             .starts_with("Revert"));
 
@@ -2318,6 +2734,87 @@ b
     }
 
     #[test]
+    fn amends_the_unpushed_tip_and_resets_to_earlier_commits() {
+        let (dir, git) = repo();
+        let path = dir.path().to_str().unwrap();
+        let head = || git.text(dir.path(), &["rev-parse", "HEAD"]).unwrap();
+        let commit = |name: &str, text: &str| {
+            std::fs::write(dir.path().join(name), text).unwrap();
+            git.mutate(path, request("stage", None, &[name])).unwrap();
+            git.mutate(path, request("commit", Some(text), &[]))
+                .unwrap();
+            head()
+        };
+        let amend = |message: &str, paths: &[&str], base: &str| {
+            let mut request = request("commit_selected", Some(message), paths);
+            request.amend = true;
+            request.base = Some(base.into());
+            git.mutate(path, request)
+        };
+        let first = commit("cat", "one");
+        let second = commit("dog", "two");
+
+        // Amend with a new file and message: one commit replaces the tip.
+        std::fs::write(dir.path().join("bird"), "tweet").unwrap();
+        amend("two, with a bird", &["bird"], &second).unwrap();
+        let amended = head();
+        assert_ne!(amended, second);
+        assert_eq!(
+            git.text(dir.path(), &["log", "--format=%s", "-n", "2"])
+                .unwrap(),
+            "two, with a bird\none"
+        );
+        assert_eq!(
+            git.text(dir.path(), &["show", "HEAD:bird"]).unwrap(),
+            "tweet"
+        );
+        // Message only: no files needed, and nothing else changes.
+        amend("two (reworded)", &[], &amended).unwrap();
+        assert_eq!(
+            git.text(dir.path(), &["ls-tree", "--name-only", "HEAD"])
+                .unwrap(),
+            "bird\ncat\ndog"
+        );
+        assert!(git.snapshot(path).unwrap().files.is_empty());
+        // A stale tip and the first commit are refused.
+        assert_eq!(amend("x", &[], &amended).unwrap_err().code, "stale_request");
+
+        // Reset back to the first commit keeps the later changes staged.
+        let mut reset = request("reset_to", Some(&first), &[]);
+        git.mutate(path, reset).unwrap();
+        assert_eq!(head(), first);
+        let files: Vec<String> = git
+            .snapshot(path)
+            .unwrap()
+            .files
+            .iter()
+            .map(|f| format!("{}{}", f.index, f.path))
+            .collect();
+        assert_eq!(files, ["Abird", "Adog"]);
+        // Not the tip itself, and not a commit outside the branch.
+        reset = request("reset_to", Some(&first), &[]);
+        assert_eq!(git.mutate(path, reset).unwrap_err().code, "invalid_request");
+        reset = request("reset_to", Some(&"0".repeat(40)), &[]);
+        assert!(git.mutate(path, reset).is_err());
+
+        // Once pushed, earlier commits can no longer be reset to.
+        git.mutate(path, request("commit", Some("again"), &[]))
+            .unwrap();
+        let remote = tempfile::tempdir().unwrap();
+        git.run(remote.path(), &["init", "--bare"]).unwrap();
+        git.run(
+            dir.path(),
+            &["remote", "add", "origin", remote.path().to_str().unwrap()],
+        )
+        .unwrap();
+        git.run(dir.path(), &["push", "origin", "main"]).unwrap();
+        git.mutate(path, request("fetch", None, &[])).unwrap();
+        reset = request("reset_to", Some(&first), &[]);
+        assert_eq!(git.mutate(path, reset).unwrap_err().code, "already_pushed");
+        assert_eq!(amend("x", &[], &head()).unwrap_err().code, "already_pushed");
+    }
+
+    #[test]
     fn renames_a_branch_without_overwriting_another() {
         let (dir, git) = repo();
         let path = dir.path().to_str().unwrap();
@@ -2374,6 +2871,129 @@ b
             .references
             .iter()
             .all(|reference| reference.date.as_deref().is_some_and(|d| d.contains('T'))));
+    }
+
+    #[test]
+    fn filters_history_to_a_file_and_blames_its_lines() {
+        let (dir, git) = repo();
+        let path = dir.path().to_str().unwrap();
+        let commit = |name: &str, text: &str, message: &str| {
+            std::fs::write(dir.path().join(name), text).unwrap();
+            git.mutate(path, request("stage", None, &[name])).unwrap();
+            git.mutate(path, request("commit", Some(message), &[]))
+                .unwrap();
+        };
+        commit("cat.txt", "meow\npurr\n", "Add cat");
+        commit("dog.txt", "woof\n", "Add dog");
+        commit("cat.txt", "meow\nPURR\n", "Shout purr");
+        let subjects = |file: Option<&str>| -> Vec<String> {
+            git.history(path, 50, None, file)
+                .unwrap()
+                .into_iter()
+                .map(|c| c.subject)
+                .collect()
+        };
+        assert_eq!(subjects(Some("cat.txt")), ["Shout purr", "Add cat"]);
+        assert_eq!(subjects(None).len(), 3);
+        assert!(git.history(path, 50, None, Some("../outside")).is_err());
+
+        // Uncommitted lines are attributed to the all-zero commit.
+        std::fs::write(dir.path().join("cat.txt"), "meow\nPURR\nhiss\n").unwrap();
+        let blame = git.blame(path, "cat.txt").unwrap();
+        let by_line: Vec<(String, String)> = blame
+            .lines
+            .iter()
+            .map(|line| {
+                let summary = blame.commits[&line.oid].summary.clone();
+                (line.text.clone(), summary)
+            })
+            .collect();
+        assert_eq!(by_line[0], ("meow".into(), "Add cat".into()));
+        assert_eq!(by_line[1], ("PURR".into(), "Shout purr".into()));
+        assert_eq!(blame.lines[2].oid, "0".repeat(40));
+        assert_eq!(blame.commits[&blame.lines[0].oid].author, "Test User");
+        assert!(git.blame(path, "../outside").is_err());
+    }
+
+    #[test]
+    fn adds_renames_and_removes_remotes() {
+        let (dir, git) = repo();
+        let path = dir.path().to_str().unwrap();
+        let remote = |action: &str, value: &str, target: Option<&str>| {
+            let mut request = request(action, Some(value), &[]);
+            request.target = target.map(str::to_owned);
+            git.mutate(path, request)
+        };
+        remote("remote_add", "origin", Some("https://example.com/cat.git")).unwrap();
+        assert!(remote("remote_add", "origin", Some("https://example.com/x.git")).is_err());
+        assert!(remote("remote_add", "bad name", Some("https://example.com/x.git")).is_err());
+        assert!(remote("remote_add", "a/b", Some("https://example.com/x.git")).is_err());
+        assert!(remote("remote_add", "upstream", Some("--upload-pack=evil")).is_err());
+        assert!(remote("remote_add", "upstream", Some("")).is_err());
+        remote(
+            "remote_add",
+            "upstream",
+            Some("git@example.com:kitten/cat.git"),
+        )
+        .unwrap();
+        let snapshot = git.snapshot(path).unwrap();
+        assert_eq!(
+            snapshot.remote_urls.get("upstream").map(String::as_str),
+            Some("git@example.com:kitten/cat.git")
+        );
+        assert!(remote("remote_rename", "upstream", Some("origin")).is_err());
+        remote("remote_rename", "upstream", Some("fork")).unwrap();
+        assert!(remote("remote_remove", "missing", None).is_err());
+        remote("remote_remove", "origin", None).unwrap();
+        assert_eq!(git.snapshot(path).unwrap().remotes, ["fork"]);
+    }
+
+    #[test]
+    fn pushes_and_deletes_tags_on_the_remote() {
+        let (dir, git) = repo();
+        let remote = tempfile::tempdir().unwrap();
+        git.run(remote.path(), &["init", "--bare"]).unwrap();
+        git.run(
+            dir.path(),
+            &["remote", "add", "origin", remote.path().to_str().unwrap()],
+        )
+        .unwrap();
+        std::fs::write(dir.path().join("cat"), "meow").unwrap();
+        let path = dir.path().to_str().unwrap();
+        git.mutate(path, request("stage", None, &["cat"])).unwrap();
+        git.mutate(path, request("commit", Some("first"), &[]))
+            .unwrap();
+        git.mutate(path, request("tag_create", Some("v1.0.0"), &[]))
+            .unwrap();
+        let tags = || {
+            git.text(
+                remote.path(),
+                &["for-each-ref", "--format=%(refname)", "refs/tags"],
+            )
+            .unwrap()
+        };
+        let mut missing = request("tag_push", Some("v9"), &[]);
+        assert_eq!(git.mutate(path, missing).unwrap_err().code, "invalid_ref");
+        missing = request("tag_push", Some("v1.0.0"), &[]);
+        missing.target = Some("upstream".into());
+        assert_eq!(
+            git.mutate(path, missing).unwrap_err().code,
+            "invalid_request"
+        );
+
+        git.mutate(path, request("tag_push", Some("v1.0.0"), &[]))
+            .unwrap();
+        assert_eq!(tags(), "refs/tags/v1.0.0");
+        // Deleting on the remote keeps the local tag.
+        git.mutate(path, request("tag_remote_delete", Some("v1.0.0"), &[]))
+            .unwrap();
+        assert_eq!(tags(), "");
+        assert!(git
+            .snapshot(path)
+            .unwrap()
+            .references
+            .iter()
+            .any(|r| r.name == "refs/tags/v1.0.0"));
     }
 
     #[test]
@@ -2613,7 +3233,7 @@ b
             "staged"
         );
         assert!(!dir.path().join(".git/index.lock").exists());
-        assert!(git.history(path, 20, None).unwrap().is_empty());
+        assert!(git.history(path, 20, None, None).unwrap().is_empty());
     }
 
     #[test]
@@ -2660,7 +3280,7 @@ b
             request("commit_selected", Some("Image"), &["image.png"]),
         )
         .unwrap();
-        let root_commit = git.history(path, 10, None).unwrap()[0].oid.clone();
+        let root_commit = git.history(path, 10, None, None).unwrap()[0].oid.clone();
         assert!(git
             .diff(path, "image.png", "commit", Some(&root_commit))
             .unwrap()
@@ -2695,7 +3315,7 @@ b
             request("commit_selected", Some("Update image"), &["image.png"]),
         )
         .unwrap();
-        let commit = git.history(path, 10, None).unwrap()[0].oid.clone();
+        let commit = git.history(path, 10, None, None).unwrap()[0].oid.clone();
         let historical = git
             .diff(path, "image.png", "commit", Some(&commit))
             .unwrap()

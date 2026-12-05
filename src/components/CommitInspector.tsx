@@ -1,13 +1,14 @@
 import { useEffect, useState } from 'react';
-import { api } from '../api';
-import { GitCommitHorizontal, X } from 'lucide-react';
+import { api, type CommitGitHub } from '../api';
+import { GitCommitHorizontal, ShieldCheck, X } from 'lucide-react';
 import { FileStatusIcon } from './FileStatusIcon';
 import { LineCounts, totalLines } from './LineCounts';
 import { errorMessage, type Commit, type CommitDetails, type FileSelection } from '../types';
 import { inSandbox } from '../sandbox/flag';
 import { FileIcon } from './FileIcon';
 import { CommitDescription } from './CommitDescription';
-const avatars = new Map<string, Promise<string | null>>();
+/** GitHub's view of each commit, cached per repository and commit. */
+const lookups = new Map<string, Promise<CommitGitHub | null>>();
 
 interface Props {
   path: string;
@@ -25,26 +26,30 @@ export function CommitInspector({ path, commit, details, onFile, onClose, onErro
     void api.fileAction(path, file, 'open').catch((error) => onError?.(errorMessage(error)));
   };
   const [avatar, setAvatar] = useState<string | null>(null);
+  const [verified, setVerified] = useState(false);
   const [failed, setFailed] = useState(false);
   useEffect(() => {
     let current = true;
     setAvatar(null);
+    setVerified(false);
     setFailed(false);
     const key = `${path}:${commit.oid}`;
-    let lookup = avatars.get(key);
+    let lookup = lookups.get(key);
     if (!lookup) {
       lookup = api
         .githubRemote(path)
         .then((remote) =>
-          remote ? api.commitAvatar(remote.owner, remote.repo, commit.oid) : null,
+          remote ? api.commitGitHub(remote.owner, remote.repo, commit.oid) : null,
         );
-      if (avatars.size > 500) avatars.clear();
-      avatars.set(key, lookup);
-      void lookup.catch(() => avatars.delete(key));
+      if (lookups.size > 500) lookups.clear();
+      lookups.set(key, lookup);
+      void lookup.catch(() => lookups.delete(key));
     }
     void lookup
-      .then((url) => {
-        if (current) setAvatar(url);
+      .then((info) => {
+        if (!current) return;
+        setAvatar(info?.avatarUrl ?? null);
+        setVerified(!!info?.verified);
       })
       .catch(() => {
         /* Local or unpublished commits keep their initial. */
@@ -90,7 +95,18 @@ export function CommitInspector({ path, commit, details, onFile, onClose, onErro
             <span className="avatar">{commit.author.slice(0, 1)}</span>
           )}
           <div>
-            <strong>{commit.author}</strong>
+            <strong>
+              {commit.author}
+              {verified && (
+                <span
+                  className="verified-badge"
+                  data-tooltip="GitHub verified this commit's signature"
+                >
+                  <ShieldCheck size={11} aria-hidden="true" />
+                  Verified
+                </span>
+              )}
+            </strong>
             <small>{new Date(commit.date).toLocaleString()}</small>
           </div>
         </div>
