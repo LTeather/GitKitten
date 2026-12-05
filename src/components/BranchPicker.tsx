@@ -1,8 +1,9 @@
 import { defaultBranch, defaultFirst } from '../branches';
 import { timeAgo } from '../time';
-import { useRef, useState, type KeyboardEvent, type MouseEvent } from 'react';
-import { Check, ChevronDown, GitBranch, Search } from 'lucide-react';
+import { useRef, useState, type KeyboardEvent, type MouseEvent, type Ref } from 'react';
+import { Check, ChevronDown, GitBranch, GitMerge, Search } from 'lucide-react';
 import { shortRef, type Mutation, type Reference, type Snapshot } from '../types';
+import { MergeDialog } from './MergeDialog';
 
 interface Props {
   snapshot: Snapshot;
@@ -14,7 +15,132 @@ interface Props {
 
 export function BranchPicker({ snapshot, disabled, onMutate, onNewBranch, onRefMenu }: Props) {
   const [query, setQuery] = useState('');
+  const [merging, setMerging] = useState(false);
+  const picker = useRef<HTMLDetailsElement>(null);
   const search = useRef<HTMLInputElement>(null);
+
+  return (
+    <>
+      <details
+        ref={picker}
+        className="branch-picker"
+        onToggle={(event) => {
+          if (!event.currentTarget.open) setQuery('');
+        }}
+      >
+        <summary
+          aria-label="Current branch"
+          aria-disabled={disabled}
+          onClick={(event) => {
+            if (disabled) event.preventDefault();
+          }}
+          onKeyDown={(event) => {
+            if (event.key === 'ArrowDown' && !disabled) {
+              event.preventDefault();
+              event.currentTarget.parentElement?.setAttribute('open', '');
+              search.current?.focus();
+            }
+          }}
+        >
+          <GitBranch size={17} />
+          <div>
+            <small>Current branch</small>
+            <strong>{snapshot.branch}</strong>
+          </div>
+          <ChevronDown size={12} />
+        </summary>
+        <div className="menu-popover branch-menu">
+          <div className="branch-search-row">
+            <BranchFilter inputRef={search} query={query} onQuery={setQuery} />
+            <button className="create-branch" disabled={disabled} onClick={onNewBranch}>
+              New branch
+            </button>
+          </div>
+          <BranchList
+            snapshot={snapshot}
+            query={query}
+            label="Branches"
+            isSelected={(ref) => ref.current}
+            isDisabled={() => disabled}
+            // The dropdown stays open underneath the branch's menu.
+            onRefMenu={onRefMenu}
+            onPick={(ref) =>
+              void onMutate({
+                action: ref.name.startsWith('refs/remotes/') ? 'checkout_remote' : 'checkout',
+                value: ref.name.startsWith('refs/heads/') ? shortRef(ref.name) : ref.name,
+              })
+            }
+          />
+          <hr className="menu-divider" />
+          <button
+            className="branch-merge"
+            disabled={disabled}
+            onClick={() => {
+              picker.current?.removeAttribute('open');
+              setMerging(true);
+            }}
+          >
+            <GitMerge size={14} />
+            <span>
+              Choose a branch to merge into <strong>{snapshot.branch}</strong>
+            </span>
+          </button>
+        </div>
+      </details>
+      {merging && (
+        <MergeDialog
+          snapshot={snapshot}
+          busy={disabled}
+          onMutate={onMutate}
+          onClose={() => setMerging(false)}
+        />
+      )}
+    </>
+  );
+}
+
+export function BranchFilter({
+  query,
+  onQuery,
+  inputRef,
+}: {
+  query: string;
+  onQuery: (query: string) => void;
+  inputRef?: Ref<HTMLInputElement>;
+}) {
+  return (
+    <label className="branch-search">
+      <Search size={13} />
+      <input
+        ref={inputRef}
+        aria-label="Filter branches"
+        placeholder="Filter branches"
+        value={query}
+        onChange={(event) => onQuery(event.target.value)}
+      />
+    </label>
+  );
+}
+
+/** Local and remote-only branches, grouped like GitHub Desktop: the default
+ * branch, recently checked-out branches, then everything else (as origin/...). */
+export function BranchList({
+  snapshot,
+  query,
+  label,
+  isSelected,
+  isDisabled,
+  onPick,
+  onRefMenu,
+}: {
+  snapshot: Snapshot;
+  query: string;
+  label: string;
+  isSelected: (ref: Reference) => boolean;
+  isDisabled: (ref: Reference) => boolean;
+  onPick: (ref: Reference) => void;
+  onRefMenu?: (ref: Reference, event: MouseEvent<HTMLElement>) => void;
+}) {
   const local = snapshot.references.filter((ref) => ref.name.startsWith('refs/heads/'));
   const remotes = snapshot.references.filter((ref) => {
     if (!ref.name.startsWith('refs/remotes/') || ref.name.endsWith('/HEAD')) return false;
@@ -27,8 +153,6 @@ export function BranchPicker({ snapshot, disabled, onMutate, onNewBranch, onRefM
   const branches = defaultFirst([...local, ...remotes], snapshot).filter((ref) =>
     shortRef(ref.name).toLowerCase().includes(query.toLowerCase()),
   );
-  // Grouped like GitHub Desktop: the default branch, recently checked-out
-  // branches, then everything else (remote-only branches as origin/...).
   const defaultName = defaultBranch(snapshot);
   const isDefault = (ref: Reference) =>
     !!defaultName &&
@@ -62,84 +186,34 @@ export function BranchPicker({ snapshot, disabled, onMutate, onNewBranch, onRefM
   }
 
   return (
-    <details
-      className="branch-picker"
-      onToggle={(event) => {
-        if (!event.currentTarget.open) setQuery('');
-      }}
-    >
-      <summary
-        aria-label="Current branch"
-        aria-disabled={disabled}
-        onClick={(event) => {
-          if (disabled) event.preventDefault();
-        }}
-        onKeyDown={(event) => {
-          if (event.key === 'ArrowDown' && !disabled) {
-            event.preventDefault();
-            event.currentTarget.parentElement?.setAttribute('open', '');
-            search.current?.focus();
-          }
-        }}
-      >
-        <GitBranch size={17} />
-        <div>
-          <small>Current branch</small>
-          <strong>{snapshot.branch}</strong>
-        </div>
-        <ChevronDown size={12} />
-      </summary>
-      <div className="menu-popover branch-menu">
-        <div className="branch-search-row">
-          <label className="branch-search">
-            <Search size={13} />
-            <input
-              ref={search}
-              aria-label="Filter branches"
-              placeholder="Filter branches"
-              value={query}
-              onChange={(event) => setQuery(event.target.value)}
-            />
-          </label>
-          <button className="create-branch" disabled={disabled} onClick={onNewBranch}>
-            New branch
-          </button>
-        </div>
-        <div role="listbox" aria-label="Branches" onKeyDown={navigate}>
-          {sections.map((section) => (
-            <div role="group" aria-label={section.title} key={section.title}>
-              <div className="branch-section" aria-hidden="true">
-                {section.title}
-              </div>
-              {section.refs.map((ref) => (
-                <button
-                  role="option"
-                  aria-selected={ref.current}
-                  key={ref.name}
-                  disabled={disabled}
-                  // The dropdown stays open underneath the branch's menu.
-                  onContextMenu={(event) => onRefMenu(ref, event)}
-                  onClick={() =>
-                    void onMutate({
-                      action: ref.name.startsWith('refs/remotes/') ? 'checkout_remote' : 'checkout',
-                      value: ref.name.startsWith('refs/heads/') ? shortRef(ref.name) : ref.name,
-                    })
-                  }
-                >
-                  {ref.current ? <Check size={13} /> : <GitBranch size={13} />}
-                  <span>{shortRef(ref.name)}</span>
-                  {ref.date && (
-                    <time className="branch-age" dateTime={ref.date} aria-hidden="true">
-                      {timeAgo(ref.date)}
-                    </time>
-                  )}
-                </button>
-              ))}
-            </div>
+    <div role="listbox" aria-label={label} onKeyDown={navigate}>
+      {sections.map((section) => (
+        <div role="group" aria-label={section.title} key={section.title}>
+          <div className="branch-section" aria-hidden="true">
+            {section.title}
+          </div>
+          {section.refs.map((ref) => (
+            <button
+              type="button"
+              role="option"
+              aria-selected={isSelected(ref)}
+              key={ref.name}
+              disabled={isDisabled(ref)}
+              onContextMenu={onRefMenu && ((event) => onRefMenu(ref, event))}
+              onClick={() => onPick(ref)}
+            >
+              {isSelected(ref) ? <Check size={13} /> : <GitBranch size={13} />}
+              <span>{shortRef(ref.name)}</span>
+              {ref.date && (
+                <time className="branch-age" dateTime={ref.date} aria-hidden="true">
+                  {timeAgo(ref.date)}
+                </time>
+              )}
+            </button>
           ))}
-          {!branches.length && <p className="subtle-empty">No matching branches.</p>}
         </div>
-      </div>
-    </details>
+      ))}
+      {!branches.length && <p className="subtle-empty">No matching branches.</p>}
+    </div>
   );
 }

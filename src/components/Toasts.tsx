@@ -9,12 +9,16 @@ import {
   type ReactNode,
 } from 'react';
 import { CircleAlert, CircleCheck, Info, X } from 'lucide-react';
+import { describeError } from '../gitErrors';
+import { capitalize } from '../types';
 
 export type ToastKind = 'error' | 'success' | 'info';
 
 interface Toast {
   id: number;
   kind: ToastKind;
+  /** Replaces the kind's label, as for errors Git explains badly. */
+  title?: string;
   message: string;
   /** Bumped when the same message is raised again, restarting the timer. */
   version: number;
@@ -48,8 +52,9 @@ export function ToastProvider({ children }: { children: ReactNode }) {
     [],
   );
 
-  const push = useCallback((kind: ToastKind, message: string) => {
-    const text = message.trim();
+  const push = useCallback((kind: ToastKind, message: string, title?: string) => {
+    // Git's own messages often start in lower case.
+    const text = capitalize(message.trim());
     if (!text) return;
     setToasts((current) => {
       const existing = current.find((toast) => toast.kind === kind && toast.message === text);
@@ -59,14 +64,17 @@ export function ToastProvider({ children }: { children: ReactNode }) {
             ? { ...toast, version: toast.version + 1, count: toast.count + 1 }
             : toast,
         );
-      const toast = { id: ++nextId.current, kind, message: text, version: 0, count: 1 };
+      const toast = { id: ++nextId.current, kind, title, message: text, version: 0, count: 1 };
       return [...current, toast].slice(-MAX_VISIBLE);
     });
   }, []);
 
   const api = useMemo<ToastApi>(
     () => ({
-      error: (message) => push('error', message),
+      error: (message) => {
+        const friendly = describeError(message);
+        push('error', friendly.message, friendly.title);
+      },
       success: (message) => push('success', message),
       info: (message) => push('info', message),
       dismiss,
@@ -141,7 +149,7 @@ function ToastItem({ toast, onDismiss }: { toast: Toast; onDismiss: () => void }
       <Icon className="toast-icon" size={16} aria-hidden />
       <div className="toast-body">
         <strong>
-          {LABELS[toast.kind]}
+          {toast.title ?? LABELS[toast.kind]}
           {toast.count > 1 && <span className="toast-count">×{toast.count}</span>}
         </strong>
         <p>{toast.message}</p>

@@ -153,6 +153,11 @@ export function errorMessage(error: unknown): string {
   return String(error);
 }
 
+/** Text with its first letter capitalised, for words that start a heading. */
+export function capitalize(text: string): string {
+  return text.charAt(0).toUpperCase() + text.slice(1);
+}
+
 export function shortRef(name: string): string {
   return name.replace(/^refs\/(heads|remotes|tags)\//, '');
 }

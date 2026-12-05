@@ -134,6 +134,11 @@ async fn history(
     blocking(move || git.history(&path, limit, reference.as_deref(), file.as_deref())).await
 }
 #[tauri::command]
+async fn merge_count(state: State<'_, AppState>, path: String, reference: String) -> Result<u64> {
+    let git = state.git.clone();
+    blocking(move || git.merge_count(&path, &reference)).await
+}
+#[tauri::command]
 async fn blame(state: State<'_, AppState>, path: String, file: String) -> Result<git::Blame> {
     let git = state.git.clone();
     blocking(move || git.blame(&path, &file)).await
@@ -504,6 +509,7 @@ pub fn run() {
             save_settings,
             repository,
             history,
+            merge_count,
             blame,
             commit_details,
             stash_details,

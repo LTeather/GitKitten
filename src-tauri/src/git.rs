@@ -422,6 +422,17 @@ impl GitService {
         let bytes = self.run(&root, &args)?;
         Ok(parse_history(&bytes))
     }
+    /// Commits on `reference` that HEAD does not have: what merging it brings in.
+    pub fn merge_count(&self, path: &str, reference: &str) -> Result<u64> {
+        validate_ref(reference)?;
+        let root = self.root(path)?;
+        let range = format!("HEAD..{reference}");
+        let count = self.text(&root, &["rev-list", "--count", "--end-of-options", &range])?;
+        count
+            .trim()
+            .parse()
+            .map_err(|_| AppError::new("git_error", "Could not count the commits to merge."))
+    }
     /// Who last changed each line of a working-tree file. Uncommitted lines use
     /// the all-zero commit ID. Large files are refused, like previews.
     pub fn blame(&self, path: &str, file: &str) -> Result<Blame> {
@@ -2170,6 +2181,19 @@ mod tests {
             .unwrap();
         commit(main_file, "main");
         (dir, git, first, second)
+    }
+    #[test]
+    fn counts_the_commits_a_merge_would_bring_in() {
+        let (dir, git, _, _) = diverged("dog");
+        let path = dir.path().to_str().unwrap();
+        assert_eq!(git.merge_count(path, "feature").unwrap(), 2);
+        assert_eq!(git.merge_count(path, "refs/heads/feature").unwrap(), 2);
+        assert_eq!(git.merge_count(path, "main").unwrap(), 0);
+        assert_eq!(git.merge_count(path, "-x").unwrap_err().code, "invalid_ref");
+        assert!(git.merge_count(path, "missing").is_err());
+        git.mutate(path, request("merge", Some("feature"), &[]))
+            .unwrap();
+        assert_eq!(git.merge_count(path, "feature").unwrap(), 0);
     }
     #[test]
     fn cherry_pick_applies_and_conflicts_can_continue_skip_or_abort() {

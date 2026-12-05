@@ -40,6 +40,9 @@ export const api = {
   repository: (path: string) => invoke<Snapshot>('repository', { path }).then(sortFiles),
   history: (path: string, limit: number, reference?: string, file?: string) =>
     invoke<Commit[]>('history', { path, limit, reference: reference || null, file: file || null }),
+  /** Commits on `reference` that HEAD does not have yet. */
+  mergeCount: (path: string, reference: string) =>
+    invoke<number>('merge_count', { path, reference }),
   blame: (path: string, file: string) => invoke<Blame>('blame', { path, file }),
   stashDetails: (path: string, name: string) =>
     invoke<StashDetails>('stash_details', { path, name }).then(sortFiles),

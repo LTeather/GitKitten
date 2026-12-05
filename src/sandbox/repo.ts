@@ -312,6 +312,10 @@ export class SandboxRepo {
       .slice(0, 500);
   }
 
+  /** Commits on `reference` that HEAD does not have: what a merge brings in. */
+  mergeCount(reference: string): number {
+    return this.store.only(this.resolve(reference), this.headOid()).length;
+  }
   history(limit: number, reference?: string | null, file?: string | null): Commit[] {
     const starts = reference
       ? [this.resolve(reference)]

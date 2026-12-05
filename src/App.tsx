@@ -766,7 +766,11 @@ export default function App() {
                         kind: 'input',
                         action: 'stash_save',
                         title:
-                          paths.length === 1 ? `Stash ${paths[0]}` : `Stash ${paths.length} files`,
+                          paths.length === 0
+                            ? 'Stash all changes'
+                            : paths.length === 1
+                              ? `Stash ${paths[0]}`
+                              : `Stash ${paths.length} files`,
                         placeholder: 'A note for later',
                         paths,
                       });

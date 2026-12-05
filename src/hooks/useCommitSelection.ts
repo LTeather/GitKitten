@@ -8,7 +8,8 @@ export type HunkState = 'all' | 'some' | 'none';
 
 /**
  * Which files, and which hunks and lines within them, the next commit includes.
- * Shared by the changes list and the diff viewer. New files start selected; a
+ * Shared by the changes list and the diff viewer. New files, and files whose
+ * conflicts were just resolved, start selected; a
  * file with excluded lines is committed in part. Per file, `excluded` maps a
  * hunk's exact text to the positions of its change lines left out; a hunk with
  * every change line listed is left out entirely.
@@ -18,7 +19,13 @@ export function useCommitSelection(files: FileChange[] = EMPTY, root = '') {
     new Set(files.filter((file) => !isConflicted(file)).map((file) => file.path));
   const [selected, setSelected] = useState(initial);
   const [excluded, setExcluded] = useState<Record<string, LineExclusions>>({});
-  const known = useRef({ root, paths: new Set(files.map((file) => file.path)) });
+  const conflictedPaths = (list: FileChange[]) =>
+    new Set(list.filter(isConflicted).map((file) => file.path));
+  const known = useRef({
+    root,
+    paths: new Set(files.map((file) => file.path)),
+    conflicted: conflictedPaths(files),
+  });
 
   useEffect(() => {
     const previous = known.current;
@@ -31,7 +38,11 @@ export function useCommitSelection(files: FileChange[] = EMPTY, root = '') {
             .filter(
               (file) =>
                 !isConflicted(file) &&
-                (!sameRoot || current.has(file.path) || !previous.paths.has(file.path)),
+                (!sameRoot ||
+                  current.has(file.path) ||
+                  !previous.paths.has(file.path) ||
+                  // A conflict just resolved is ready to commit.
+                  previous.conflicted.has(file.path)),
             )
             .map((file) => file.path),
         ),
@@ -41,7 +52,7 @@ export function useCommitSelection(files: FileChange[] = EMPTY, root = '') {
       const next = Object.fromEntries(Object.entries(current).filter(([path]) => paths.has(path)));
       return Object.keys(next).length === Object.keys(current).length ? current : next;
     });
-    known.current = { root, paths };
+    known.current = { root, paths, conflicted: conflictedPaths(files) };
   }, [files, root]);
 
   const toggle = useCallback((path: string) => {

@@ -255,6 +255,8 @@ mockIPC(
             },
           ],
         };
+      case 'merge_count':
+        return 1;
       case 'history':
         return state.mode === 'unborn-head' ? [] : demoCommits;
       case 'commit_github':

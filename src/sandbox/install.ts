@@ -77,6 +77,8 @@ export function installSandbox() {
             args.reference as string | null,
             args.file as string | null,
           );
+        case 'merge_count':
+          return repoAt(args.path).mergeCount(String(args.reference));
         case 'blame':
           return repoAt(args.path).blame(String(args.file));
         case 'stash_details':

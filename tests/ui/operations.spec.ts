@@ -42,7 +42,7 @@ test('a conflicting cherry-pick opens the resolution panel and can continue', as
   await expect(page.getByRole('dialog')).toBeHidden();
   await expect(page.getByRole('alert')).toContainText('CONFLICT');
   const notice = page.locator('.operation-notice');
-  await expect(notice).toContainText('cherry-pick in progress');
+  await expect(notice).toContainText('Cherry-pick in progress');
   await expect(notice.getByRole('button', { name: 'Continue cherry-pick' })).toBeDisabled();
   await page
     .locator('.change-item', { hasText: 'src/Gate.tsx' })
@@ -72,7 +72,7 @@ test('rebases the current branch onto another branch after a history warning', a
 test('an in-progress rebase can be skipped or aborted from the changes panel', async ({ page }) => {
   await openWorkspace(page, { operation: 'rebase' });
   const notice = page.locator('.operation-notice');
-  await expect(notice).toContainText('rebase in progress');
+  await expect(notice).toContainText('Rebase in progress');
   await expect(page.getByRole('textbox', { name: 'Commit summary' })).toBeDisabled();
   await notice.getByRole('button', { name: 'Skip commit' }).click();
   await page.getByRole('button', { name: 'Confirm' }).click();

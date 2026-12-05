@@ -52,18 +52,93 @@ test('stashes work, then resolves a merge conflict in the editor', async ({ page
   await page.getByRole('menuitem', { name: 'Merge feature/flight-board into main…' }).click();
   await page.getByRole('button', { name: 'Confirm' }).click();
   const notice = page.locator('.operation-notice');
-  await expect(notice).toContainText('merge in progress');
+  await expect(notice).toContainText('Merge in progress');
 
   await page.getByRole('button', { name: 'src/components/FlightBoard.tsx', exact: true }).click();
   const editor = page.getByRole('region', { name: 'Conflict editor' });
   await expect(editor).toContainText('Current · HEAD');
   await editor.getByRole('button', { name: 'Use incoming' }).click();
   await editor.getByRole('button', { name: 'Save and mark resolved' }).click();
+  // Once resolved, the file is ticked to go into the merge commit.
+  await expect(
+    page.getByRole('checkbox', { name: 'Include src/components/FlightBoard.tsx in commit' }),
+  ).toBeChecked();
   await notice.getByRole('button', { name: 'Continue merge' }).click();
   await expect(notice).toBeHidden();
   await expect(
     page.getByRole('button', { name: /Merge branch 'feature\/flight-board'/ }),
   ).toBeVisible();
+});
+
+test('stashes or discards every change from the changed files header', async ({ page }) => {
+  await openSample(page);
+  const header = page.locator('.changes-select-all');
+  await header.click({ button: 'right' });
+  await page.getByRole('menuitem', { name: 'Stash all changes…' }).click();
+  await page.getByRole('dialog', { name: 'Stash all changes' }).getByRole('textbox').fill('All');
+  await page.getByRole('button', { name: 'Continue' }).click();
+  await expect(page.getByText('No local changes.')).toBeVisible();
+
+  await expect(page.getByRole('button', { name: /Stashed changes/ })).toBeVisible();
+
+  // A fresh sandbox has its changes back.
+  await openSample(page);
+  await header.click({ button: 'right' });
+  await page.getByRole('menuitem', { name: 'Discard all changes…' }).click();
+  await page.getByRole('button', { name: 'Confirm' }).click();
+  await expect(page.getByText('No local changes.')).toBeVisible();
+});
+
+test('merges a branch chosen from the branch picker', async ({ page }) => {
+  await openSample(page);
+  await page.getByRole('tab', { name: 'Branches', exact: true }).click();
+  await page
+    .getByRole('button', { name: 'Stash changes including untracked files', exact: true })
+    .click();
+  await page.getByRole('button', { name: 'Continue' }).click();
+
+  await page.getByLabel('Current branch', { exact: true }).click();
+  await page.getByRole('button', { name: 'Choose a branch to merge into main' }).click();
+  const dialog = page.getByRole('dialog', { name: 'Merge into main' });
+  await expect(dialog.getByRole('button', { name: 'Create a merge commit' })).toBeDisabled();
+  // The current branch cannot be merged into itself.
+  await expect(dialog.getByRole('option', { name: /^main/ })).toBeDisabled();
+  await dialog.getByRole('textbox', { name: 'Filter branches' }).fill('flight');
+  await dialog.getByRole('option', { name: /feature\/flight-board/ }).click();
+  await expect(dialog.getByRole('status')).toHaveText(
+    /This will merge \d+ commits? from feature\/flight-board into main\./,
+  );
+  await dialog.getByRole('button', { name: 'Merge feature/flight-board into main' }).click();
+  await expect(dialog).toBeHidden();
+  await expect(page.locator('.operation-notice')).toContainText('Merge in progress');
+});
+
+test('a branch the current one already contains cannot be merged', async ({ page }) => {
+  await openSample(page);
+  await page.getByRole('tab', { name: 'Branches', exact: true }).click();
+  await page
+    .getByRole('button', { name: 'Stash changes including untracked files', exact: true })
+    .click();
+  await page.getByRole('button', { name: 'Continue' }).click();
+  // An older commit of main, on a branch of its own.
+  await page.getByRole('button', { name: /Tune runway spacing/ }).click({ button: 'right' });
+  await page.getByRole('menuitem', { name: 'Create branch from commit…' }).click();
+  await page.getByRole('dialog').getByRole('textbox').fill('hotfix/runway');
+  await page.getByRole('button', { name: 'Continue' }).click();
+  const current = page.getByLabel('Current branch', { exact: true });
+  await expect(current).toContainText('hotfix/runway');
+  await current.click();
+  await page.getByRole('option', { name: /^main/ }).click();
+  await expect(current).toContainText('main');
+
+  await current.click();
+  await page.getByRole('button', { name: 'Choose a branch to merge into main' }).click();
+  const dialog = page.getByRole('dialog', { name: 'Merge into main' });
+  await dialog.getByRole('option', { name: /hotfix\/runway/ }).click();
+  await expect(dialog.getByRole('status')).toHaveText(
+    'This branch is up to date with hotfix/runway.',
+  );
+  await expect(dialog.getByRole('button', { name: 'Create a merge commit' })).toBeDisabled();
 });
 
 test('reviews and squash-merges a pull request, then fetches it', async ({ page }) => {

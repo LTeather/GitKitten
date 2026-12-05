@@ -983,6 +983,17 @@ summary::-webkit-details-marker {
 .operation-notice p {
   margin: 8px 0;
 }
+/* Coloured like the rest of the app's actions, at the notice's compact size. */
+.operation-notice .button-row > button {
+  padding: 7px 9px;
+}
+.operation-notice .danger-text {
+  border-color: color-mix(in srgb, var(--tone-ef9a90) 45%, transparent);
+}
+.operation-notice .danger-text:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--tone-bc5a51) 18%, transparent);
+  color: var(--tone-ef9a90);
+}
 .button-row {
   display: flex;
   flex-wrap: wrap;
@@ -2297,6 +2308,83 @@ input[type='checkbox']:disabled {
 }
 .branch-menu .create-branch:hover:not(:disabled) {
   border-color: var(--accent);
+}
+/* Below a divider at the foot of the branch menu: opens the merge dialog. */
+.branch-menu .menu-divider {
+  flex-shrink: 0;
+  align-self: stretch;
+  height: 0;
+  margin: 8px -8px;
+  border-top: 1px solid var(--tone-3a4558);
+}
+.branch-menu .branch-merge {
+  flex-shrink: 0;
+  justify-content: center;
+  gap: 8px;
+  margin: 2px 4px 2px;
+  padding: 8px 12px;
+  border: 1px solid var(--line);
+  background: var(--surface);
+  font-size: 11px;
+}
+.branch-menu .branch-merge:hover:not(:disabled) {
+  border-color: var(--accent);
+}
+.branch-menu .branch-merge > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.branch-menu .branch-merge strong {
+  display: inline;
+  font-weight: 650;
+}
+.merge-dialog {
+  width: 440px;
+}
+.merge-dialog-body {
+  padding: 14px 16px 8px;
+}
+.merge-dialog .branch-search {
+  margin-bottom: 8px;
+}
+.merge-dialog [role='listbox'] {
+  height: 300px;
+  overflow-y: auto;
+}
+.merge-dialog [role='option'] {
+  display: flex;
+  width: 100%;
+  justify-content: flex-start;
+  gap: 9px;
+  padding: 9px 10px;
+}
+.merge-dialog [role='option'] > span {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  text-align: left;
+}
+.merge-dialog [aria-selected='true'] {
+  color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 25.1%, transparent);
+}
+.merge-actions {
+  flex-direction: column;
+  align-items: stretch;
+  gap: 12px;
+}
+.merge-summary {
+  margin: 0;
+  font-size: 12px;
+  color: var(--tone-abb9ce);
+  overflow-wrap: anywhere;
+}
+.merge-summary strong {
+  display: inline;
+  color: var(--tone-d4ddeb);
+  font-weight: 600;
 }
 .sync-control {
   display: flex;

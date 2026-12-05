@@ -11,6 +11,7 @@ import { Archive, Check, Search, UserPlus, Wrench } from 'lucide-react';
 import { FileStatusIcon } from './FileStatusIcon';
 import { LineCounts } from './LineCounts';
 import {
+  capitalize,
   errorMessage,
   isConflicted,
   isResumable,
@@ -198,7 +199,43 @@ export function ChangesPanel({
           onChange={(event) => setFilter(event.target.value)}
         />
       </div>
-      <label className="changes-select-all">
+      <label
+        className="changes-select-all"
+        onContextMenu={(event) => {
+          if (!snapshot.files.length) return;
+          const paths = snapshot.files.map((file) => file.path);
+          const blocked =
+            (busy || !!snapshot.operation) &&
+            ('Wait for the current operation to finish.' as const);
+          const items: MenuItem[] = [
+            {
+              label: 'Discard all changes…',
+              danger: true,
+              disabled:
+                blocked ||
+                (conflicts && 'Resolve conflicts first.') ||
+                (snapshot.files.some((file) => !!file.originalPath) &&
+                  'Discard renamed files explicitly.'),
+              onSelect: () =>
+                onConfirm(
+                  'Discard all changes?',
+                  `Discard all staged and unstaged changes to ${paths.length === 1 ? paths[0] : `${paths.length} files`}? Untracked files will be deleted. This cannot be undone.`,
+                  { action: 'discard_file', paths },
+                ),
+            },
+            {
+              label: 'Stash all changes…',
+              disabled:
+                blocked ||
+                (conflicts && 'Resolve conflicts first.') ||
+                (!onStashFiles && 'Stashing is unavailable here.'),
+              // No paths: the stash takes every change, untracked files included.
+              onSelect: () => onStashFiles?.([]),
+            },
+          ];
+          menus.open(event, 'Actions for all changed files', items);
+        }}
+      >
         <input
           ref={selectAll}
           type="checkbox"
@@ -219,7 +256,7 @@ export function ChangesPanel({
       </label>
       {snapshot.operation && (
         <div className="operation-notice" role="status">
-          <strong>{snapshot.operation} in progress</strong>
+          <strong>{capitalize(snapshot.operation)} in progress</strong>
           <p>
             {resumable
               ? conflicts
@@ -230,6 +267,7 @@ export function ChangesPanel({
           {resumable && (
             <div className="button-row">
               <button
+                className="primary"
                 disabled={busy || conflicts}
                 onClick={() => void onMutate({ action: 'operation_continue' })}
               >
@@ -251,6 +289,7 @@ export function ChangesPanel({
                 </button>
               )}
               <button
+                className="danger-text"
                 disabled={busy}
                 onClick={() =>
                   onConfirm(
