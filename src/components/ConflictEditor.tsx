@@ -128,8 +128,18 @@ export function ConflictEditor({ path, busy, load, onMutate, onConfirm, onClose 
   return (
     <section className="diff-viewer conflict-editor" aria-label="Conflict editor">
       <div className="diff-heading">
-        <div>
-          <strong>{path}</strong>
+        <div className="conflict-file-heading">
+          <div className="conflict-file-topline">
+            <strong className="conflict-file-name">{path}</strong>
+            {threeWay && file?.versions && (
+              <div className="merge-legend" aria-label="Diff highlight legend">
+                <span className="merge-line-added">+ Added</span>
+                <span className="merge-line-modified">~ Modified</span>
+                <span className="merge-line-removed">− Removed from base</span>
+                <span className="merge-line-conflict">! Overlap / unresolved</span>
+              </div>
+            )}
+          </div>
           <span>
             {!file
               ? 'Loading conflict…'
@@ -179,12 +189,6 @@ export function ConflictEditor({ path, busy, load, onMutate, onConfirm, onClose 
           <div className="empty-state">Loading conflict…</div>
         ) : threeWay && file.versions ? (
           <div className="merge-comparison">
-            <div className="merge-legend" aria-label="Diff highlight legend">
-              <span className="merge-line-added">+ Added</span>
-              <span className="merge-line-modified">~ Modified</span>
-              <span className="merge-line-removed">− Removed from base</span>
-              <span className="merge-line-conflict">! Overlap / unresolved</span>
-            </div>
             <div className="merge-sources">
               {(['base', 'current', 'incoming'] as const).map((side) => (
                 <section key={side} aria-label={`${side} version`}>

@@ -36,6 +36,12 @@ for (const theme of ['dark', 'light'] as const) {
       await expect(pane.locator('.source-line.merge-line-conflict')).toHaveCount(1);
     }
     await expect(editor.getByLabel('Diff highlight legend')).toContainText('Overlap / unresolved');
+    const filename = (await editor.locator('.conflict-file-name').boundingBox())!;
+    const legend = (await editor.getByLabel('Diff highlight legend').boundingBox())!;
+    expect(legend.x - filename.x - filename.width).toBeGreaterThanOrEqual(20);
+    expect(Math.abs(legend.y + legend.height / 2 - filename.y - filename.height / 2)).toBeLessThan(
+      2,
+    );
     await expect(editor.locator('.code-editor-line-backgrounds .merge-line-conflict')).toHaveCount(
       5,
     );
