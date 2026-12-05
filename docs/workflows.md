@@ -75,6 +75,10 @@ Choose **Three-way view** to inspect the base, current and incoming file version
 and edit the resolved result underneath. All four panes use syntax highlighting
 and line numbers; large or unrecognized files fall back to plain text. Remove all
 conflict markers before saving.
+Highlights compare each side and the result with Base: green additions, blue
+modifications, red removed base lines, and amber overlapping changes or unresolved
+conflict blocks. Gutter symbols and line counts accompany the colours. Highlights
+update as you edit the result. Large comparisons may highlight broader change ranges.
 The same stale-file checks apply to both editor views.
 
 ## GitHub and linked repositories

@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { highlightSource, splitSyntaxLines } from '../syntax';
 import { SyntaxTokens } from './SyntaxTokens';
+import { mergeLineSymbols, type MergeLineMarks } from '../mergeDiff';
 
 const LINE_HEIGHT = 20;
 const PADDING = 12;
@@ -13,6 +14,7 @@ export function CodeEditor({
   disabled,
   onChange,
   id,
+  lineMarks,
 }: {
   path: string;
   value: string;
@@ -20,6 +22,7 @@ export function CodeEditor({
   disabled: boolean;
   onChange: (value: string) => void;
   id?: string;
+  lineMarks?: MergeLineMarks;
 }) {
   const input = useRef<HTMLTextAreaElement>(null);
   const [viewport, setViewport] = useState({ top: 0, left: 0, height: 260 });
@@ -43,6 +46,12 @@ export function CodeEditor({
       <div className="code-editor-gutter" aria-hidden="true">
         {visible.map((_, offset) => (
           <span
+            className={
+              lineMarks?.[first + offset] ? `merge-line-${lineMarks[first + offset]}` : undefined
+            }
+            data-marker={
+              lineMarks?.[first + offset] ? mergeLineSymbols[lineMarks[first + offset]] : undefined
+            }
             key={first + offset}
             style={{ top: PADDING + (first + offset) * LINE_HEIGHT - viewport.top }}
           >
@@ -51,6 +60,17 @@ export function CodeEditor({
         ))}
       </div>
       <div className="code-editor-main">
+        <div className="code-editor-line-backgrounds" aria-hidden="true">
+          {visible.map((_, offset) =>
+            lineMarks?.[first + offset] ? (
+              <div
+                key={first + offset}
+                className={`merge-line-fill merge-line-${lineMarks[first + offset]}`}
+                style={{ top: PADDING + (first + offset) * LINE_HEIGHT - viewport.top }}
+              />
+            ) : null,
+          )}
+        </div>
         <div className="code-editor-highlight" aria-hidden="true">
           {visible.map((tokens, offset) => (
             <code

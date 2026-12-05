@@ -11,6 +11,8 @@ import {
 import { errorMessage, type ConflictFile, type Mutation } from '../types';
 import { CodeEditor } from './CodeEditor';
 import { MergeSource } from './MergeSource';
+import { compareMergeLines, threeWayMarks, unresolvedLineMarks } from '../mergeDiff';
+import { LineCounts } from './LineCounts';
 
 interface Props {
   path: string;
@@ -76,6 +78,24 @@ export function ConflictEditor({ path, busy, load, onMutate, onConfirm, onClose 
   const result = manual ?? (segments ? applyChoices(segments, choices) : null);
   const markersLeft = manual !== null ? hasMarkers(manual) : !segments || resolved < total;
   const disabled = busy || saving;
+  const sourceMarks = useMemo(
+    () =>
+      threeWay && file?.versions
+        ? threeWayMarks(file.versions.base, file.versions.current, file.versions.incoming)
+        : null,
+    [threeWay, file?.versions],
+  );
+  const resultComparison = useMemo(
+    () =>
+      threeWay && file?.versions?.base != null
+        ? compareMergeLines(file.versions.base, result ?? '')
+        : null,
+    [threeWay, file?.versions?.base, result],
+  );
+  const resultMarks = useMemo(
+    () => ({ ...resultComparison?.next, ...unresolvedLineMarks(result ?? '') }),
+    [resultComparison, result],
+  );
 
   async function save() {
     if (file?.text == null || result === null || markersLeft) return;
@@ -159,21 +179,49 @@ export function ConflictEditor({ path, busy, load, onMutate, onConfirm, onClose 
           <div className="empty-state">Loading conflict…</div>
         ) : threeWay && file.versions ? (
           <div className="merge-comparison">
+            <div className="merge-legend" aria-label="Diff highlight legend">
+              <span className="merge-line-added">+ Added</span>
+              <span className="merge-line-modified">~ Modified</span>
+              <span className="merge-line-removed">− Removed from base</span>
+              <span className="merge-line-conflict">! Overlap / unresolved</span>
+            </div>
             <div className="merge-sources">
               {(['base', 'current', 'incoming'] as const).map((side) => (
                 <section key={side} aria-label={`${side} version`}>
                   <h3>{side === 'base' ? 'Base' : side === 'current' ? 'Current' : 'Incoming'}</h3>
-                  <MergeSource path={path} text={file.versions?.[side] ?? null} />
+                  <MergeSource
+                    path={path}
+                    text={file.versions?.[side] ?? null}
+                    comparison={side === 'base' ? undefined : sourceMarks?.[side]}
+                    lineMarks={side === 'base' ? sourceMarks?.base : sourceMarks?.[side]?.next}
+                  />
                 </section>
               ))}
             </div>
-            <label htmlFor="merge-result">Resolved result</label>
+            <div className="merge-result-heading">
+              <label htmlFor="merge-result">Resolved result</label>
+              {resultComparison && (
+                <LineCounts
+                  additions={resultComparison.additions}
+                  deletions={resultComparison.deletions}
+                />
+              )}
+            </div>
+            {(resultComparison?.coarse ||
+              sourceMarks?.current?.coarse ||
+              sourceMarks?.incoming?.coarse) && (
+              <p className="merge-range-note">
+                Large comparisons highlight changed ranges; unchanged lines inside those ranges may
+                also be tinted.
+              </p>
+            )}
             <CodeEditor
               id="merge-result"
               path={path}
               label={`Resolved contents of ${path}`}
               value={result ?? ''}
               disabled={disabled}
+              lineMarks={resultMarks}
               onChange={setManual}
             />
             {markersLeft && (
@@ -195,6 +243,7 @@ export function ConflictEditor({ path, busy, load, onMutate, onConfirm, onClose 
               label={`Resolved contents of ${path}`}
               value={manual}
               disabled={disabled}
+              lineMarks={resultMarks}
               onChange={setManual}
             />
           </>

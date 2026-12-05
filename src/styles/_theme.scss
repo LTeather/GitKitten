@@ -1,5 +1,13 @@
 /* Shared colour palette. Dark values preserve the original GitKitten appearance. */
 :root {
+  --merge-added-bg: var(--tone-2ea04324);
+  --merge-added-line: var(--tone-66bfa1);
+  --merge-removed-bg: var(--tone-f8514924);
+  --merge-removed-line: var(--tone-d68b97);
+  --merge-modified-bg: #388bfd24;
+  --merge-modified-line: #79b8ff;
+  --merge-conflict-bg: var(--tone-654b242b);
+  --merge-conflict-line: var(--tone-d3ba87);
   color-scheme: dark;
   --syntax-keyword: #c5a6f7;
   --accent-fill: #ad98ff;
@@ -199,6 +207,8 @@
   --tone-aebbd0: #aebbd0;
 }
 :root[data-theme='light'] {
+  --merge-modified-bg: #0969da18;
+  --merge-modified-line: #0969da;
   color-scheme: light;
   --shadow-popover: #1a223329;
   --shadow-modal: #1a223338;

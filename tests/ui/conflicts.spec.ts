@@ -33,13 +33,24 @@ for (const theme of ['dark', 'light'] as const) {
       const pane = editor.getByRole('region', { name: `${side} version`, exact: true });
       await expect(pane.locator('.hljs-keyword').first()).toBeVisible();
       await expect(pane.locator('.line-number').first()).toHaveText('1');
+      await expect(pane.locator('.source-line.merge-line-conflict')).toHaveCount(1);
     }
+    await expect(editor.getByLabel('Diff highlight legend')).toContainText('Overlap / unresolved');
+    await expect(editor.locator('.code-editor-line-backgrounds .merge-line-conflict')).toHaveCount(
+      5,
+    );
     const save = editor.getByRole('button', { name: 'Save and mark resolved' });
     await expect(save).toBeDisabled();
     const result = editor.getByRole('textbox', { name: /Resolved contents/ });
     const resolved =
       "// A resolved gate\nconst markup = '<img src=x onerror=doNotExecute()>';\nexport const Gate = () => <section>{markup}</section>;\n";
     await result.fill(resolved);
+    await expect(editor.locator('.code-editor-line-backgrounds .merge-line-conflict')).toHaveCount(
+      0,
+    );
+    await expect(editor.locator('.code-editor-line-backgrounds .merge-line-modified')).toHaveCount(
+      3,
+    );
     await expect(editor.locator('.code-editor-highlight .hljs-comment')).toBeVisible();
     await expect(editor.locator('.code-editor-highlight .hljs-string')).toBeVisible();
     await expect(editor.locator('.code-editor-highlight img')).toHaveCount(0);
@@ -54,6 +65,42 @@ for (const theme of ['dark', 'light'] as const) {
     });
   });
 }
+
+test('merge highlights distinguish added, modified and removed lines without changing saves', async ({
+  page,
+}) => {
+  const base = 'export const unchanged = 0;\nexport const old = 1;\nexport const tail = 2;\n';
+  const current =
+    'export const unchanged = 0;\nexport const updated = 1;\nexport const tail = 2;\nexport const added = 3;\n';
+  const marked = `<<<<<<< HEAD\n${current}=======\n${base}>>>>>>> incoming\n`;
+  const editor = await openConflict(page, {
+    conflictFile: {
+      text: marked,
+      binary: false,
+      tooLarge: false,
+      ours: true,
+      theirs: true,
+      versions: { base, current, incoming: base },
+    },
+  });
+  await editor.getByRole('button', { name: 'Three-way view' }).click();
+  const source = editor.getByRole('region', { name: 'current version', exact: true });
+  await expect(source.locator('.source-line.merge-line-modified')).toHaveCount(1);
+  await expect(source.locator('.source-line.merge-line-added')).toHaveCount(1);
+  await expect(source.locator('.source-line.merge-line-conflict')).toHaveCount(0);
+  await expect(
+    editor
+      .getByRole('region', { name: 'base version', exact: true })
+      .locator('.source-line.merge-line-removed'),
+  ).toHaveCount(1);
+  const result = editor.getByRole('textbox', { name: /Resolved contents/ });
+  await result.fill(current);
+  await expect(editor.locator('.code-editor-line-backgrounds .merge-line-modified')).toHaveCount(1);
+  await expect(editor.locator('.code-editor-line-backgrounds .merge-line-added')).toHaveCount(1);
+  await page.screenshot({ path: 'test-results/three-way-diff-colours.png' });
+  await editor.getByRole('button', { name: 'Save and mark resolved' }).click();
+  expect((await mutations(page))[0]).toMatchObject({ value: current, expected: marked });
+});
 
 test('syntax and line numbers follow scrolling in the editable result', async ({ page }) => {
   const editor = await openConflict(page);
