@@ -92,8 +92,8 @@ test('opens a linked worktree as its own repository', async ({ page }) => {
   await page.getByRole('tab', { name: 'Branches', exact: true }).click();
   await page.getByRole('button', { name: 'Worktrees & submodules' }).click();
   const dialog = page.getByRole('dialog', { name: 'Worktrees and submodules' });
-  await dialog.getByRole('combobox', { name: 'Branch' }).fill('feature/night-mode');
-  await dialog.getByRole('textbox', { name: 'Folder' }).fill('/sandbox/night-mode');
+  await dialog.getByRole('textbox', { name: 'Branch', exact: true }).fill('feature/night-mode');
+  await dialog.getByRole('textbox', { name: 'Folder', exact: true }).fill('/sandbox/night-mode');
   await dialog.getByRole('button', { name: 'Add worktree' }).click();
   const list = dialog.getByRole('list', { name: 'Worktrees' });
   await expect(list).toContainText('/sandbox/night-mode');

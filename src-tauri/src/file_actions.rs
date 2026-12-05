@@ -33,6 +33,54 @@ fn target(root: &Path, file: &str) -> Result<PathBuf> {
 /// `custom` starts a chosen program directly (never through a shell).
 pub const EDITORS: [&str; 4] = ["vscode", "vscode-insiders", "cursor", "custom"];
 
+/// Start an interactive terminal in a validated repository. No command text is
+/// accepted from the frontend; the user types commands in the terminal itself.
+pub fn open_terminal(git: &GitService, path: &str) -> Result<()> {
+    let root = git.root(path)?;
+    #[cfg(target_os = "windows")]
+    {
+        use std::os::windows::process::CommandExt;
+        std::process::Command::new("powershell.exe")
+            .args(["-NoLogo", "-NoProfile", "-NoExit"])
+            .current_dir(&root)
+            .creation_flags(0x00000010) // CREATE_NEW_CONSOLE: this is an interactive user action.
+            .spawn()
+            .map_err(io_error)?;
+    }
+    #[cfg(target_os = "macos")]
+    {
+        std::process::Command::new("open")
+            .args(["-a", "Terminal"])
+            .arg(&root)
+            .spawn()
+            .map_err(io_error)?;
+    }
+    #[cfg(target_os = "linux")]
+    {
+        for (program, flag) in [
+            ("gnome-terminal", Some("--working-directory")),
+            ("konsole", Some("--workdir")),
+            ("x-terminal-emulator", None),
+            ("xterm", None),
+        ] {
+            let mut command = std::process::Command::new(program);
+            command.current_dir(&root);
+            if let Some(flag) = flag {
+                command.arg(flag).arg(&root);
+            }
+            if command.spawn().is_ok() {
+                return Ok(());
+            }
+        }
+        return Err(AppError::new(
+            "terminal_missing",
+            "Install a terminal such as GNOME Terminal, Konsole or xterm.",
+        ));
+    }
+    #[cfg(not(target_os = "linux"))]
+    Ok(())
+}
+
 pub struct Editor {
     pub kind: String,
     pub path: String,

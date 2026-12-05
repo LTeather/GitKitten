@@ -1,3 +1,4 @@
+import { chooseChoice } from './choice';
 import { expect, test, type Page } from '@playwright/test';
 
 // These run the real app in the browser sandbox (no IPC fixtures): every
@@ -182,7 +183,7 @@ test('reviews and squash-merges a pull request, then fetches it', async ({ page 
   await expect(detail).toContainText('feature/gate-lights');
   await detail.getByRole('button', { name: 'Approve' }).click();
   await expect(toast(page, 'Approved.')).toBeVisible();
-  await detail.getByRole('combobox', { name: 'Merge method' }).selectOption('squash');
+  await chooseChoice(detail.getByRole('button', { name: 'Merge method' }), 'squash');
   await detail.getByRole('button', { name: 'Merge pull request' }).click();
   await detail.getByRole('button', { name: 'Confirm merge' }).click();
   await expect(toast(page, /Merged into main/)).toBeVisible();
@@ -314,9 +315,9 @@ test('clones one of your repositories from the list into a chosen folder', async
   await expect(url).toHaveValue('https://github.com/kitten/runway-tools.git');
   // The default folder is beside your most recent repository.
   await expect(path).toHaveValue('/sandbox/runway-tools');
-  await dialog.getByRole('combobox', { name: 'Clone with' }).selectOption('ssh');
+  await chooseChoice(dialog.getByRole('button', { name: 'Clone with' }), 'ssh');
   await expect(url).toHaveValue('git@github.com:kitten/runway-tools.git');
-  await dialog.getByRole('combobox', { name: 'Clone with' }).selectOption('https');
+  await chooseChoice(dialog.getByRole('button', { name: 'Clone with' }), 'https');
   await dialog.getByRole('button', { name: 'Choose…' }).click();
   await expect(path).toHaveValue('/sandbox/clones/runway-tools');
   await page.screenshot({ path: 'test-results/clone-dialog.png' });

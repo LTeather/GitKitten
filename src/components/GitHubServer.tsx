@@ -1,3 +1,4 @@
+import { ChoicePicker } from './ChoicePicker';
 import { useState } from 'react';
 import { errorMessage } from '../types';
 
@@ -29,14 +30,16 @@ export function GitHubServer({ host, clientId, signedIn, onSave, onError }: Prop
   return (
     <div className="github-server">
       <label htmlFor="github-server-kind">Server</label>
-      <select
+      <ChoicePicker
         id="github-server-kind"
+        label="Server"
         value={enterprise ? 'enterprise' : 'github'}
-        onChange={(event) => setEnterprise(event.target.value === 'enterprise')}
-      >
-        <option value="github">GitHub.com</option>
-        <option value="enterprise">GitHub Enterprise Server</option>
-      </select>
+        choices={[
+          { value: 'github', label: 'GitHub.com' },
+          { value: 'enterprise', label: 'GitHub Enterprise Server' },
+        ]}
+        onChange={(value) => setEnterprise(value === 'enterprise')}
+      />
       {enterprise && (
         <>
           <label htmlFor="github-server-host">Server address</label>

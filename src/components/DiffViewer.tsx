@@ -1,3 +1,4 @@
+import { ChoicePicker } from './ChoicePicker';
 import { useEffect, useMemo, useRef, useState, type MouseEvent, type PointerEvent } from 'react';
 import { ContextMenu, useContextMenu } from './ContextMenu';
 import { Columns2, History, Rows3, ScrollText, X } from 'lucide-react';
@@ -22,6 +23,8 @@ export interface HunkChoice {
 }
 
 interface Props {
+  options?: { context: number; ignoreWhitespace: boolean };
+  onOptions?: (options: { context: number; ignoreWhitespace: boolean }) => void;
   selection: FileSelection;
   diff: Diff | null;
   hunkChoice?: HunkChoice | null;
@@ -36,6 +39,8 @@ interface Props {
 }
 
 export function DiffViewer({
+  options = { context: 3, ignoreWhitespace: false },
+  onOptions,
   selection,
   diff,
   hunkChoice,
@@ -80,7 +85,12 @@ export function DiffViewer({
     return map;
   }, [lines]);
   const choice =
-    hunkChoice && lines.filter(isHunkHeader).length === hunkChoice.hunks.length ? hunkChoice : null;
+    !options.ignoreWhitespace &&
+    options.context === 3 &&
+    hunkChoice &&
+    lines.filter(isHunkHeader).length === hunkChoice.hunks.length
+      ? hunkChoice
+      : null;
   const isChange = (line: DiffLine | null): line is DiffLine =>
     line?.kind === 'add' || line?.kind === 'remove';
 
@@ -278,6 +288,34 @@ export function DiffViewer({
           </span>
         </div>
         {lineSummary && <span className="hunk-summary">{lineSummary}</span>}
+        {onOptions && !diff?.image && !diff?.binary && selection.source !== 'untracked' && (
+          <div className="diff-options">
+            <label>
+              <input
+                type="checkbox"
+                checked={options.ignoreWhitespace}
+                onChange={(event) =>
+                  onOptions({ ...options, ignoreWhitespace: event.target.checked })
+                }
+              />
+              Hide whitespace
+            </label>
+            <label>
+              Context
+              <ChoicePicker
+                label="Diff context"
+                className="compact-choice"
+                value={String(options.context)}
+                choices={[
+                  { value: '3', label: '3 lines' },
+                  { value: '20', label: '20 lines' },
+                  { value: '100000', label: 'Whole file' },
+                ]}
+                onChange={(value) => onOptions({ ...options, context: Number(value) })}
+              />
+            </label>
+          </div>
+        )}
         {!diff?.image && (
           <button
             data-tooltip={split ? 'Unified diff' : 'Split diff'}
@@ -311,6 +349,12 @@ export function DiffViewer({
       </div>
       {diff?.truncated && (
         <div className="notice">Preview truncated. Use your editor for the complete file.</div>
+      )}
+      {(options.ignoreWhitespace || options.context !== 3) && selection.source === 'working' && (
+        <div className="notice">
+          Return to 3 lines of context with whitespace visible to select or discard individual
+          changes.
+        </div>
       )}
       <div className="diff-content">
         {!diff ? (

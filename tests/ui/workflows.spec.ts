@@ -1,3 +1,4 @@
+import { chooseChoice } from './choice';
 import { expect, test, type Page } from '@playwright/test';
 import { openWorkspace } from './workspace';
 
@@ -89,14 +90,16 @@ test('squashes an unpushed commit into the one before it', async ({ page }) => {
   const list = dialog.getByRole('list', { name: 'Commits to rewrite' });
   await expect(list.getByRole('listitem')).toHaveCount(2);
   // Squashing the oldest has nothing to fold into.
-  await dialog
-    .getByRole('combobox', { name: 'Action for Add an arrivals board' })
-    .selectOption('squash');
+  await chooseChoice(
+    dialog.getByRole('button', { name: 'Action for Add an arrivals board' }),
+    'squash',
+  );
   await expect(dialog.getByRole('alert')).toContainText('first kept commit');
-  await dialog
-    .getByRole('combobox', { name: 'Action for Add an arrivals board' })
-    .selectOption('pick');
-  await dialog.getByRole('combobox', { name: 'Action for Board tweaks' }).selectOption('fixup');
+  await chooseChoice(
+    dialog.getByRole('button', { name: 'Action for Add an arrivals board' }),
+    'pick',
+  );
+  await chooseChoice(dialog.getByRole('button', { name: 'Action for Board tweaks' }), 'fixup');
   await dialog.getByRole('button', { name: 'Rewrite commits' }).click();
   await expect(toast(page, 'Rewrote the commits.')).toBeVisible();
   await expect(page.getByRole('button', { name: /Board tweaks/ })).toHaveCount(0);

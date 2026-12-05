@@ -1,3 +1,4 @@
+import { ChoicePicker } from './ChoicePicker';
 import { useEffect, useRef, useState } from 'react';
 import {
   Download,
@@ -168,13 +169,15 @@ export function GitHubPanel({
           <div className="transport-picker">
             <label>
               Clone with{' '}
-              <select
+              <ChoicePicker
+                label="Clone with"
                 value={transport}
-                onChange={(e) => setTransport(e.target.value as 'https' | 'ssh')}
-              >
-                <option value="https">HTTPS</option>
-                <option value="ssh">SSH</option>
-              </select>
+                choices={[
+                  { value: 'https', label: 'HTTPS' },
+                  { value: 'ssh', label: 'SSH' },
+                ]}
+                onChange={(value) => setTransport(value as 'https' | 'ssh')}
+              />
             </label>
           </div>
           {repos.map((repo) => (

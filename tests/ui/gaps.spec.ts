@@ -1,3 +1,4 @@
+import { chooseChoice } from './choice';
 import { expect, test, type Page } from '@playwright/test';
 
 // Rewording, comparing, worktrees, signing settings and pull request line
@@ -76,8 +77,8 @@ test('adds a worktree for a new branch and removes it', async ({ page }) => {
   const list = dialog.getByRole('list', { name: 'Worktrees' });
   await expect(list).toContainText('main worktree');
   await expect(dialog).toContainText('This repository has no submodules.');
-  await dialog.getByRole('combobox', { name: 'Branch' }).fill('spike/radar');
-  await dialog.getByRole('textbox', { name: 'Folder' }).fill('/sandbox/radar');
+  await dialog.getByRole('textbox', { name: 'Branch', exact: true }).fill('spike/radar');
+  await dialog.getByRole('textbox', { name: 'Folder', exact: true }).fill('/sandbox/radar');
   await dialog.getByRole('button', { name: 'Add worktree' }).click();
   await expect(toast(page, 'Added a worktree for spike/radar.')).toBeVisible();
   await expect(list).toContainText('/sandbox/radar');
@@ -99,7 +100,7 @@ test('turns on SSH commit signing in settings', async ({ page }) => {
   await page.getByRole('menuitem', { name: 'Settings' }).click();
   await page.getByText('Commit signing', { exact: true }).click();
   await page.getByRole('checkbox', { name: 'Sign commits' }).check();
-  await page.getByRole('combobox', { name: 'Signing format' }).selectOption('ssh');
+  await chooseChoice(page.getByRole('button', { name: 'Signing format' }), 'ssh');
   const section = page.locator('.settings-collapsible', { hasText: 'Commit signing' });
   // SSH needs a key.
   await section.getByRole('button', { name: 'Save' }).click();
@@ -139,7 +140,7 @@ test('chooses a GitHub Enterprise server while signed out', async ({ page }) => 
   await page.goto('/');
   await page.getByRole('button', { name: 'Settings', exact: true }).click();
   const server = page.locator('.github-server');
-  await server.getByRole('combobox', { name: 'Server' }).selectOption('enterprise');
+  await chooseChoice(server.getByRole('button', { name: 'Server' }), 'enterprise');
   const save = server.getByRole('button', { name: 'Save' });
   await expect(save).toBeDisabled();
   await server.getByRole('textbox', { name: 'Server address' }).fill('github.example.com');

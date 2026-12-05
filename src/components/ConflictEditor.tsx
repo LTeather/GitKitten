@@ -42,6 +42,7 @@ export function ConflictEditor({ path, busy, load, onMutate, onConfirm, onClose 
   const [loadError, setLoadError] = useState('');
   const [choices, setChoices] = useState<(Choice | undefined)[]>([]);
   const [manual, setManual] = useState<string | null>(null);
+  const [threeWay, setThreeWay] = useState(false);
   const [saving, setSaving] = useState(false);
   const request = useRef(0);
 
@@ -132,6 +133,11 @@ export function ConflictEditor({ path, busy, load, onMutate, onConfirm, onClose 
             {manual === null ? 'Edit by hand' : 'Back to choices'}
           </button>
         )}
+        {editable && file?.versions && (
+          <button aria-pressed={threeWay} onClick={() => setThreeWay(!threeWay)}>
+            {threeWay ? 'Conflict choices' : 'Three-way view'}
+          </button>
+        )}
         <button
           data-tooltip="Reload from disk"
           aria-label="Reload from disk"
@@ -149,6 +155,33 @@ export function ConflictEditor({ path, busy, load, onMutate, onConfirm, onClose 
           <div className="empty-state">{loadError}</div>
         ) : !file ? (
           <div className="empty-state">Loading conflict…</div>
+        ) : threeWay && file.versions ? (
+          <div className="merge-comparison">
+            <div className="merge-sources">
+              {(['base', 'current', 'incoming'] as const).map((side) => (
+                <section key={side} aria-label={`${side} version`}>
+                  <h3>{side === 'base' ? 'Base' : side === 'current' ? 'Current' : 'Incoming'}</h3>
+                  <pre>{file.versions?.[side] ?? '(absent, binary or over the preview limit)'}</pre>
+                </section>
+              ))}
+            </div>
+            <label htmlFor="merge-result">Resolved result</label>
+            <textarea
+              id="merge-result"
+              className="conflict-manual"
+              aria-label={`Resolved contents of ${path}`}
+              value={result ?? ''}
+              spellCheck={false}
+              disabled={disabled}
+              onChange={(event) => setManual(event.target.value)}
+            />
+            {markersLeft && (
+              <p>
+                Remove all conflict markers before saving. Conflict choices are available in the
+                other view.
+              </p>
+            )}
+          </div>
         ) : manual !== null ? (
           <>
             {!segments && (

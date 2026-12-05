@@ -1,3 +1,4 @@
+import { ChoicePicker } from './ChoicePicker';
 import { useToast } from './Toasts';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
@@ -350,20 +351,16 @@ export function PullRequestDetail({
             ) : (
               <label>
                 Merge method
-                <select
+                <ChoicePicker
+                  label="Merge method"
                   value={method}
                   disabled={!!busy}
-                  onChange={(event) => {
-                    setMethod(event.target.value as MergeMethod);
+                  choices={methods.map((value) => ({ value, label: mergeLabel[value] }))}
+                  onChange={(value) => {
+                    setMethod(value as MergeMethod);
                     setConfirming(false);
                   }}
-                >
-                  {methods.map((value) => (
-                    <option key={value} value={value}>
-                      {mergeLabel[value]}
-                    </option>
-                  ))}
-                </select>
+                />
               </label>
             )}
             {confirming && !blocker ? (

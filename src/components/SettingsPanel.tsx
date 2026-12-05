@@ -1,3 +1,4 @@
+import { ChoicePicker } from './ChoicePicker';
 import { AppearanceSettings } from './AppearanceSettings';
 import { UpdateSettings } from './AppUpdates';
 import { useState } from 'react';
@@ -108,17 +109,12 @@ export function SettingsPanel({
           Used by Open in editor. Other editors are started with the file as their only argument.
         </p>
         <div className="input-row">
-          <select
-            aria-label="External editor"
+          <ChoicePicker
+            label="External editor"
             value={editor}
-            onChange={(event) => setEditor(event.target.value)}
-          >
-            {EDITORS.map((item) => (
-              <option key={item.id} value={item.id}>
-                {item.name}
-              </option>
-            ))}
-          </select>
+            choices={EDITORS.map((item) => ({ value: item.id, label: item.name }))}
+            onChange={setEditor}
+          />
         </div>
         {editor === 'custom' && (
           <div className="input-row editor-path">

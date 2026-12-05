@@ -188,9 +188,24 @@ async fn file_diff(
     file: String,
     source: String,
     oid: Option<String>,
+    context: Option<u32>,
+    ignore_whitespace: Option<bool>,
 ) -> Result<git::Diff> {
     let git = state.git.clone();
-    blocking(move || git.diff(&path, &file, &source, oid.as_deref())).await
+    blocking(move || {
+        if context.unwrap_or(3) == 3 && !ignore_whitespace.unwrap_or(false) {
+            return git.diff(&path, &file, &source, oid.as_deref());
+        }
+        git.diff_options(
+            &path,
+            &file,
+            &source,
+            oid.as_deref(),
+            context.unwrap_or(3),
+            ignore_whitespace.unwrap_or(false),
+        )
+    })
+    .await
 }
 #[tauri::command]
 async fn conflict_file(
@@ -440,6 +455,12 @@ async fn file_action(
     blocking(move || file_actions::open_file(&git, &path, &file, &action, &editor)).await
 }
 #[tauri::command]
+async fn open_terminal(state: State<'_, AppState>, path: String) -> Result<()> {
+    github::require_sign_in()?;
+    let git = state.git.clone();
+    blocking(move || file_actions::open_terminal(&git, &path)).await
+}
+#[tauri::command]
 async fn github_pull(
     state: State<'_, AppState>,
     owner: String,
@@ -640,6 +661,7 @@ pub fn run() {
             github_create_repository,
             author_avatars,
             file_action,
+            open_terminal,
             github_remote,
             checkout_pr,
             open_url,

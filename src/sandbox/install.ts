@@ -31,6 +31,19 @@ export function installSandbox() {
   };
   const repoAt = (path: unknown) => {
     const key = String(path ?? '');
+    if (repos.has(key)) return repos.get(key)!;
+    const parent = [...repos.values()].find((repo) =>
+      repo.submodules.some((item) => `${repo.root}/${item.path}` === key),
+    );
+    if (parent) {
+      const entry = parent.submodules.find((item) => `${parent.root}/${item.path}` === key)!;
+      const child = new SandboxRepo(key, store, viewer);
+      child.head = { detached: entry.oid };
+      child.index = { ...store.get(entry.oid).tree };
+      child.worktree = { ...child.index };
+      repos.set(key, child);
+      return child;
+    }
     const match = [...repos.keys()].find((root) => key === root || key.startsWith(`${root}/`));
     if (match) return repos.get(match)!;
     // A linked worktree opens as its own checkout of the same repository.
@@ -115,11 +128,25 @@ export function installSandbox() {
             String(args.file),
             String(args.source),
             args.oid as string | null,
+            Number(args.context ?? 3),
+            !!args.ignoreWhitespace,
           );
         case 'conflict_file':
           return repoAt(args.path).conflictFile(String(args.file));
-        case 'mutate':
-          return repoAt(args.path).mutate(args.request as Mutation);
+        case 'mutate': {
+          requireSignIn();
+          const request = args.request as Mutation;
+          const repo = repoAt(args.path);
+          if (request.action === 'submodule_remove') {
+            const childPath = `${repo.root}/${request.value}`;
+            if (repos.get(childPath)?.snapshot().files.length)
+              fail('The submodule has local changes. Commit or stash them first.');
+            const result = repo.mutate(request);
+            repos.delete(childPath);
+            return result;
+          }
+          return repo.mutate(request);
+        }
         case 'watch_repository':
           repoAt(args.path);
           return;
@@ -206,6 +233,10 @@ export function installSandbox() {
           return { avatarUrl: null, verified: false };
         case 'author_avatars':
           return {};
+        case 'open_terminal':
+          requireSignIn();
+          repoAt(args.path);
+          return;
         case 'file_action':
           return fail(
             'Opening files is available in the desktop app. The sandbox does not access your files.',

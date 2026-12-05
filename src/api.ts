@@ -1,4 +1,5 @@
 import { invoke, isTauri } from '@tauri-apps/api/core';
+import { recordActivity } from './activity';
 import type {
   Blame,
   Commit,
@@ -47,7 +48,11 @@ export const api = {
    * remote in the background, without credential prompts or touching the branch.
    */
   remoteStatus: (path: string, fetch: boolean) =>
-    invoke<RemoteStatus>('remote_status', { path, fetch }),
+    fetch
+      ? recordActivity(path, 'background_fetch', () =>
+          invoke<RemoteStatus>('remote_status', { path, fetch }),
+        )
+      : invoke<RemoteStatus>('remote_status', { path, fetch }),
   history: (path: string, limit: number, reference?: string, file?: string) =>
     invoke<Commit[]>('history', { path, limit, reference: reference || null, file: file || null }),
   /** Commits on `reference` that HEAD does not have yet. */
@@ -58,11 +63,20 @@ export const api = {
     invoke<StashDetails>('stash_details', { path, name }).then(sortFiles),
   details: (path: string, oid: string) =>
     invoke<CommitDetails>('commit_details', { path, oid }).then(sortFiles),
-  diff: (path: string, file: string, source: string, oid?: string) =>
-    invoke<Diff>('file_diff', { path, file, source, oid: oid || null }),
+  diff: (
+    path: string,
+    file: string,
+    source: string,
+    oid?: string,
+    context = 3,
+    ignoreWhitespace = false,
+  ) =>
+    invoke<Diff>('file_diff', { path, file, source, oid: oid || null, context, ignoreWhitespace }),
   conflictFile: (path: string, file: string) =>
     invoke<ConflictFile>('conflict_file', { path, file }),
-  mutate: (path: string, request: Mutation) => invoke<string>('mutate', { path, request }),
+  mutate: (path: string, request: Mutation) =>
+    recordActivity(path, request.action, () => invoke<string>('mutate', { path, request })),
+  openTerminal: (path: string) => invoke<void>('open_terminal', { path }),
   watch: (path: string) => invoke<void>('watch_repository', { path }),
   /** What `head` has that `base` lacks, and its changed files. */
   compare: (path: string, base: string, head: string) =>

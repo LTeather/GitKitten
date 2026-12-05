@@ -447,6 +447,10 @@ mockIPC(
           };
         return {};
       }
+      case 'unpushed_tags':
+        return [];
+      case 'search_history':
+        return [];
       case 'github_remote':
         return { owner: 'kitten', repo: 'cat', remote: 'origin' };
       case 'github_begin':

@@ -126,6 +126,20 @@ builds explicitly minify the generated CSS with Lightning CSS through
   initialize or update individual submodules, update them all recursively, and
   download Git LFS files when Git LFS is installed.
 - Drag a commit onto the current branch to cherry-pick it, or a branch to merge it.
+- Diff context and whitespace options are display-only. They disable hunk/line
+  controls and must never prune commit selections against a filtered patch.
+- Choice lists share `ChoicePicker`, including Theme and Accent. Keep its menu
+  keyboard support, focus restoration, custom tooltips and viewport positioning
+  when adding options. Free-form worktree branch names remain a separate input.
+- Repository tabs/workspaces use local layout storage, separate from settings and
+  tokens. Workspace fetches use the same serialized mutation service as other Git
+  actions. The activity log persists only operation metadata; Git output remains
+  in memory because it may contain credentials or hook output.
+- Three-way merge sources read bounded index stages under the repository lock.
+  Saving still requires the unchanged worktree content opened by the editor.
+- Terminal launching accepts only a repository path and fixed platform programs,
+  never shell command text. Submodule removal uses Git's guarded removal without
+  force; LFS initialization is repository-local and never migrates history.
 - Committing a file over 50 MB that Git LFS does not store asks for confirmation
   first, since GitHub rejects files over 100 MB.
 - Conflict list, external merge tool, stage resolutions, and continue/abort for

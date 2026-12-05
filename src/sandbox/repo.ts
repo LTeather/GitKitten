@@ -169,6 +169,8 @@ export class SandboxRepo {
   resolveRemote: (url: string) => RemoteServer | null = () => null;
   /** Linked worktrees: folders with their own checked-out branch. */
   worktrees: { path: string; branch: string }[] = [];
+  submodules: Linked['submodules'] = [];
+  lfsPatterns = new Set<string>();
   /** Checked-out branches, newest first, like the reflog GitKitten reads. */
   recent: string[] = [];
 
@@ -446,8 +448,12 @@ export class SandboxRepo {
           prunable: false,
         })),
       ],
-      submodules: [],
-      lfs: { installed: false, used: false },
+      submodules: this.submodules.map((item) => ({ ...item })),
+      lfs: {
+        installed: true,
+        used: this.lfsPatterns.size > 0,
+        tracking: [...this.lfsPatterns].join('\n'),
+      },
     };
   }
 
@@ -570,29 +576,37 @@ export class SandboxRepo {
     return { oid: stash.oid, ...this.details(stash.oid) };
   }
 
-  diff(file: string, source: string, oid?: string | null): Diff {
+  diff(
+    file: string,
+    source: string,
+    oid?: string | null,
+    context = 3,
+    ignoreWhitespace = false,
+  ): Diff {
+    const preview = (file: string, before: string | null, after: string | null) =>
+      patch(file, before, after, context, ignoreWhitespace);
     const head = this.headTree();
     const text = (() => {
       switch (source) {
         case 'untracked':
           return this.worktree[file] ?? fail(`${file} no longer exists.`);
         case 'working':
-          return patch(file, head[file] ?? null, this.worktree[file] ?? null);
+          return preview(file, head[file] ?? null, this.worktree[file] ?? null);
         case 'staged':
-          return patch(file, head[file] ?? null, this.index[file] ?? null);
+          return preview(file, head[file] ?? null, this.index[file] ?? null);
         case 'unstaged':
-          return patch(file, this.index[file] ?? null, this.worktree[file] ?? null);
+          return preview(file, this.index[file] ?? null, this.worktree[file] ?? null);
         case 'compare': {
           const [from, to] = (oid ?? '').split('..');
           if (!from || !to) return fail('Choose what to compare.', 'invalid_request');
           const [before, after] = [this.store.get(from).tree, this.store.get(to).tree];
-          return patch(file, before[file] ?? null, after[file] ?? null);
+          return preview(file, before[file] ?? null, after[file] ?? null);
         }
         case 'stash':
         case 'commit': {
           const commit = this.store.get(oid ?? '');
           const parent = commit.parents[0] ? this.store.get(commit.parents[0]).tree : {};
-          return patch(file, parent[file] ?? null, commit.tree[file] ?? null);
+          return preview(file, parent[file] ?? null, commit.tree[file] ?? null);
         }
         default:
           return fail('Unknown diff source', 'invalid_request');
@@ -610,6 +624,7 @@ export class SandboxRepo {
       tooLarge: false,
       ours: stages.ours !== null,
       theirs: stages.theirs !== null,
+      versions: { base: stages.base, current: stages.ours, incoming: stages.theirs },
     };
   }
 
@@ -1247,10 +1262,77 @@ ${commit.message.trimEnd()}
           fail('That worktree no longer exists.', 'invalid_request');
         return '';
       }
-      case 'submodule_update':
-        // The sandbox has no submodules, so a named one is never listed.
-        if (value) fail('Choose a submodule this repository lists.', 'invalid_path');
+      case 'submodule_add': {
+        const path = request.target ?? '';
+        if (
+          !path ||
+          path.startsWith('-') ||
+          /[\\\\:\x00-\x1f]/.test(path) ||
+          path.split('/').some((part) => !part || ['.', '..', '.git'].includes(part.toLowerCase()))
+        )
+          fail('Choose a new submodule folder inside this repository.', 'invalid_path');
+        if (this.submodules.some((item) => item.path === path) || this.worktree[path] !== undefined)
+          fail('Choose a new submodule folder.', 'invalid_path');
+        const remote = this.resolveRemote(value) ?? fail('Repository not found in the sandbox.');
+        const oid = remote.refs.get(remote.defaultBranch ?? 'main')!;
+        this.submodules.push({ path, oid, state: 'ready' });
+        this.worktree['.gitmodules'] =
+          (this.worktree['.gitmodules'] ?? '') +
+          `[submodule "${path}"]\n\tpath = ${path}\n\turl = ${value}\n`;
+        this.worktree[path] = `Subproject commit ${oid}\n`;
+        this.index['.gitmodules'] = this.worktree['.gitmodules'];
+        this.index[path] = this.worktree[path];
         return '';
+      }
+      case 'submodule_remove': {
+        if (!this.submodules.some((item) => item.path === value))
+          fail('Choose a submodule this repository lists.', 'invalid_path');
+        this.submodules = this.submodules.filter((item) => item.path !== value);
+        this.worktree['.gitmodules'] = (this.worktree['.gitmodules'] ?? '').replace(
+          new RegExp(
+            `\\[submodule "${value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}"\\]\\n\\tpath = [^\\n]*\\n\\turl = [^\\n]*\\n`,
+          ),
+          '',
+        );
+        this.index['.gitmodules'] = this.worktree['.gitmodules'];
+        delete this.worktree[value];
+        delete this.index[value];
+        return '';
+      }
+      case 'submodule_update':
+        if (value && !this.submodules.some((item) => item.path === value))
+          fail('Choose a submodule this repository lists.', 'invalid_path');
+        this.submodules.forEach((item) => {
+          if (!value || item.path === value) item.state = 'ready';
+        });
+        return '';
+      case 'lfs_install':
+        return 'Git LFS initialized.';
+      case 'lfs_track':
+      case 'lfs_untrack': {
+        if (
+          !value ||
+          value.startsWith('-') ||
+          /[\\:\x00-\x1f\x7f]/.test(value) ||
+          value.length > 1000 ||
+          value.startsWith('/') ||
+          value.split('/').some((part) => ['..', '.git'].includes(part.toLowerCase()))
+        )
+          fail('Enter a file pattern such as *.psd.', 'invalid_request');
+        if (request.action === 'lfs_track') this.lfsPatterns.add(value);
+        else this.lfsPatterns.delete(value);
+        const other = (this.worktree['.gitattributes'] ?? '')
+          .split('\n')
+          .filter((line) => !line.includes('filter=lfs') && line);
+        this.worktree['.gitattributes'] =
+          [
+            ...other,
+            ...[...this.lfsPatterns].map(
+              (pattern) => `${pattern} filter=lfs diff=lfs merge=lfs -text`,
+            ),
+          ].join('\n') + '\n';
+        return '';
+      }
       case 'lfs_pull':
         return '';
       case 'commit_reword':

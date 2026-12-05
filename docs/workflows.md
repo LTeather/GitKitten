@@ -14,6 +14,11 @@ status icons and line counts. Filter paths, click a file to preview it, and tick
 the files you want in the commit. Use the diff's hunk or changed-line checkboxes
 to choose smaller changes, or drag down the gutter to select several lines.
 Unified and split views share the selection.
+Use **Hide whitespace** to focus on substantive changes, or choose 20 lines or
+**Whole file** from **Context**. Individual commit/discard controls are available
+with whitespace visible and 3 lines of context. Changing the display preserves
+your existing selections. Whole-file previews remain bounded by the preview limit
+and at most 100,000 context lines.
 
 These checkboxes select working-tree content, independently of what another Git
 tool has staged. Unchecked files' staged content is preserved. New, deleted,
@@ -66,6 +71,9 @@ incoming or both, or edit the text manually. Save and mark it resolved, then
 continue the operation. Changes on disk since opening block a stale save. Binary,
 symlinked or oversized files use whole-version choices or an external merge tool.
 Merge can be continued/aborted; rebase, cherry-pick and revert also support skip.
+Choose **Three-way view** to inspect the base, current and incoming file versions
+and edit the resolved result underneath. Remove all conflict markers before saving.
+The same stale-file checks apply to both editor views.
 
 ## GitHub and linked repositories
 
@@ -77,9 +85,30 @@ Checking out a PR preserves an existing local `pr/NUMBER` branch.
 
 The linked-repository dialog lists worktrees, supports adding/opening/removing
 them, shows submodule status and opens, initializes or updates individual submodules
-or updates all recursively to recorded commits. It can download LFS files when Git
-LFS is installed. It does not provide submodule add/remove management or install
-Git LFS for you.
+or updates all recursively to recorded commits. Add a submodule by URL and a new
+relative folder. Removal asks for confirmation, stages the change and refuses
+modified or untracked files in the checkout; stored module history remains available.
+Commit the resulting .gitmodules and submodule changes.
+
+When Git LFS is installed, initialize it for this repository, inspect its tracking
+rules, track/untrack a pattern such as `*.psd`, or download its files. Commit
+.gitattributes to share the rules. Existing committed files need a separate
+migration; tracking a pattern does not rewrite history. GitKitten does not install
+the Git LFS executable.
+
+## Projects and activity
+
+Opened repositories appear in the tab bar; closing a tab keeps its repository on
+disk. **Workspaces…** groups recent repositories into named local workspaces. Open
+a workspace's tabs or fetch all its repositories. Workspace fetch updates remote
+references and never pulls working files. A failed fetch is reported and the
+remaining repositories are still fetched.
+
+The toolbar's **Activity log** shows the latest 200 Git operations, including failed
+operations and hook output. Operation metadata persists on this device; detailed
+output stays in memory for the current session. Clear the log from its dialog.
+**Open terminal** launches an external terminal in the current repository or worktree.
+In the browser sandbox this action is simulated and never launches a real program.
 
 ## Settings and shortcuts
 

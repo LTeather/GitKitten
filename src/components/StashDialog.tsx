@@ -1,5 +1,5 @@
+import { ChoicePicker } from './ChoicePicker';
 import { useEffect, useState } from 'react';
-import { ChevronDown } from 'lucide-react';
 import { api } from '../api';
 import { errorMessage, type Diff, type Mutation, type Stash, type StashDetails } from '../types';
 import { Modal } from './Modal';
@@ -35,6 +35,8 @@ export function StashDialog({
   const [details, setDetails] = useState<StashDetails | null>(null);
   const [filePath, setFilePath] = useState<string | null>(null);
   const [diff, setDiff] = useState<Diff | null>(null);
+  const [diffOptions, setDiffOptions] = useState({ context: 3, ignoreWhitespace: false });
+  useEffect(() => setDiffOptions({ context: 3, ignoreWhitespace: false }), [filePath, name]);
   const [error, setError] = useState('');
   const [actionFailed, setActionFailed] = useState(false);
   const [confirmDrop, setConfirmDrop] = useState(false);
@@ -69,7 +71,14 @@ export function StashDialog({
     setDiff(null);
     if (!file || !details) return;
     void api
-      .diff(path, file.path, 'stash', details.oid)
+      .diff(
+        path,
+        file.path,
+        'stash',
+        details.oid,
+        diffOptions.context,
+        diffOptions.ignoreWhitespace,
+      )
       .then((next) => {
         if (current) setDiff(next);
       })
@@ -79,7 +88,7 @@ export function StashDialog({
     return () => {
       current = false;
     };
-  }, [path, details, file]);
+  }, [path, details, file, diffOptions]);
 
   async function run(action: string) {
     if (!details || blocked || operation) return;
@@ -108,19 +117,13 @@ export function StashDialog({
         <label>
           Saved stash
           <span className="stash-picker">
-            <select
-              aria-label="Saved stash"
+            <ChoicePicker
+              label="Saved stash"
               value={name}
               disabled={blocked}
-              onChange={(event) => setName(event.target.value)}
-            >
-              {stashes.map((stash) => (
-                <option value={stash.name} key={stash.name}>
-                  {stash.message}
-                </option>
-              ))}
-            </select>
-            <ChevronDown size={14} aria-hidden="true" />
+              onChange={setName}
+              choices={stashes.map((stash) => ({ value: stash.name, label: stash.message }))}
+            />
           </span>
         </label>
         <p>
@@ -164,6 +167,11 @@ export function StashDialog({
         </nav>
         {file ? (
           <DiffViewer
+            options={diffOptions}
+            onOptions={(options) => {
+              setDiff(null);
+              setDiffOptions(options);
+            }}
             selection={{ file, source: 'stash', oid: details!.oid }}
             diff={diff}
             onClose={() => setFilePath(null)}

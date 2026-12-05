@@ -18,8 +18,11 @@ test('a branch stash opens a file preview and restores through one clear action'
   await dialog.getByRole('button', { name: /src\/Settings.tsx/ }).click();
   await expect(dialog.getByRole('region', { name: 'File diff' })).toContainText('After');
   const picker = (await dialog.locator('.stash-picker').boundingBox())!;
-  const arrow = (await dialog.locator('.stash-picker > svg').boundingBox())!;
-  expect(picker.x + picker.width - arrow.x - arrow.width).toBeGreaterThanOrEqual(14);
+  const arrow = (await dialog
+    .locator('.stash-picker .appearance-trigger > svg:last-child')
+    .boundingBox())!;
+  expect(picker.x + picker.width - arrow.x - arrow.width).toBeGreaterThanOrEqual(10);
+  expect(picker.x + picker.width - arrow.x - arrow.width).toBeLessThanOrEqual(16);
   await page.screenshot({ path: 'test-results/stash-preview.png' });
   await dialog.getByRole('button', { name: 'Restore changes', exact: true }).click();
   await expect(dialog).toBeHidden();

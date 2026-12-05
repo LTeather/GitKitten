@@ -52,6 +52,9 @@ import { CommitGraph } from './components/CommitGraph';
 import { Sidebar } from './components/Sidebar';
 import { ChangesPanel } from './components/ChangesPanel';
 import { DiffViewer } from './components/DiffViewer';
+import { ActivityDialog } from './components/ActivityDialog';
+import { ListChecks, Terminal } from 'lucide-react';
+import { RepositoryTabs } from './components/RepositoryTabs';
 import { ConflictEditor } from './components/ConflictEditor';
 import { GitHubPanel } from './components/GitHubPanel';
 import { inSandbox } from './sandbox/flag';
@@ -129,6 +132,12 @@ export default function App() {
   const [details, setDetails] = useState<CommitDetails | null>(null);
   const [file, setFile] = useState<FileSelection | null>(null);
   const [diff, setDiff] = useState<Diff | null>(null);
+  const [diffOptions, setDiffOptions] = useState({ context: 3, ignoreWhitespace: false });
+  const [activityOpen, setActivityOpen] = useState(false);
+  useEffect(
+    () => setDiffOptions({ context: 3, ignoreWhitespace: false }),
+    [file?.file.path, file?.source, file?.oid, repo.path],
+  );
   const [query, setQuery] = useState('');
   const [selectedStash, setSelectedStash] = useState<string | null>(null);
   const [dialog, setDialog] = useState<Dialog>(null);
@@ -229,6 +238,8 @@ export default function App() {
   const workingHunks = useMemo(
     () =>
       file?.source === 'working' &&
+      diffOptions.context === 3 &&
+      !diffOptions.ignoreWhitespace &&
       !file.file.originalPath &&
       diff &&
       !diff.binary &&
@@ -236,12 +247,19 @@ export default function App() {
       !diff.image
         ? selectableHunks(diff.text)
         : null,
-    [file, diff],
+    [file, diff, diffOptions],
   );
   const { prune } = commitSelection;
   useEffect(() => {
-    if (file?.source === 'working' && diff && !diff.truncated) prune(file.file.path, workingHunks);
-  }, [file, diff, workingHunks, prune]);
+    if (
+      diffOptions.context === 3 &&
+      !diffOptions.ignoreWhitespace &&
+      file?.source === 'working' &&
+      diff &&
+      !diff.truncated
+    )
+      prune(file.file.path, workingHunks);
+  }, [file, diff, workingHunks, prune, diffOptions]);
 
   useEffect(() => {
     if (!desktop) return;
@@ -608,7 +626,14 @@ export default function App() {
     setDiff(null);
     if (!file || file.source === 'conflict') return;
     void api
-      .diff(repo.path, file.file.path, file.source, file.oid)
+      .diff(
+        repo.path,
+        file.file.path,
+        file.source,
+        file.oid,
+        diffOptions.context,
+        diffOptions.ignoreWhitespace,
+      )
       .then((diff) => {
         if (request === diffRequest.current) setDiff(diff);
       })
@@ -618,7 +643,7 @@ export default function App() {
           setDiff({ text: errorMessage(error), binary: true, truncated: false });
         }
       });
-  }, [file, repo.path, repo.snapshot, reportError]);
+  }, [file, repo.path, repo.snapshot, reportError, diffOptions]);
 
   useEffect(() => {
     const keydown = (event: KeyboardEvent) => {
@@ -727,6 +752,29 @@ export default function App() {
   );
   const headerActions = (
     <div className="header-right">
+      {auth.account && (
+        <>
+          <button
+            aria-label="Activity log"
+            data-tooltip="Activity log"
+            onClick={() => setActivityOpen(true)}
+          >
+            <ListChecks size={18} />
+          </button>
+          {snapshot && (
+            <button
+              aria-label="Open terminal"
+              data-tooltip="Open terminal"
+              disabled={!!repo.busy}
+              onClick={() =>
+                void api.openTerminal(repo.path).catch((error) => reportError(errorMessage(error)))
+              }
+            >
+              <Terminal size={18} />
+            </button>
+          )}
+        </>
+      )}
       {!auth.account && (
         <button
           aria-label="Keyboard shortcuts"
@@ -785,6 +833,18 @@ export default function App() {
         </header>
       )}
       <UpdateBanner />
+      {activityOpen && <ActivityDialog onClose={() => setActivityOpen(false)} />}
+      {auth.account && (
+        <RepositoryTabs
+          path={snapshot?.root || ''}
+          busy={!!repo.busy || repo.loading}
+          recent={environment.settings.recentRepositories}
+          onOpen={openRepository}
+          onClose={repo.close}
+          onError={reportError}
+          onRefresh={repo.refresh}
+        />
+      )}
       {environment.gitError && (
         <div className="notice">
           {environment.gitError.message}
@@ -1098,6 +1158,11 @@ export default function App() {
               ) : (
                 file && (
                   <DiffViewer
+                    options={diffOptions}
+                    onOptions={(options) => {
+                      setDiff(null);
+                      setDiffOptions(options);
+                    }}
                     onDiscardLines={(lines, what) =>
                       confirm(
                         'Discard changes?',

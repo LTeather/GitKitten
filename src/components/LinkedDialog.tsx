@@ -3,6 +3,7 @@ import { open } from '@tauri-apps/plugin-dialog';
 import { api } from '../api';
 import { errorMessage, shortRef, type Linked, type Mutation, type Snapshot } from '../types';
 import { Modal } from './Modal';
+import { ChoicePicker } from './ChoicePicker';
 
 interface Props {
   path: string;
@@ -28,6 +29,10 @@ export function LinkedDialog({ path, snapshot, busy, onMutate, onOpen, onError, 
   const [branch, setBranch] = useState('');
   const [folder, setFolder] = useState('');
   const [removing, setRemoving] = useState<string | null>(null);
+  const [submoduleUrl, setSubmoduleUrl] = useState('');
+  const [submodulePath, setSubmodulePath] = useState('');
+  const [removeSubmodule, setRemoveSubmodule] = useState<string | null>(null);
+  const [pattern, setPattern] = useState('');
   const load = useCallback(() => {
     void api
       .linked(path)
@@ -115,19 +120,23 @@ export function LinkedDialog({ path, snapshot, busy, onMutate, onOpen, onError, 
           )}
           <form className="linked-add" onSubmit={(event) => void add(event)}>
             <label htmlFor="worktree-branch">Branch</label>
+            <ChoicePicker
+              label="Existing branch"
+              value={branches.includes(branch) ? branch : ''}
+              disabled={busy}
+              choices={[
+                { value: '', label: 'Choose an existing branch, or type a new name below' },
+                ...branches.map((name) => ({ value: name, label: name })),
+              ]}
+              onChange={setBranch}
+            />
             <input
               id="worktree-branch"
-              list="worktree-branches"
               placeholder="An existing branch, or a new name"
               autoComplete="off"
               value={branch}
               onChange={(event) => setBranch(event.target.value)}
             />
-            <datalist id="worktree-branches">
-              {branches.map((name) => (
-                <option key={name} value={name} />
-              ))}
-            </datalist>
             <label htmlFor="worktree-folder">Folder</label>
             <div className="input-row">
               <input
@@ -170,6 +179,36 @@ export function LinkedDialog({ path, snapshot, busy, onMutate, onOpen, onError, 
                       </small>
                     </div>
                     <div className="linked-actions">
+                      {removeSubmodule === submodule.path ? (
+                        <>
+                          <span>Remove this checkout and stage its removal?</span>
+                          <button disabled={busy} onClick={() => setRemoveSubmodule(null)}>
+                            Cancel
+                          </button>
+                          <button
+                            className="danger"
+                            disabled={busy}
+                            onClick={() =>
+                              void run({ action: 'submodule_remove', value: submodule.path }).then(
+                                (done) => {
+                                  if (done) setRemoveSubmodule(null);
+                                },
+                              )
+                            }
+                          >
+                            Confirm removal
+                          </button>
+                        </>
+                      ) : (
+                        <button
+                          className="danger-text"
+                          disabled={busy}
+                          aria-label={`Remove submodule ${submodule.path}`}
+                          onClick={() => setRemoveSubmodule(submodule.path)}
+                        >
+                          Remove…
+                        </button>
+                      )}
                       {submodule.state !== 'uninitialized' && (
                         <button
                           aria-label={`Open submodule ${submodule.path}`}
@@ -205,10 +244,94 @@ export function LinkedDialog({ path, snapshot, busy, onMutate, onOpen, onError, 
           ) : (
             <p>This repository has no submodules.</p>
           )}
+          <form
+            className="linked-add"
+            onSubmit={(event) => {
+              event.preventDefault();
+              void run({
+                action: 'submodule_add',
+                value: submoduleUrl.trim(),
+                target: submodulePath.trim(),
+              }).then((done) => {
+                if (done) {
+                  setSubmoduleUrl('');
+                  setSubmodulePath('');
+                }
+              });
+            }}
+          >
+            <label htmlFor="submodule-url">Submodule URL</label>
+            <input
+              id="submodule-url"
+              value={submoduleUrl}
+              onChange={(event) => setSubmoduleUrl(event.target.value)}
+              placeholder="https://github.com/owner/library.git"
+            />
+            <label htmlFor="submodule-path">Submodule folder</label>
+            <input
+              id="submodule-path"
+              value={submodulePath}
+              onChange={(event) => setSubmodulePath(event.target.value)}
+              placeholder="vendor/library"
+            />
+            <button
+              className="primary"
+              disabled={busy || !submoduleUrl.trim() || !submodulePath.trim()}
+            >
+              Add submodule
+            </button>
+          </form>
+          <small className="linked-note">
+            Adding or removing a submodule stages changes to commit. Removal refuses local changes
+            and retains Git's stored module history.
+          </small>
         </section>
 
         <section aria-labelledby="lfs-heading">
           <h3 id="lfs-heading">Git LFS</h3>
+          {linked?.lfs.installed && (
+            <>
+              <button disabled={busy} onClick={() => void run({ action: 'lfs_install' })}>
+                Initialize LFS for this repository
+              </button>
+              <pre className="lfs-tracking" aria-label="LFS tracking patterns">
+                {linked.lfs.tracking || 'No tracked patterns.'}
+              </pre>
+              <form
+                className="linked-add"
+                onSubmit={(event) => {
+                  event.preventDefault();
+                  void run({ action: 'lfs_track', value: pattern.trim() });
+                }}
+              >
+                <label htmlFor="lfs-pattern">File pattern</label>
+                <input
+                  id="lfs-pattern"
+                  value={pattern}
+                  maxLength={1000}
+                  onChange={(event) => setPattern(event.target.value)}
+                  placeholder="*.psd"
+                />
+                <div className="button-row">
+                  <button className="primary" disabled={busy || !pattern.trim()}>
+                    Track pattern
+                  </button>
+                  <button
+                    className="danger-text"
+                    type="button"
+                    disabled={busy || !pattern.trim()}
+                    onClick={() => void run({ action: 'lfs_untrack', value: pattern.trim() })}
+                  >
+                    Untrack pattern
+                  </button>
+                </div>
+              </form>
+              <small className="linked-note">
+                Commit .gitattributes to share these rules. Existing committed files are not
+                migrated to LFS automatically.
+              </small>
+            </>
+          )}
           {!linked ? null : !linked.lfs.used ? (
             <p>This repository does not store files in Git LFS.</p>
           ) : !linked.lfs.installed ? (

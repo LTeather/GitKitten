@@ -505,6 +505,92 @@
   color: var(--muted);
 }
 
+/* All choice lists share the Theme and Accent control and menu. */
+.choice-picker {
+  min-width: 0;
+}
+.choice-picker .appearance-trigger {
+  width: 100%;
+  min-width: 0;
+  height: 36px;
+}
+.appearance-row .choice-picker {
+  width: 120px;
+  flex-shrink: 0;
+}
+.choice-picker .choice-label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.appearance-menu.choice-menu {
+  z-index: 1000;
+  overflow: auto;
+  overscroll-behavior: contain;
+  font-size: 12px;
+  margin: 0;
+}
+.appearance-menu.choice-menu button {
+  min-height: 34px;
+  border: 0;
+  background: transparent;
+  padding: 8px 10px;
+  font-size: 12px;
+}
+.appearance-menu.choice-menu .choice-label {
+  flex: 1;
+  text-align: left;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.appearance-menu.choice-menu button[aria-checked='true'] {
+  color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 12%, var(--raised));
+}
+.appearance-menu.choice-menu button:hover:not(:disabled),
+.appearance-menu.choice-menu button:focus-visible {
+  background: var(--hover-0c);
+  outline: none;
+  box-shadow: inset 0 0 0 1px var(--accent);
+}
+.input-row > .choice-picker {
+  flex: 0 1 190px;
+}
+.input-row > .choice-picker:only-child {
+  flex: 1;
+}
+.diff-options .compact-choice {
+  width: 112px;
+}
+.diff-options .compact-choice .appearance-trigger {
+  height: 30px;
+  padding: 4px 10px;
+}
+.diff-heading .choice-label {
+  font-size: 11px;
+  color: inherit;
+  margin: 0;
+}
+.stash-picker {
+  flex: 1;
+  min-width: 0;
+}
+.stash-picker .choice-picker {
+  width: 100%;
+}
+.rewrite-list .choice-picker {
+  width: 112px;
+}
+.clone-url-label .choice-picker,
+.transport-picker .choice-picker {
+  min-width: 100px;
+  display: inline-block;
+  vertical-align: middle;
+}
+.sync-remote-label .choice-picker {
+  width: 100%;
+}
+
 /* Keep sign-in actions distinct on both the welcome card and the settings panel. */
 .github-connection button.primary {
   background: var(--accent-fill);

@@ -1,3 +1,4 @@
+import { ChoicePicker } from './ChoicePicker';
 import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import { open } from '@tauri-apps/plugin-dialog';
 import { BookMarked, LockKeyhole, RefreshCw, Search } from 'lucide-react';
@@ -193,14 +194,15 @@ export function CloneDialog({ initialUrl, recentRepositories, busy, onClose, onC
           <div className="dialog-field">
             <span className="clone-url-label">
               <label htmlFor="clone-url">Repository URL</label>
-              <select
-                aria-label="Clone with"
+              <ChoicePicker
+                label="Clone with"
                 value={transport}
-                onChange={(event) => changeTransport(event.target.value as 'https' | 'ssh')}
-              >
-                <option value="https">HTTPS</option>
-                <option value="ssh">SSH</option>
-              </select>
+                choices={[
+                  { value: 'https', label: 'HTTPS' },
+                  { value: 'ssh', label: 'SSH' },
+                ]}
+                onChange={(value) => changeTransport(value as 'https' | 'ssh')}
+              />
             </span>
             <input
               id="clone-url"

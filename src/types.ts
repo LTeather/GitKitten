@@ -177,7 +177,7 @@ export interface Linked {
     oid: string;
     state: 'ready' | 'uninitialized' | 'changed' | 'conflict';
   }[];
-  lfs: { installed: boolean; used: boolean };
+  lfs: { installed: boolean; used: boolean; tracking?: string };
 }
 /** How Git signs new commits, from the global Git configuration. */
 export interface Signing {
@@ -186,6 +186,7 @@ export interface Signing {
   key: string;
 }
 export interface ConflictFile {
+  versions?: { base: string | null; current: string | null; incoming: string | null };
   /** Worktree text with markers; null when missing, binary or too large. */
   text: string | null;
   binary: boolean;

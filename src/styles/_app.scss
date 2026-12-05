@@ -61,6 +61,17 @@
   gap: 10px;
   color: var(--tone-93a1b6);
 }
+@media (max-width: 1150px) {
+  .toolbar-actions {
+    padding: 0 8px;
+  }
+  .toolbar-actions .header-right {
+    gap: 4px;
+  }
+  .toolbar-actions .header-right > button {
+    padding: 6px;
+  }
+}
 .demo-badge {
   color: var(--tone-dfbe83);
   font-size: 9px;
@@ -4175,4 +4186,202 @@ button.blame-commit:hover {
 }
 .checks-badge.pending {
   color: var(--tone-d4b481);
+}
+
+.repository-tabs {
+  display: flex;
+  flex-shrink: 0;
+  gap: 4px;
+  padding: 5px 12px;
+  overflow-x: auto;
+  border-bottom: 1px solid var(--line);
+  background: var(--tone-121720);
+  > div {
+    display: flex;
+    flex-shrink: 0;
+    border: 1px solid transparent;
+    border-radius: 5px;
+  }
+  > div.current {
+    border-color: var(--accent);
+    background: color-mix(in srgb, var(--accent) 12%, var(--surface));
+  }
+  > div.current > button:first-child {
+    color: var(--accent);
+    font-weight: 600;
+  }
+  .workspace-trigger {
+    border-color: var(--line);
+    background: var(--raised);
+    margin-left: 4px;
+  }
+  button {
+    white-space: nowrap;
+    padding: 5px 8px;
+  }
+}
+.diff-options {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 11px;
+  label {
+    display: flex;
+    align-items: center;
+    gap: 5px;
+    white-space: nowrap;
+  }
+  input {
+    accent-color: var(--accent);
+  }
+  select {
+    padding: 5px 8px;
+    height: 30px;
+  }
+  input[type='checkbox'] {
+    width: 14px;
+    height: 14px;
+    margin: 0;
+    padding: 0;
+  }
+}
+.diff-heading > .diff-options {
+  flex: 0 0 auto;
+}
+.activity-dialog {
+  width: min(850px, 90vw);
+}
+.workspace-dialog .linked-body,
+.activity-dialog .linked-body {
+  padding: 20px 24px;
+  display: grid;
+  gap: 16px;
+  > label {
+    display: grid;
+    gap: 6px;
+    font-size: 12px;
+  }
+}
+.workspace-dialog .linked-list li {
+  justify-content: space-between;
+}
+.workspace-dialog .linked-list li > span {
+  overflow-wrap: anywhere;
+  min-width: 0;
+}
+.workspace-dialog .linked-body,
+.activity-dialog .linked-body,
+.linked-dialog .linked-body {
+  button:not(.primary):not(.danger):not(.appearance-trigger) {
+    border-color: var(--tone-384559);
+    background: var(--raised);
+  }
+  button.primary {
+    font-size: 12px;
+    padding: 8px 12px;
+    border-color: var(--accent);
+  }
+  button.danger-text {
+    border-color: color-mix(in srgb, var(--tone-ef9a90) 45%, transparent);
+    background: transparent;
+  }
+  button.danger-text:hover:not(:disabled) {
+    color: var(--tone-ef9a90);
+    background: color-mix(in srgb, var(--tone-bc5a51) 15%, transparent);
+  }
+  .button-row {
+    gap: 8px;
+    align-items: center;
+  }
+  .button-row button {
+    min-height: 32px;
+    font-size: 12px;
+  }
+}
+.workspace-dialog .input-row {
+  align-items: stretch;
+  gap: 10px;
+}
+.workspace-dialog .input-row .primary {
+  white-space: nowrap;
+}
+.activity-dialog .linked-body > button {
+  justify-self: end;
+}
+.linked-actions {
+  flex-wrap: wrap;
+  justify-content: flex-end;
+}
+.linked-actions:has(.danger) {
+  flex-basis: 100%;
+  align-items: center;
+}
+.linked-list li:has(.linked-actions .danger) {
+  flex-wrap: wrap;
+}
+.conflict-editor .diff-heading button[aria-pressed='true'] {
+  color: var(--accent);
+  border: 1px solid var(--accent);
+  background: color-mix(in srgb, var(--accent) 12%, var(--surface));
+}
+.activity-list {
+  list-style: none;
+  padding: 0;
+  li {
+    padding: 12px 0;
+    border-bottom: 1px solid var(--line);
+  }
+  small {
+    display: block;
+    color: var(--muted);
+    margin: 5px 0;
+    overflow-wrap: anywhere;
+  }
+  pre {
+    max-height: 250px;
+    overflow: auto;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+    font-size: 12px;
+  }
+}
+.lfs-tracking {
+  max-height: 160px;
+  overflow: auto;
+  white-space: pre-wrap;
+  font-size: 12px;
+}
+.merge-comparison {
+  display: flex;
+  flex-direction: column;
+  min-height: 100%;
+  gap: 8px;
+}
+.merge-sources {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  min-height: 180px;
+  section {
+    min-width: 0;
+    border: 1px solid var(--line);
+    background: var(--tone-121720);
+  }
+  h3 {
+    margin: 0;
+    padding: 8px;
+    font-size: 12px;
+    border-bottom: 1px solid var(--line);
+  }
+  pre {
+    margin: 0;
+    padding: 10px;
+    max-height: 290px;
+    overflow: auto;
+    font-size: 12px;
+    tab-size: 4;
+  }
+}
+.merge-comparison .conflict-manual {
+  flex: 1;
+  min-height: 220px;
 }

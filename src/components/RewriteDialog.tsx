@@ -1,3 +1,4 @@
+import { ChoicePicker } from './ChoicePicker';
 import { useState, type FormEvent } from 'react';
 import { ArrowDown, ArrowUp } from 'lucide-react';
 import type { Commit, Mutation } from '../types';
@@ -75,24 +76,19 @@ export function RewriteDialog({ commits, branch, pushed = 0, busy, onMutate, onC
         <ol className="rewrite-list" aria-label="Commits to rewrite">
           {rows.map((row, index) => (
             <li key={row.commit.oid} className={row.action === 'drop' ? 'dropped' : ''}>
-              <select
-                aria-label={`Action for ${row.commit.subject}`}
+              <ChoicePicker
+                label={`Action for ${row.commit.subject}`}
                 value={row.action}
                 disabled={row.commit.parents.length > 1}
-                onChange={(event) =>
+                choices={ACTIONS}
+                onChange={(value) =>
                   setRows((current) =>
                     current.map((item, i) =>
-                      i === index ? { ...item, action: event.target.value as Step } : item,
+                      i === index ? { ...item, action: value as Step } : item,
                     ),
                   )
                 }
-              >
-                {ACTIONS.map((action) => (
-                  <option key={action.value} value={action.value}>
-                    {action.label}
-                  </option>
-                ))}
-              </select>
+              />
               <code>{row.commit.oid.slice(0, 7)}</code>
               <span className="rewrite-subject">{row.commit.subject}</span>
               <button

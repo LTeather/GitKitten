@@ -20,6 +20,29 @@ pub struct ConflictFile {
     /// A missing side means that side deleted the file.
     pub ours: bool,
     pub theirs: bool,
+    pub versions: ConflictVersions,
+}
+
+#[derive(Debug, Serialize)]
+pub struct ConflictVersions {
+    pub base: Option<String>,
+    pub current: Option<String>,
+    pub incoming: Option<String>,
+}
+
+fn stage_text(git: &GitService, root: &Path, file: &str, stage: u8) -> Option<String> {
+    let object = format!(":{stage}:{file}");
+    let size = git
+        .text(root, &["cat-file", "-s", &object])
+        .ok()?
+        .trim()
+        .parse::<u64>()
+        .ok()?;
+    if size > LIMIT {
+        return None;
+    }
+    let text = String::from_utf8(git.run(root, &["cat-file", "blob", &object]).ok()?).ok()?;
+    (!text.contains('\0')).then_some(text)
 }
 
 /// Unmerged index stages for one path (1 base, 2 ours, 3 theirs).
@@ -62,6 +85,8 @@ fn worktree_path(root: &Path, file: &str) -> Result<PathBuf> {
 
 pub fn read(git: &GitService, path: &str, file: &str) -> Result<ConflictFile> {
     let root = git.root(path)?;
+    let lock = git.lock_for(&root)?;
+    let _guard = lock.lock().map_err(io_error)?;
     let target = worktree_path(&root, file)?;
     let stages = stages(git, &root, file)?;
     if stages.is_empty() {
@@ -76,6 +101,11 @@ pub fn read(git: &GitService, path: &str, file: &str) -> Result<ConflictFile> {
         too_large: false,
         ours: stages.contains(&2),
         theirs: stages.contains(&3),
+        versions: ConflictVersions {
+            base: stage_text(git, &root, file, 1),
+            current: stage_text(git, &root, file, 2),
+            incoming: stage_text(git, &root, file, 3),
+        },
     };
     match fs::metadata(&target) {
         Ok(meta) if meta.len() > LIMIT => result.too_large = true,
@@ -220,6 +250,12 @@ mod tests {
         let text = file.text.unwrap();
         assert!(text.contains("<<<<<<< HEAD\nmain\n=======\nfeature\n>>>>>>> feature\n"));
         assert!(file.ours && file.theirs && !file.binary);
+        assert_eq!(file.versions.base.as_deref(), Some("one\nbase\nthree\n"));
+        assert_eq!(file.versions.current.as_deref(), Some("one\nmain\nthree\n"));
+        assert_eq!(
+            file.versions.incoming.as_deref(),
+            Some("one\nfeature\nthree\n")
+        );
 
         let resolved = "one\nmain and feature\nthree\n";
         let snapshot = git.snapshot(&path).unwrap();

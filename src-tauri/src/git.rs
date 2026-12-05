@@ -688,6 +688,7 @@ impl GitService {
             installed: self.run(&root, &["lfs", "version"]).is_ok(),
             used: std::fs::read_to_string(root.join(".gitattributes"))
                 .is_ok_and(|text| text.contains("filter=lfs")),
+            tracking: self.text(&root, &["lfs", "track"]).unwrap_or_default(),
         };
         Ok(Linked {
             worktrees,
@@ -931,8 +932,32 @@ impl GitService {
     }
 
     pub fn diff(&self, path: &str, file: &str, source: &str, oid: Option<&str>) -> Result<Diff> {
+        self.diff_options(path, file, source, oid, 3, false)
+    }
+    pub fn diff_options(
+        &self,
+        path: &str,
+        file: &str,
+        source: &str,
+        oid: Option<&str>,
+        context: u32,
+        ignore_whitespace: bool,
+    ) -> Result<Diff> {
         let root = self.root(path)?;
         validate_file_path(file)?;
+        let context_arg = format!("--unified={}", context.min(100_000));
+        let run_diff = |args: &[&str]| {
+            let mut args = args.to_vec();
+            let position = args
+                .iter()
+                .position(|arg| *arg == "--")
+                .unwrap_or(args.len());
+            args.insert(position, &context_arg);
+            if ignore_whitespace {
+                args.insert(position, "--ignore-all-space");
+            }
+            self.run(&root, &args)
+        };
         if source == "stash" {
             let oid = oid.ok_or_else(|| AppError::new("invalid_request", "Choose a stash."))?;
             validate_oid(oid)?;
@@ -943,22 +968,26 @@ impl GitService {
                 oid.to_owned()
             };
             if preview_oid != oid || crate::image_preview::mime_type(file).is_some() {
-                return self.diff(path, file, "commit", Some(&preview_oid));
+                return self.diff_options(
+                    path,
+                    file,
+                    "commit",
+                    Some(&preview_oid),
+                    context,
+                    ignore_whitespace,
+                );
             }
             let literal = format!(":(literal){file}");
-            let bytes = self.run(
-                &root,
-                &[
-                    "diff",
-                    "--no-ext-diff",
-                    "--no-textconv",
-                    "--no-renames",
-                    &format!("{oid}^1"),
-                    oid,
-                    "--",
-                    &literal,
-                ],
-            )?;
+            let bytes = run_diff(&[
+                "diff",
+                "--no-ext-diff",
+                "--no-textconv",
+                "--no-renames",
+                &format!("{oid}^1"),
+                oid,
+                "--",
+                &literal,
+            ])?;
             return Ok(diff_preview(&bytes));
         }
         if source == "compare" {
@@ -970,19 +999,16 @@ impl GitService {
             validate_oid(base)?;
             validate_oid(head)?;
             let literal = format!(":(literal){file}");
-            let bytes = self.run(
-                &root,
-                &[
-                    "diff",
-                    "--no-ext-diff",
-                    "--no-textconv",
-                    "--no-renames",
-                    base,
-                    head,
-                    "--",
-                    &literal,
-                ],
-            )?;
+            let bytes = run_diff(&[
+                "diff",
+                "--no-ext-diff",
+                "--no-textconv",
+                "--no-renames",
+                base,
+                head,
+                "--",
+                &literal,
+            ])?;
             return Ok(diff_preview(&bytes));
         }
         if let Some(mime) = crate::image_preview::mime_type(file) {
@@ -1013,76 +1039,61 @@ impl GitService {
                 let oid =
                     oid.ok_or_else(|| AppError::new("invalid_request", "Commit is required"))?;
                 validate_oid(oid)?;
-                self.run(
-                    &root,
-                    &[
-                        "show",
-                        "--format=",
-                        "--first-parent",
-                        "--no-ext-diff",
-                        "--no-textconv",
-                        "--no-renames",
-                        oid,
-                        "--",
-                        &literal_file,
-                    ],
-                )?
+                run_diff(&[
+                    "show",
+                    "--format=",
+                    "--first-parent",
+                    "--no-ext-diff",
+                    "--no-textconv",
+                    "--no-renames",
+                    oid,
+                    "--",
+                    &literal_file,
+                ])?
             }
             "working" => {
                 if self
                     .run(&root, &["rev-parse", "--verify", "HEAD^{commit}"])
                     .is_ok()
                 {
-                    self.run(
-                        &root,
-                        &[
-                            "diff",
-                            "--no-ext-diff",
-                            "--no-textconv",
-                            "--no-renames",
-                            "HEAD",
-                            "--",
-                            &literal_file,
-                        ],
-                    )?
+                    run_diff(&[
+                        "diff",
+                        "--no-ext-diff",
+                        "--no-textconv",
+                        "--no-renames",
+                        "HEAD",
+                        "--",
+                        &literal_file,
+                    ])?
                 } else {
-                    self.run(
-                        &root,
-                        &[
-                            "diff",
-                            "--no-index",
-                            "--no-ext-diff",
-                            "--no-textconv",
-                            "--",
-                            "/dev/null",
-                            file,
-                        ],
-                    )?
+                    run_diff(&[
+                        "diff",
+                        "--no-index",
+                        "--no-ext-diff",
+                        "--no-textconv",
+                        "--",
+                        "/dev/null",
+                        file,
+                    ])?
                 }
             }
-            "staged" => self.run(
-                &root,
-                &[
-                    "diff",
-                    "--cached",
-                    "--no-ext-diff",
-                    "--no-textconv",
-                    "--no-renames",
-                    "--",
-                    &literal_file,
-                ],
-            )?,
-            "unstaged" => self.run(
-                &root,
-                &[
-                    "diff",
-                    "--no-ext-diff",
-                    "--no-textconv",
-                    "--no-renames",
-                    "--",
-                    &literal_file,
-                ],
-            )?,
+            "staged" => run_diff(&[
+                "diff",
+                "--cached",
+                "--no-ext-diff",
+                "--no-textconv",
+                "--no-renames",
+                "--",
+                &literal_file,
+            ])?,
+            "unstaged" => run_diff(&[
+                "diff",
+                "--no-ext-diff",
+                "--no-textconv",
+                "--no-renames",
+                "--",
+                &literal_file,
+            ])?,
             _ => return Err(AppError::new("invalid_request", "Unknown diff source")),
         };
         Ok(diff_preview(&bytes))
@@ -1378,6 +1389,39 @@ impl GitService {
                 validate_ref(value)?;
                 vec!["tag", "-d", value]
             }
+            "submodule_add" => {
+                validate_remote_url(value)?;
+                let destination = request.target.as_deref().unwrap_or("");
+                validate_submodule_path(&root, destination)?;
+                validate_metadata_file(&root, ".gitmodules")?;
+                if root.join(destination).exists() {
+                    return Err(AppError::new(
+                        "invalid_path",
+                        "Choose a new submodule folder.",
+                    ));
+                }
+                vec!["submodule", "add", "--", value, destination]
+            }
+            "submodule_remove" => {
+                validate_submodule_path(&root, value)?;
+                validate_metadata_file(&root, ".gitmodules")?;
+                let literal = format!(":(literal){value}");
+                let entry = self.text(&root, &["ls-files", "--stage", "--", &literal])?;
+                if !self
+                    .linked(path)?
+                    .submodules
+                    .iter()
+                    .any(|item| item.path == value)
+                    || !entry.starts_with("160000 ")
+                {
+                    return Err(AppError::new(
+                        "invalid_path",
+                        "Choose a top-level submodule listed by this repository.",
+                    ));
+                }
+                // No --force: Git refuses modified or untracked submodule files.
+                return self.text(&root, &["rm", "--", &literal]);
+            }
             // Check out every submodule at the commit the repository records.
             "submodule_update" => {
                 let mut args = vec!["submodule", "update", "--init", "--recursive"];
@@ -1400,6 +1444,35 @@ impl GitService {
             }
             // Download the large files for the checked-out commit.
             "lfs_pull" => vec!["lfs", "pull"],
+            "lfs_install" => vec!["lfs", "install", "--local"],
+            "lfs_track" | "lfs_untrack" => {
+                validate_metadata_file(&root, ".gitattributes")?;
+                validate_file_path(value)?;
+                if value.is_empty()
+                    || value.starts_with('-')
+                    || value.contains('\\')
+                    || value
+                        .split('/')
+                        .any(|part| part.eq_ignore_ascii_case(".git"))
+                    || value.chars().any(char::is_control)
+                    || value.len() > 1000
+                {
+                    return Err(AppError::new(
+                        "invalid_request",
+                        "Enter a file pattern such as *.psd.",
+                    ));
+                }
+                vec![
+                    "lfs",
+                    if request.action == "lfs_track" {
+                        "track"
+                    } else {
+                        "untrack"
+                    },
+                    "--",
+                    value,
+                ]
+            }
             "fetch" => {
                 if value.is_empty() {
                     vec!["fetch", "--all", "--prune"]
@@ -2304,6 +2377,50 @@ pub(crate) fn validate_file_path(file: &str) -> Result<()> {
     Ok(())
 }
 
+fn validate_metadata_file(root: &Path, file: &str) -> Result<()> {
+    if std::fs::symlink_metadata(root.join(file))
+        .is_ok_and(|meta| !meta.is_file() || meta.file_type().is_symlink())
+    {
+        return Err(AppError::new(
+            "invalid_path",
+            format!("{file} must be a regular file."),
+        ));
+    }
+    Ok(())
+}
+
+fn validate_submodule_path(root: &Path, path: &str) -> Result<()> {
+    validate_file_path(path)?;
+    if path.starts_with('-')
+        || path.contains('\\')
+        || path.chars().any(char::is_control)
+        || path
+            .split('/')
+            .any(|part| part.is_empty() || part == "." || part.eq_ignore_ascii_case(".git"))
+    {
+        return Err(AppError::new(
+            "invalid_path",
+            "Choose a submodule folder inside this repository.",
+        ));
+    }
+    let mut parent = root.join(path);
+    while !parent.exists() {
+        if !parent.pop() {
+            return Err(AppError::new("invalid_path", "Invalid submodule folder."));
+        }
+    }
+    if !std::fs::canonicalize(parent)
+        .map_err(io_error)?
+        .starts_with(root)
+    {
+        return Err(AppError::new(
+            "invalid_path",
+            "Choose a submodule folder inside this repository.",
+        ));
+    }
+    Ok(())
+}
+
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct FileChange {
@@ -2601,6 +2718,7 @@ pub struct Lfs {
     pub installed: bool,
     /// Whether `.gitattributes` routes any files through LFS.
     pub used: bool,
+    pub tracking: String,
 }
 /// How Git signs new commits, from the user's global Git configuration.
 #[derive(Debug, Serialize, Deserialize, PartialEq)]
@@ -2767,6 +2885,148 @@ mod tests {
             tags: vec![],
             plan: vec![],
         }
+    }
+    #[test]
+    fn display_diff_options_do_not_mutate_files_or_the_index() {
+        let (dir, git) = repo();
+        let root = dir.path();
+        let path = root.to_str().unwrap();
+        let before = (0..50).map(|i| format!("line {i}\n")).collect::<String>();
+        std::fs::write(root.join("cat"), &before).unwrap();
+        git.run(root, &["add", "."]).unwrap();
+        git.run(root, &["commit", "-m", "base"]).unwrap();
+        let after = before.replace("line 25", "line   25");
+        std::fs::write(root.join("cat"), &after).unwrap();
+        assert!(!git
+            .diff(path, "cat", "working", None)
+            .unwrap()
+            .text
+            .contains(" line 0\n"));
+        assert!(git
+            .diff_options(path, "cat", "working", None, 100_000, false)
+            .unwrap()
+            .text
+            .contains(" line 0\n"));
+        assert!(git
+            .diff_options(path, "cat", "working", None, 3, true)
+            .unwrap()
+            .text
+            .is_empty());
+        assert_eq!(
+            git.text(root, &["show", ":cat"]).unwrap(),
+            before.trim_end()
+        );
+        assert_eq!(std::fs::read_to_string(root.join("cat")).unwrap(), after);
+    }
+
+    #[test]
+    fn manages_lfs_rules_locally_and_validates_patterns() {
+        let (dir, git) = repo();
+        let root = dir.path();
+        let path = root.to_str().unwrap();
+        if git.run(root, &["lfs", "version"]).is_err() {
+            return;
+        }
+        git.mutate(path, request("lfs_install", None, &[])).unwrap();
+        assert!(!git
+            .text(root, &["config", "--local", "--get", "filter.lfs.process"])
+            .unwrap()
+            .is_empty());
+        for pattern in ["--force", "", "bad\npattern", "../outside/*.psd", ".git/*"] {
+            assert!(git
+                .mutate(path, request("lfs_track", Some(pattern), &[]))
+                .is_err());
+        }
+        git.mutate(path, request("lfs_track", Some("*.psd"), &[]))
+            .unwrap();
+        assert!(git.linked(path).unwrap().lfs.tracking.contains("*.psd"));
+        git.mutate(path, request("lfs_untrack", Some("*.psd"), &[]))
+            .unwrap();
+        assert!(!git.linked(path).unwrap().lfs.used);
+    }
+
+    #[test]
+    fn submodule_management_rejects_escaping_paths_and_keeps_dirty_checkouts() {
+        let (dir, git) = repo();
+        let (module, module_git) = repo();
+        let root = dir.path();
+        let path = root.to_str().unwrap();
+        std::fs::write(module.path().join("cat"), "base\n").unwrap();
+        module_git.run(module.path(), &["add", "."]).unwrap();
+        module_git
+            .run(module.path(), &["commit", "-m", "base"])
+            .unwrap();
+        git.run(root, &["config", "protocol.file.allow", "always"])
+            .unwrap();
+        // Pass this configuration to Git's submodule child processes too.
+        #[cfg(windows)]
+        {
+            let wrapper = root.join("git-local.cmd");
+            std::fs::write(&wrapper, "@git -c protocol.file.allow=always %*\r\n").unwrap();
+            *git.executable.lock().unwrap() = wrapper.to_string_lossy().into_owned();
+        }
+        for folder in [
+            "../escape",
+            ".git/modules/evil",
+            "-option",
+            "nested/../../outside",
+        ] {
+            let mut add = request("submodule_add", Some(module.path().to_str().unwrap()), &[]);
+            add.target = Some(folder.into());
+            assert!(git.mutate(path, add).is_err());
+        }
+        // Git disallows local transports in child processes unless explicitly
+        // configured. The command below creates the same disposable fixture.
+        #[cfg(windows)]
+        {
+            let mut add = request("submodule_add", Some(module.path().to_str().unwrap()), &[]);
+            add.target = Some("vendor/library".into());
+            git.mutate(path, add).unwrap();
+        }
+        #[cfg(not(windows))]
+        git.run(
+            root,
+            &[
+                "-c",
+                "protocol.file.allow=always",
+                "submodule",
+                "add",
+                "--",
+                module.path().to_str().unwrap(),
+                "vendor/library",
+            ],
+        )
+        .unwrap();
+        git.run(root, &["add", ".gitmodules", "vendor/library"])
+            .unwrap();
+        git.run(root, &["commit", "-m", "module"]).unwrap();
+        std::fs::write(root.join("vendor/library/cat"), "local work\n").unwrap();
+        assert!(git
+            .mutate(
+                path,
+                request("submodule_remove", Some("vendor/library"), &[])
+            )
+            .is_err());
+        assert_eq!(
+            std::fs::read_to_string(root.join("vendor/library/cat")).unwrap(),
+            "local work\n"
+        );
+        git.run(
+            &root.join("vendor/library"),
+            &["restore", "--worktree", "--", "cat"],
+        )
+        .unwrap();
+        assert!(git
+            .text(&root.join("vendor/library"), &["status", "--porcelain"])
+            .unwrap()
+            .is_empty());
+        git.mutate(
+            path,
+            request("submodule_remove", Some("vendor/library"), &[]),
+        )
+        .unwrap();
+        assert!(git.linked(path).unwrap().submodules.is_empty());
+        assert!(root.join(".git/modules/vendor/library").exists());
     }
     #[test]
     fn switching_with_changes_preserves_tracked_staged_and_untracked_work() {

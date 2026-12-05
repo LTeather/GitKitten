@@ -59,8 +59,10 @@ a remote can be published to GitHub from the app.
 
 Select whole files, individual hunks or single lines (click a line's checkbox, or
 drag down the gutter for several), compare unified or split diffs, and inspect
-syntax-highlighted source. Supported images have before/after previews. Changed-file
-menus include discard, ignore, stash, history, blame, copy path, reveal and open
+syntax-highlighted source. Supported images have before/after previews.
+Diff controls can hide whitespace changes and expand context to the whole file.
+Return to the default diff to select individual changes; existing selections are
+preserved. Changed-file menus include discard, ignore, stash, history, blame, copy path, reveal and open
 actions, and right-clicking a changed line discards that line or its change. Open in
 editor uses the editor you choose in Settings: VS Code, VS Code Insiders, Cursor or
 another program. Stashes can be previewed before applying, popping or dropping them.
@@ -169,15 +171,21 @@ older commits. Text diff previews are limited to
 2 MB. Supported image formats have previews with a 10 MB limit per image; other
 binary files show an indicator. Non-UTF-8 filenames on Unix are not supported.
 
-Worktrees can be added, opened and removed; submodules can be opened, initialized
-or updated individually or together, and Git LFS files downloaded. GitHub Enterprise
+Repository tabs and local workspaces group related projects, with a shared fetch
+action. An activity log records recent Git operations, and the toolbar can open a
+terminal in the current repository. The conflict editor offers a three-way view
+of base, current and incoming versions beside an editable result.
+
+Worktrees can be added, opened and removed; submodules can be added, removed, opened,
+initialized or updated. Git LFS can be initialized locally, its tracking patterns
+managed and its files downloaded. GitHub Enterprise
 Server needs an OAuth app with device flow on that server. Rewording or rewriting
 pushed history requires explicit confirmation. Rewrites preserve merges; ranges
 containing merges keep their order and merge commits cannot be dropped or squashed.
 Force push is only offered with a lease, when a branch and its upstream diverge.
 File history does not follow renames, and history/branch comparison results are
-bounded. Submodules cannot be added or removed in the UI;
-Git LFS must be installed separately for repositories that use it.
+bounded. Git LFS must be installed separately for repositories that use it;
+adding tracking patterns does not migrate previously committed files.
 Operations that cannot be continued in GitKitten need to be finished in a terminal
 or the tool that started them.
 

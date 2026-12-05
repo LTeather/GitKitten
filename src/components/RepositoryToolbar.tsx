@@ -1,3 +1,4 @@
+import { ChoicePicker } from './ChoicePicker';
 import {
   useEffect,
   useLayoutEffect,
@@ -47,7 +48,7 @@ interface Props {
 
 /** Space the brand needs with its name, and as the cat alone (padding included). */
 const BRAND_FULL = 190;
-const BRAND_ICON = 80;
+const BRAND_ICON = 72;
 
 export function RepositoryToolbar({
   snapshot,
@@ -237,15 +238,12 @@ export function RepositoryToolbar({
             {!snapshot.upstream && snapshot.remotes.length > 1 && (
               <label className="sync-remote-label">
                 Remote
-                <select
-                  aria-label="Publish remote"
+                <ChoicePicker
+                  label="Publish remote"
                   value={state.remote}
-                  onChange={(event) => setPreferredRemote(event.target.value)}
-                >
-                  {snapshot.remotes.map((remote) => (
-                    <option key={remote}>{remote}</option>
-                  ))}
-                </select>
+                  choices={snapshot.remotes.map((remote) => ({ value: remote, label: remote }))}
+                  onChange={setPreferredRemote}
+                />
               </label>
             )}
             <button

@@ -20,15 +20,17 @@ export function lineOps(before: string, after: string): { kind: ' ' | '-' | '+';
   return ops(before, after);
 }
 
-function ops(before: string, after: string): Op[] {
+function ops(before: string, after: string, ignoreWhitespace = false): Op[] {
+  const equal = (a: string, b: string) =>
+    ignoreWhitespace ? a.replace(/[^\S\n]/g, '') === b.replace(/[^\S\n]/g, '') : a === b;
   const a = lines(before);
   const b = lines(after);
   // Trim the shared prefix and suffix, then run an LCS table on the middle.
   let start = 0;
-  while (start < a.length && start < b.length && a[start] === b[start]) start++;
+  while (start < a.length && start < b.length && equal(a[start], b[start])) start++;
   let endA = a.length;
   let endB = b.length;
-  while (endA > start && endB > start && a[endA - 1] === b[endB - 1]) {
+  while (endA > start && endB > start && equal(a[endA - 1], b[endB - 1])) {
     endA--;
     endB--;
   }
@@ -42,14 +44,13 @@ function ops(before: string, after: string): Op[] {
     const table = Array.from({ length: midA.length + 1 }, () => new Uint32Array(midB.length + 1));
     for (let i = midA.length - 1; i >= 0; i--)
       for (let j = midB.length - 1; j >= 0; j--)
-        table[i][j] =
-          midA[i] === midB[j]
-            ? table[i + 1][j + 1] + 1
-            : Math.max(table[i + 1][j], table[i][j + 1]);
+        table[i][j] = equal(midA[i], midB[j])
+          ? table[i + 1][j + 1] + 1
+          : Math.max(table[i + 1][j], table[i][j + 1]);
     let i = 0;
     let j = 0;
     while (i < midA.length || j < midB.length) {
-      if (i < midA.length && j < midB.length && midA[i] === midB[j]) {
+      if (i < midA.length && j < midB.length && equal(midA[i], midB[j])) {
         middle.push({ kind: ' ', text: midA[i] });
         i++;
         j++;
@@ -90,12 +91,12 @@ const render = (op: Op) =>
   op.kind +
   (op.text.endsWith('\n') ? op.text.slice(0, -1) : `${op.text}\n\\ No newline at end of file`);
 
-function build(all: Op[]): Hunk[] {
+function build(all: Op[], context = CONTEXT): Hunk[] {
   const changed = all.flatMap((op, index) => (op.kind === ' ' ? [] : [index]));
   const groups: [number, number][] = [];
   for (const index of changed) {
-    const from = Math.max(0, index - CONTEXT);
-    const to = Math.min(all.length, index + CONTEXT + 1);
+    const from = Math.max(0, index - context);
+    const to = Math.min(all.length, index + context + 1);
     const last = groups.at(-1);
     if (last && from <= last[1]) last[1] = Math.max(last[1], to);
     else groups.push([from, to]);
@@ -120,14 +121,23 @@ export function hunks(before: string, after: string): Hunk[] {
 }
 
 /** A `git diff`-style patch for one file; null content means the file is absent. */
-export function patch(path: string, before: string | null, after: string | null): string {
+export function patch(
+  path: string,
+  before: string | null,
+  after: string | null,
+  context = CONTEXT,
+  ignoreWhitespace = false,
+): string {
   if (before === after) return '';
   const header = [`diff --git a/${path} b/${path}`];
   if (before === null) header.push('new file mode 100644', '--- /dev/null', `+++ b/${path}`);
   else if (after === null)
     header.push('deleted file mode 100644', `--- a/${path}`, '+++ /dev/null');
   else header.push(`--- a/${path}`, `+++ b/${path}`);
-  const body = hunks(before ?? '', after ?? '').map((hunk) => hunk.text);
+  const body = build(ops(before ?? '', after ?? '', ignoreWhitespace), context).map(
+    (hunk) => hunk.text,
+  );
+  if (!body.length) return '';
   return `${[...header, ...body].join('\n')}\n`;
 }
 

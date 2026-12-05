@@ -3,6 +3,30 @@ import { splitHunks } from '../diff';
 import { ObjectStore, SandboxRepo, type Tree } from './repo';
 
 const me = { name: 'Demo Kitten', email: 'demo@gitkitten.test' };
+
+it('manages LFS patterns and stages submodule additions and removals', () => {
+  const r = repo();
+  const remote = {
+    url: 'https://example.com/library.git',
+    refs: new Map([['main', r.headOid()!]]),
+    defaultBranch: 'main',
+  };
+  r.resolveRemote = () => remote;
+  r.mutate({ action: 'submodule_add', value: remote.url, target: 'vendor/library' });
+  expect(r.linked().submodules[0].path).toBe('vendor/library');
+  expect(r.index['.gitmodules']).toContain(remote.url);
+  expect(() =>
+    r.mutate({ action: 'submodule_add', value: remote.url, target: '../escape' }),
+  ).toThrow();
+  r.mutate({ action: 'submodule_remove', value: 'vendor/library' });
+  expect(r.linked().submodules).toEqual([]);
+  expect(r.index['vendor/library']).toBeUndefined();
+  r.mutate({ action: 'lfs_track', value: '*.psd' });
+  expect(r.linked().lfs.tracking).toContain('*.psd');
+  expect(r.worktree['.gitattributes']).toContain('filter=lfs');
+  r.mutate({ action: 'lfs_untrack', value: '*.psd' });
+  expect(r.linked().lfs.used).toBe(false);
+});
 const file = (n: number, edits: Record<number, string> = {}) =>
   Array.from({ length: n }, (_, i) => `${edits[i + 1] ?? `line ${i + 1}`}\n`).join('');
 

@@ -99,8 +99,12 @@ test('your own pull request can only be commented on', async ({ page }) => {
 test('merges only after confirmation and only the reviewed head', async ({ page }) => {
   const detail = await openDetail(page);
   // The repository allows squash only, so merge commits are not offered.
-  const method = detail.getByRole('combobox', { name: 'Merge method' });
-  await expect(method.locator('option')).toHaveText(['Squash and merge']);
+  const method = detail.getByRole('button', { name: 'Merge method' });
+  await method.click();
+  await expect(
+    page.getByRole('menu', { name: 'Merge method', exact: true }).getByRole('menuitemradio'),
+  ).toHaveText(['Squash and merge']);
+  await page.keyboard.press('Escape');
   await detail.getByRole('button', { name: 'Merge pull request' }).click();
   const confirm = detail.getByRole('group', { name: 'Confirm merge' });
   await expect(confirm).toContainText('Squash and merge #7 into main');

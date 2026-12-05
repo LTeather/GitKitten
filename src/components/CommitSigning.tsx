@@ -1,3 +1,4 @@
+import { ChoicePicker } from './ChoicePicker';
 import { useEffect, useState } from 'react';
 import { api } from '../api';
 import { errorMessage, type Signing } from '../types';
@@ -49,20 +50,13 @@ export function CommitSigning({ onError }: { onError: (message: string) => void 
         Sign commits
       </label>
       <div className="input-row">
-        <select
-          aria-label="Signing format"
+        <ChoicePicker
+          label="Signing format"
           value={signing.format}
+          choices={FORMATS.map((item) => ({ value: item.id, label: item.name }))}
           disabled={!saved}
-          onChange={(event) =>
-            setSigning({ ...signing, format: event.target.value as Signing['format'] })
-          }
-        >
-          {FORMATS.map((item) => (
-            <option key={item.id} value={item.id}>
-              {item.name}
-            </option>
-          ))}
-        </select>
+          onChange={(value) => setSigning({ ...signing, format: value as Signing['format'] })}
+        />
         <input
           aria-label="Signing key"
           placeholder={format.placeholder}

@@ -7,6 +7,16 @@ const file = (n: number, edits: Record<number, string> = {}) =>
   Array.from({ length: n }, (_, i) => `${edits[i + 1] ?? `line ${i + 1}`}\n`).join('');
 
 describe('sandbox diffs', () => {
+  it('expands context and hides whitespace without changing the default patch', () => {
+    const before = file(50);
+    const after = file(50, { 25: 'changed' });
+    const original = patch('cat', before, after);
+    expect(original).not.toContain(' line 1\n');
+    expect(patch('cat', before, after, 100000)).toContain(' line 1\n');
+    expect(patch('cat', 'a b\n', 'a    b\n', 3, true)).toBe('');
+    expect(patch('cat', 'a b\n', 'a    c\n', 3, true)).toContain('+a    c');
+    expect(patch('cat', before, after)).toBe(original);
+  });
   it('produces git-style patches the app can parse and split', () => {
     const before = file(30);
     const after = file(30, { 2: 'top', 28: 'bottom' });

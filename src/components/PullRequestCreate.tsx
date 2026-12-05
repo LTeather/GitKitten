@@ -1,3 +1,4 @@
+import { ChoicePicker } from './ChoicePicker';
 import { useState, type FormEvent } from 'react';
 import { GitPullRequestCreate } from 'lucide-react';
 import { api } from '../api';
@@ -85,13 +86,16 @@ export function PullRequestCreate({ remote, snapshot, defaultBase, onCreated, on
       )}
       <label>
         Base branch
-        <select value={base} disabled={busy} onChange={(event) => setBase(event.target.value)}>
-          {(bases.length ? bases : [defaultBase]).map((name) => (
-            <option key={name} value={name}>
-              {name}
-            </option>
-          ))}
-        </select>
+        <ChoicePicker
+          label="Base branch"
+          value={base}
+          disabled={busy}
+          onChange={setBase}
+          choices={(bases.length ? bases : [defaultBase]).map((name) => ({
+            value: name,
+            label: name,
+          }))}
+        />
       </label>
       <label>
         Title
