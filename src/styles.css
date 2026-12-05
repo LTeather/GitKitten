@@ -259,7 +259,7 @@ summary::-webkit-details-marker {
   border: 1px solid var(--tone-3a4558);
   padding: 6px;
   border-radius: 7px;
-  box-shadow: 0 12px 35px #0008;
+  box-shadow: 0 12px 35px var(--shadow-popover);
 }
 .menu-popover button {
   text-align: left;
@@ -461,7 +461,7 @@ summary::-webkit-details-marker {
   background: var(--tone-222a37);
   border: 1px solid var(--tone-3a4558);
   border-radius: 7px;
-  box-shadow: 0 12px 35px #0008;
+  box-shadow: 0 12px 35px var(--shadow-popover);
   font-size: 12px;
 }
 .context-menu button {
@@ -1574,11 +1574,11 @@ summary::-webkit-details-marker {
   border-radius: 12px;
   width: 540px;
   max-width: calc(100vw - 60px);
-  box-shadow: 0 35px 100px #0009;
+  box-shadow: 0 35px 100px var(--shadow-modal);
   max-height: 88vh;
 }
 .modal::backdrop {
-  background: #090d16aa;
+  background: var(--backdrop);
   backdrop-filter: blur(4px);
 }
 .modal > header {
@@ -1989,7 +1989,7 @@ summary::-webkit-details-marker {
   border: 1px solid var(--tone-3b4052);
   border-radius: 9px;
   background: var(--tone-1d2431);
-  box-shadow: 0 14px 36px #0006;
+  box-shadow: 0 14px 36px var(--shadow-soft);
   padding: 6px;
 }
 .account-identity {
@@ -2800,7 +2800,7 @@ span.line-toggle {
   border-radius: 6px;
   background: var(--tone-232a39);
   color: var(--tone-e6eaf2);
-  box-shadow: 0 8px 22px #0007;
+  box-shadow: 0 8px 22px var(--shadow-tooltip);
   font-size: 11.5px;
   line-height: 1.4;
   overflow-wrap: anywhere;
@@ -2850,7 +2850,7 @@ span.line-toggle {
   border-left: 3px solid var(--toast-tone);
   border-radius: 8px;
   background: var(--tone-1d2431);
-  box-shadow: 0 14px 36px #0007;
+  box-shadow: 0 14px 36px var(--shadow-tooltip);
   pointer-events: auto;
   animation: toast-in 0.18s ease-out;
 }
