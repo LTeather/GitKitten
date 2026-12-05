@@ -169,11 +169,34 @@ export function LinkedDialog({ path, snapshot, busy, onMutate, onOpen, onError, 
                         {SUBMODULE_STATES[submodule.state]} · {submodule.oid.slice(0, 7)}
                       </small>
                     </div>
+                    <div className="linked-actions">
+                      {submodule.state !== 'uninitialized' && (
+                        <button
+                          aria-label={`Open submodule ${submodule.path}`}
+                          onClick={() =>
+                            onOpen(`${snapshot.root.replace(/[\\/]+$/, '')}/${submodule.path}`)
+                          }
+                        >
+                          Open
+                        </button>
+                      )}
+                      {submodule.state !== 'ready' && (
+                        <button
+                          aria-label={`${submodule.state === 'uninitialized' ? 'Initialize' : 'Update'} submodule ${submodule.path}`}
+                          disabled={busy}
+                          onClick={() =>
+                            void run({ action: 'submodule_update', value: submodule.path })
+                          }
+                        >
+                          {submodule.state === 'uninitialized' ? 'Initialize' : 'Update'}
+                        </button>
+                      )}
+                    </div>
                   </li>
                 ))}
               </ul>
               <button disabled={busy} onClick={() => void run({ action: 'submodule_update' })}>
-                Update submodules
+                Update all submodules
               </button>
               <small className="linked-note">
                 Checks out each submodule, and theirs, at the commit this repository records.

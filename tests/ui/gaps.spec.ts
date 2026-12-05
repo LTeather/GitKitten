@@ -15,11 +15,16 @@ async function openSample(page: Page) {
 const toast = (page: Page, text: string | RegExp) =>
   page.getByRole('status').filter({ hasText: text }).first();
 
-test('edits the message of an unpushed commit but not a pushed one', async ({ page }) => {
+test('edits the message of an unpushed commit; a pushed one needs confirmation', async ({
+  page,
+}) => {
   const errors = await openSample(page);
   await page.getByRole('button', { name: /Tune runway spacing/ }).click({ button: 'right' });
-  await expect(page.getByRole('menuitem', { name: 'Edit message…' })).toBeDisabled();
-  await page.keyboard.press('Escape');
+  await page.getByRole('menuitem', { name: 'Edit message…' }).click();
+  const pushed = page.getByRole('dialog', { name: /Edit message of/ });
+  await expect(pushed.getByRole('checkbox', { name: 'Rewrite pushed history' })).toBeVisible();
+  await expect(pushed.getByRole('button', { name: 'Save message' })).toBeDisabled();
+  await pushed.getByRole('button', { name: 'Cancel' }).click();
 
   await page.getByRole('button', { name: /Add an arrivals board/ }).click({ button: 'right' });
   await page.getByRole('menuitem', { name: 'Edit message…' }).click();

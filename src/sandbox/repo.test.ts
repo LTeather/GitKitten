@@ -417,3 +417,41 @@ it('rewords an older unpushed commit and keeps later ones', () => {
     /already been pushed/,
   );
 });
+
+describe('sandbox history, tags and worktrees', () => {
+  it('searches all history by message, author and abbreviated ID', () => {
+    const r = repo();
+    commit(r, 'dog.txt', 'bark\n', 'Teach the dog to bark');
+    commit(r, 'dog.txt', 'sit\n', 'Sit');
+    const bark = r.history(5).find((c) => c.subject.startsWith('Teach'))!;
+    expect(r.search('DOG TO').map((c) => c.subject)).toEqual(['Teach the dog to bark']);
+    expect(r.search(bark.oid.slice(0, 6)).map((c) => c.oid)).toEqual([bark.oid]);
+    expect(r.search('Demo Kitten')).toHaveLength(3);
+    expect(r.search('   ')).toEqual([]);
+  });
+
+  it('finds tags on HEAD that origin lacks', () => {
+    const r = repo();
+    r.remote = { url: 'https://github.com/kitten/cat.git', refs: new Map() };
+    run(r, 'tag_create', 'v1');
+    expect(r.unpushedTags()).toEqual(['v1']);
+    r.mutate({ action: 'tag_push', value: 'v1', target: 'origin' });
+    expect(r.unpushedTags()).toEqual([]);
+  });
+
+  it('opens a linked worktree that shares branches with the main one', () => {
+    const r = repo();
+    r.mutate({ action: 'worktree_add', value: '/sandbox/feature', target: 'feature' });
+    const linked = r.openWorktree('/sandbox/feature');
+    expect(linked.branch()).toBe('feature');
+    expect(linked.linked().worktrees.map((w) => [w.path, w.current])).toEqual([
+      ['/sandbox/test', false],
+      ['/sandbox/feature', true],
+    ]);
+    commit(linked, 'dog.txt', 'feature\n', 'Feature work');
+    expect(r.history(5, 'feature')[0].subject).toBe('Feature work');
+    expect(r.worktree['dog.txt']).toBe('woof\n');
+    expect(error(() => r.openWorktree('/sandbox/elsewhere'))).toMatch(/not a git repository/);
+    expect(error(() => run(r, 'submodule_update', 'lib'))).toMatch(/submodule/);
+  });
+});

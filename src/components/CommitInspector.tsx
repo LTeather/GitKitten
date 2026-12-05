@@ -1,3 +1,4 @@
+import { ChecksBadge } from './ChecksBadge';
 import { useEffect, useState } from 'react';
 import { api, type CommitGitHub } from '../api';
 import { GitCommitHorizontal, ShieldCheck, X } from 'lucide-react';
@@ -26,6 +27,17 @@ export function CommitInspector({ path, commit, details, onFile, onClose, onErro
     void api.fileAction(path, file, 'open').catch((error) => onError?.(errorMessage(error)));
   };
   const [avatar, setAvatar] = useState<string | null>(null);
+  const [remote, setRemote] = useState<{ owner: string; repo: string } | null>(null);
+  useEffect(() => {
+    let current = true;
+    void api
+      .githubRemote(path)
+      .then((found) => current && setRemote(found))
+      .catch(() => undefined);
+    return () => {
+      current = false;
+    };
+  }, [path]);
   const [verified, setVerified] = useState(false);
   const [failed, setFailed] = useState(false);
   useEffect(() => {
@@ -72,6 +84,7 @@ export function CommitInspector({ path, commit, details, onFile, onClose, onErro
         >
           {commit.oid.slice(0, 8)}
         </code>
+        <ChecksBadge remote={remote} sha={commit.oid} />
         <button
           data-tooltip="Show working changes"
           aria-label="Show working changes"

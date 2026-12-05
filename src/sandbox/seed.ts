@@ -247,6 +247,8 @@ export function createSandbox(): Sandbox {
       ['feature/gate-lights', gateLights],
       ['experiment/night-mode', night],
     ]),
+    // The released tag is on GitHub too, so the sample starts with no tags to push.
+    tags: new Map([['v0.8.0', sync]]),
     pulls: [
       {
         number: 13,

@@ -56,7 +56,14 @@ import { ConflictEditor } from './components/ConflictEditor';
 import { GitHubPanel } from './components/GitHubPanel';
 import { inSandbox } from './sandbox/flag';
 import { ContextMenu, useContextMenu } from './components/ContextMenu';
-import { commitMenu, refMenu, rewriteRange, undoBlocker, type MenuActions } from './menus';
+import {
+  commitMenu,
+  isPushed,
+  refMenu,
+  rewriteRange,
+  undoBlocker,
+  type MenuActions,
+} from './menus';
 import {
   errorMessage,
   isConflicted,
@@ -191,11 +198,30 @@ export default function App() {
   const detailRequest = useRef(0);
   const diffRequest = useRef(0);
   const snapshot = auth.account ? repo.snapshot : null;
-  const tagsToPush = useMemo(
-    () => (snapshot ? pendingTags(snapshot) : []),
-    // tagsVersion: the list lives in localStorage, outside React.
-    [snapshot, tagsVersion],
-  );
+  // Tags on this branch the remote lacks, checked on opening and after syncing.
+  const [missingTags, setMissingTags] = useState<{ root: string; tags: string[] } | null>(null);
+  const tagsToPush = useMemo(() => {
+    if (!snapshot) return [];
+    const missing = missingTags?.root === snapshot.root ? missingTags.tags : [];
+    const existing = new Set(
+      snapshot.references
+        .filter((ref) => ref.name.startsWith('refs/tags/'))
+        .map((ref) => ref.name.slice('refs/tags/'.length)),
+    );
+    return [...new Set([...pendingTags(snapshot), ...missing])].filter((tag) => existing.has(tag));
+    // tagsVersion: the app-created list lives in localStorage, outside React.
+  }, [snapshot, tagsVersion, missingTags]);
+  const tagsRoot = snapshot?.root;
+  const checkTags = useCallback((root: string) => {
+    void api
+      .unpushedTags(root)
+      .then((tags) => setMissingTags({ root, tags }))
+      // Offline or no access: the app-created list still works.
+      .catch(() => undefined);
+  }, []);
+  useEffect(() => {
+    if (tagsRoot && desktop) checkTags(tagsRoot);
+  }, [tagsRoot, checkTags]);
   const commits = repo.commits;
   const selectedCommit = commits.find((commit) => commit.oid === selected);
   const commitSelection = useCommitSelection(snapshot?.files, snapshot?.root);
@@ -412,6 +438,12 @@ export default function App() {
     }
     if (done && root && tags.length) removePendingTags(root, tags);
     if (done) setTagsVersion((version) => version + 1);
+    if (
+      done &&
+      root &&
+      ['fetch', 'pull', 'push', 'tag_push', 'tag_remote_delete'].includes(request.action)
+    )
+      checkTags(root);
     const message = done && mutationSuccess(request);
     if (message) toast.success(message);
     return done;
@@ -1018,6 +1050,15 @@ export default function App() {
                   }}
                   hasMore={repo.hasMore}
                   onLoadMore={repo.loadMore}
+                  onSearchAll={(text) => api.searchHistory(repo.path, text)}
+                  onFound={(commit) => {
+                    // Not loaded yet: show history from that commit.
+                    if (!commits.some((item) => item.oid === commit.oid))
+                      repo.setReference(commit.oid);
+                    setSelected(commit.oid);
+                    setSidebarTab('changes');
+                    setGithubVisible(false);
+                  }}
                   loading={repo.loading}
                   query={query}
                   onCommitMenu={(commit, event) => {
@@ -1251,6 +1292,7 @@ export default function App() {
         <RewordDialog
           path={repo.path}
           commit={rewording}
+          pushed={!!snapshot && isPushed(rewording, snapshot)}
           busy={!!repo.busy}
           onMutate={mutate}
           onClose={() => setRewording(null)}
@@ -1260,6 +1302,7 @@ export default function App() {
         <RewriteDialog
           commits={rewriting}
           branch={snapshot.branch}
+          pushed={rewriting.filter((commit) => isPushed(commit, snapshot)).length}
           busy={!!repo.busy}
           onMutate={mutate}
           onClose={() => setRewriting(null)}

@@ -272,7 +272,7 @@ mod tests {
                 EventKind::Modify(ModifyKind::Any),
                 "external.git/index.lock"
             ),
-            &[external_git.clone()]
+            std::slice::from_ref(&external_git)
         )
         .is_empty());
         assert!(!relevant_paths(

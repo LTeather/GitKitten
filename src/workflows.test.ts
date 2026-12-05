@@ -43,12 +43,10 @@ describe('rewriting commits', () => {
       'commit 4',
     ]);
   });
-  it('refuses pushed, root, dirty and merge histories', () => {
+  it('refuses root commits, merges as a start and dirty trees, but not pushed history', () => {
     expect(rewriteBlocker(history[2], snapshot(), history)).toBe(false);
-    expect(rewriteBlocker(history[3], snapshot(), history)).toMatch(/pushed/);
-    expect(
-      rewriteBlocker(history[3], snapshot({ unpushed: history.map((c) => c.oid) }), history),
-    ).toMatch(/first commit/);
+    expect(rewriteBlocker(history[3], snapshot(), history)).toMatch(/first commit/);
+    expect(rewriteBlocker(history[1], snapshot({ unpushed: [] }), history)).toBe(false);
     expect(
       rewriteBlocker(
         history[2],
@@ -56,8 +54,10 @@ describe('rewriting commits', () => {
         history,
       ),
     ).toMatch(/stash/);
+    // Merges on the way are kept; a merge cannot be the starting point.
     const merged = [commit(4, [3, 9]), ...history.slice(1), commit(9, [1])];
-    expect(rewriteBlocker(history[2], snapshot(), merged)).toMatch(/merges/);
+    expect(rewriteBlocker(history[2], snapshot(), merged)).toBe(false);
+    expect(rewriteBlocker(merged[0], snapshot(), merged)).toMatch(/not a merge/);
   });
   it('needs a kept commit before any squash', () => {
     expect(planProblem([{ action: 'pick' }, { action: 'squash' }])).toBeNull();

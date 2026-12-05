@@ -84,7 +84,7 @@ export function refMenu(
       onSelect: () =>
         actions.confirm(
           'Rebase current branch?',
-          `Replay ${current}'s commits on top of ${name}? This rewrites ${current}'s history and flattens any merge commits on it. If ${current} was already pushed, a normal push will be rejected; use Force push (with lease) from the sync menu if you mean to replace it.`,
+          `Replay ${current}'s commits on top of ${name}? This rewrites ${current}'s history; merge commits are kept. If ${current} was already pushed, a normal push will be rejected; use Force push (with lease) from the sync menu if you mean to replace it.`,
           { action: 'rebase', value: ref.name },
         ),
     });
@@ -244,8 +244,8 @@ export function undoBlocker(
 
 /**
  * Why `commit`'s message cannot be edited, or false if it can: it must be in
- * the current branch's history and not yet pushed (later commits descend from
- * it, so they are unpushed too). The backend checks again.
+ * the current branch's history. Pushed commits can be edited after the user
+ * confirms (see `isPushed`); the backend checks again.
  */
 export function rewordBlocker(
   commit: Commit,
@@ -263,10 +263,12 @@ export function rewordBlocker(
     queue.push(...(byOid.get(oid)?.parents ?? []));
   }
   if (!seen.has(commit.oid)) return "Only commits in the current branch's history can be edited.";
-  if (!snapshot.unpushed.includes(commit.oid))
-    return 'This commit has already been pushed, so its message cannot change.';
   return false;
 }
+
+/** Whether a remote branch already has this commit, so rewriting it needs a force push. */
+export const isPushed = (commit: Commit, snapshot: Snapshot) =>
+  !snapshot.unpushed.includes(commit.oid);
 
 /**
  * The commits from `commit` to the current branch's tip, oldest first, following
@@ -292,22 +294,22 @@ export function rewriteRange(
 
 /**
  * Why the commits from `commit` to the tip cannot be squashed, reordered or
- * dropped, or false if they can: they must be unpushed, merge-free and have
- * an earlier commit to replay onto. The backend checks again.
+ * dropped, or false if they can: `commit` must be on the branch's first-parent
+ * line with a parent to replay onto, and the working tree clean. Merges on
+ * the way are kept; pushed commits need confirmation. The backend checks again.
  */
 export function rewriteBlocker(
   commit: Commit,
   snapshot: Snapshot,
   history: Commit[],
 ): string | false {
-  const reword = rewordBlocker(commit, snapshot, history);
-  if (reword) return reword.replace('its message cannot change', 'it cannot be rewritten');
+  if (!snapshot.references.some((ref) => ref.current))
+    return 'Check out a branch to rewrite its commits.';
   if (!commit.parents.length) return 'The first commit in a repository cannot be rewritten.';
+  if (commit.parents.length > 1) return 'Start from a commit that is not a merge.';
   if (snapshot.files.length) return 'Commit or stash your changes first.';
-  const range = rewriteRange(commit, snapshot, history);
-  if (!range) return "Only commits in the current branch's history can be rewritten.";
-  if (range.some((item) => item.parents.length > 1))
-    return 'Commits that include merges cannot be rewritten in GitKitten.';
+  if (!rewriteRange(commit, snapshot, history))
+    return "Only commits on the current branch's own line can be rewritten.";
   return false;
 }
 

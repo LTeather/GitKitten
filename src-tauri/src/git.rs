@@ -491,6 +491,97 @@ impl GitService {
         let bytes = self.run(&root, &args)?;
         Ok(parse_history(&bytes))
     }
+    /// Commits anywhere in the repository whose message, author or ID matches
+    /// `query` (case-insensitive, literal), newest first. Searches all of
+    /// history, not only what the graph has loaded.
+    pub fn search_history(&self, path: &str, query: &str) -> Result<Vec<Commit>> {
+        let root = self.root(path)?;
+        let query = query.trim();
+        if query.is_empty() || query.len() > 200 || query.chars().any(char::is_control) {
+            return Ok(vec![]);
+        }
+        let format = "--format=%H%x00%P%x00%an%x00%ae%x00%aI%x00%s";
+        let search = |filter: String| -> Result<Vec<Commit>> {
+            Ok(parse_history(&self.run(
+                &root,
+                &[
+                    "log",
+                    "-z",
+                    format,
+                    "--max-count=200",
+                    "--regexp-ignore-case",
+                    "--fixed-strings",
+                    &filter,
+                    "--branches",
+                    "--remotes",
+                    "--tags",
+                    "--",
+                ],
+            )?))
+        };
+        let mut found = search(format!("--grep={query}"))?;
+        found.extend(search(format!("--author={query}"))?);
+        // An abbreviated or full commit ID.
+        if query.len() >= 4 && query.bytes().all(|b| b.is_ascii_hexdigit()) {
+            let target = format!("{query}^{{commit}}");
+            if let Ok(oid) = self.text(&root, &["rev-parse", "--verify", "--quiet", &target]) {
+                found.extend(parse_history(&self.run(
+                    &root,
+                    &["log", "-z", format, "--max-count=1", oid.trim(), "--"],
+                )?));
+            }
+        }
+        let mut seen = std::collections::HashSet::new();
+        found.retain(|commit| seen.insert(commit.oid.clone()));
+        found.sort_by(|a, b| b.date.cmp(&a.date));
+        found.truncate(200);
+        Ok(found)
+    }
+
+    /// Local tags on the current branch's history that its remote lacks, so a
+    /// push can send them like GitHub Desktop sends tags it created. Asks the
+    /// remote (`ls-remote`) without ever prompting for credentials.
+    pub fn unpushed_tags(&self, path: &str) -> Result<Vec<String>> {
+        let root = self.root(path)?;
+        let snapshot = self.snapshot(path)?;
+        let Some(remote) = Self::upstream_parts(&snapshot)
+            .map(|(remote, _)| remote)
+            .or_else(|| snapshot.remotes.iter().find(|r| *r == "origin").cloned())
+        else {
+            return Ok(vec![]);
+        };
+        let local = self.text(
+            &root,
+            &[
+                "for-each-ref",
+                "--merged=HEAD",
+                "--format=%(refname:strip=2)",
+                "refs/tags",
+            ],
+        )?;
+        if local.trim().is_empty() {
+            return Ok(vec![]);
+        }
+        let listed = self.run_with_input_and_index(
+            &root,
+            &["ls-remote", "--tags", "--refs", &remote],
+            None,
+            None,
+            false,
+            &[],
+        )?;
+        let remote_tags: std::collections::HashSet<&str> = std::str::from_utf8(&listed)
+            .unwrap_or_default()
+            .lines()
+            .filter_map(|line| line.split('\t').nth(1)?.strip_prefix("refs/tags/"))
+            .collect();
+        Ok(local
+            .lines()
+            .filter(|tag| !tag.is_empty() && !remote_tags.contains(tag))
+            .map(str::to_owned)
+            .collect())
+    }
+
     /// Compare `head` with `base` like a pull request would: the commits each
     /// has that the other lacks, and the files `head` changed since they forked.
     pub fn compare(&self, path: &str, base: &str, head: &str) -> Result<Comparison> {
@@ -1040,13 +1131,24 @@ impl GitService {
             return self.worktree_remove(&root, value);
         }
         if request.action == "rebase_interactive" {
-            return self.rebase_interactive(&root, &snapshot, start.unwrap_or(""), &request.plan);
+            return self.rebase_interactive(
+                &root,
+                &snapshot,
+                start.unwrap_or(""),
+                &request.plan,
+                request.force,
+            );
         }
         if request.action == "push_force_lease" {
             return self.push_force_lease(&root, &snapshot, start.unwrap_or(""));
         }
         if request.action == "commit_reword" {
-            return self.reword(&root, value, request.target.as_deref().unwrap_or(""));
+            return self.reword(
+                &root,
+                value,
+                request.target.as_deref().unwrap_or(""),
+                request.force,
+            );
         }
         if request.action == "merge_squash" {
             return self.merge_squash(&root, &snapshot, value);
@@ -1277,7 +1379,25 @@ impl GitService {
                 vec!["tag", "-d", value]
             }
             // Check out every submodule at the commit the repository records.
-            "submodule_update" => vec!["submodule", "update", "--init", "--recursive"],
+            "submodule_update" => {
+                let mut args = vec!["submodule", "update", "--init", "--recursive"];
+                if !value.is_empty() {
+                    // One submodule: it must be one Git lists for this repository.
+                    if !self
+                        .linked(path)?
+                        .submodules
+                        .iter()
+                        .any(|item| item.path == value)
+                    {
+                        return Err(AppError::new(
+                            "invalid_request",
+                            "Choose a submodule of this repository.",
+                        ));
+                    }
+                    args.extend(["--", value]);
+                }
+                args
+            }
             // Download the large files for the checked-out commit.
             "lfs_pull" => vec!["lfs", "pull"],
             "fetch" => {
@@ -1397,7 +1517,8 @@ impl GitService {
                     .map_err(|_| {
                         AppError::new("invalid_ref", "Choose an existing branch to rebase onto.")
                     })?;
-                vec!["rebase", value]
+                // Keep merge commits instead of flattening them.
+                vec!["rebase", "--rebase-merges", value]
             }
             "mergetool" => {
                 if !files.iter().all(|p| {
@@ -1637,6 +1758,7 @@ impl GitService {
         snapshot: &Snapshot,
         base: &str,
         plan: &[RebaseStep],
+        allow_pushed: bool,
     ) -> Result<String> {
         validate_oid(base)?;
         let invalid = |message: &str| Err(AppError::new("invalid_request", message));
@@ -1656,23 +1778,25 @@ impl GitService {
             return invalid("Choose a commit from the current branch's history.");
         }
         let range = format!("{base}..HEAD");
-        let commits: Vec<String> = self
-            .text(root, &["rev-list", "--reverse", "--topo-order", &range])?
+        let merges: Vec<String> = self
+            .text(root, &["rev-list", "--merges", "--first-parent", &range])?
             .lines()
             .map(str::to_owned)
             .collect();
-        if !self
-            .text(root, &["rev-list", "--merges", &range])?
-            .trim()
-            .is_empty()
-        {
-            return invalid("Commits that include merges cannot be rewritten in GitKitten.");
+        // With merges, the plan covers the branch's own line (first parents);
+        // the merged-in commits are replayed as they are, merges included.
+        let mut list = vec!["rev-list", "--reverse", "--topo-order"];
+        if !merges.is_empty() {
+            list.push("--first-parent");
         }
+        list.push(&range);
+        let commits: Vec<String> = self.text(root, &list)?.lines().map(str::to_owned).collect();
+        let all = self.text(root, &["rev-list", "--count", &range])?;
         let unpushed = self.text(root, &["rev-list", "--count", &range, "--not", "--remotes"])?;
-        if unpushed.trim() != commits.len().to_string() {
+        if all.trim() != unpushed.trim() && !allow_pushed {
             return Err(AppError::new(
                 "already_pushed",
-                "Some of these commits have already been pushed. Rewriting them would change history others may have.",
+                "Some of these commits have already been pushed. Rewriting them changes shared history; confirm to continue, then force push.",
             ));
         }
         let mut planned: Vec<&str> = plan.iter().map(|step| step.oid.as_str()).collect();
@@ -1684,6 +1808,18 @@ impl GitService {
                 "stale_request",
                 "The branch changed since you opened this. Close it and try again.",
             ));
+        }
+        if !merges.is_empty() {
+            let order: Vec<&str> = plan.iter().map(|step| step.oid.as_str()).collect();
+            if order != commits.iter().map(String::as_str).collect::<Vec<_>>() {
+                return invalid("Commits cannot be reordered across a merge. Keep their order.");
+            }
+            if plan
+                .iter()
+                .any(|step| merges.contains(&step.oid) && step.action != "pick")
+            {
+                return invalid("Merge commits can only be kept.");
+            }
         }
         let mut kept = false;
         let mut todo = String::new();
@@ -1701,6 +1837,32 @@ impl GitService {
         }
         if !kept {
             return invalid("Keep at least one commit.");
+        }
+        if !merges.is_empty() {
+            // Let Git write the merge-preserving todo, then change only the verbs
+            // of the commits the plan names: `oid action` pairs from checked IDs.
+            let changes: String = plan
+                .iter()
+                .filter(|step| step.action != "pick")
+                .map(|step| format!("{} {} ", step.oid, step.action))
+                .collect();
+            return self
+                .run_with_env(
+                    root,
+                    &[
+                        "rebase",
+                        "--interactive",
+                        "--rebase-merges",
+                        "--no-autosquash",
+                        base,
+                    ],
+                    None,
+                    &[
+                        ("GIT_SEQUENCE_EDITOR", MERGE_TODO_EDITOR),
+                        ("GITKITTEN_REBASE_CHANGES", &changes),
+                    ],
+                )
+                .map(|output| String::from_utf8_lossy(&output).into_owned());
         }
         // Git runs the sequence editor through its shell with the todo file as
         // $1. This fixed script only copies the plan, built above from checked
@@ -1799,7 +1961,7 @@ impl GitService {
     /// and every later commit descending from it are recreated with the same
     /// trees, parents (rewritten), authors and messages, so the index and working
     /// tree are untouched; only the branch moves, guarded by its old value.
-    fn reword(&self, root: &Path, oid: &str, message: &str) -> Result<String> {
+    fn reword(&self, root: &Path, oid: &str, message: &str, allow_pushed: bool) -> Result<String> {
         validate_oid(oid)?;
         if message.trim().is_empty() {
             return Err(AppError::new(
@@ -1834,10 +1996,10 @@ impl GitService {
                 "refs/remotes",
             ],
         )?;
-        if !pushed.is_empty() {
+        if !pushed.is_empty() && !allow_pushed {
             return Err(AppError::new(
                 "already_pushed",
-                "This commit has already been pushed. Changing its message would rewrite shared history.",
+                "This commit has already been pushed. Changing its message rewrites shared history; confirm to continue, then force push.",
             ));
         }
         let range = format!("{oid}..HEAD");
@@ -2210,6 +2372,10 @@ pub struct Snapshot {
     /// Git LFS stores them.
     pub large_files: Vec<LargeFile>,
 }
+/// A fixed sequence editor for merge-preserving rewrites: in Git's todo ($1),
+/// a `pick` whose abbreviated ID starts one of the full IDs in
+/// `$GITKITTEN_REBASE_CHANGES` (pairs of ID and verb) gets that verb.
+const MERGE_TODO_EDITOR: &str = r#"f() { awk -v changes="$GITKITTEN_REBASE_CHANGES" 'BEGIN { n = split(changes, item, " "); for (i = 1; i < n; i += 2) verb[item[i]] = item[i + 1] } $1 == "pick" { for (oid in verb) if (index(oid, $2) == 1) { $1 = verb[oid]; break } } { print }' "$1" > "$1.gitkitten" && mv "$1.gitkitten" "$1"; }; f"#;
 /// GitHub warns about files over 50 MB and rejects pushes with files over 100 MB.
 pub const LARGE_FILE_WARNING: u64 = 50 * 1024 * 1024;
 #[derive(Debug, Serialize)]
@@ -3607,7 +3773,10 @@ b
         git.mutate(path, request("commit", Some("hello"), &[]))
             .unwrap();
         let head = git.text(dir.path(), &["rev-parse", "HEAD"]).unwrap();
-        assert_eq!(git.snapshot(path).unwrap().unpushed, [head.clone()]);
+        assert_eq!(
+            git.snapshot(path).unwrap().unpushed,
+            std::slice::from_ref(&head)
+        );
         git.mutate(path, request("push", Some("origin"), &[]))
             .unwrap();
         git.mutate(path, request("fetch", None, &[])).unwrap();
@@ -3676,6 +3845,159 @@ b
         assert!(dir.path().join("b").exists());
         assert!(!dir.path().join("d").exists());
         assert!(git.snapshot(path).unwrap().operation.is_none());
+    }
+
+    #[test]
+    fn rewrites_keep_merges_and_pushed_history_needs_confirmation() {
+        let (dir, git) = repo();
+        let path = dir.path().to_str().unwrap();
+        let commit = |file: &str, text: &str| {
+            std::fs::write(dir.path().join(file), text).unwrap();
+            git.run(dir.path(), &["add", file]).unwrap();
+            git.run(dir.path(), &["commit", "-m", text]).unwrap();
+            git.text(dir.path(), &["rev-parse", "HEAD"]).unwrap()
+        };
+        let base = commit("base", "base");
+        let a = commit("a", "add a");
+        git.run(dir.path(), &["checkout", "-b", "side"]).unwrap();
+        commit("s", "side work");
+        git.run(dir.path(), &["checkout", "main"]).unwrap();
+        let b = commit("b", "add b");
+        git.run(
+            dir.path(),
+            &["merge", "--no-ff", "-m", "merge side", "side"],
+        )
+        .unwrap();
+        let merge = git.text(dir.path(), &["rev-parse", "HEAD"]).unwrap();
+        let c = commit("c", "add c");
+        let step = |action: &str, oid: &str| RebaseStep {
+            action: action.into(),
+            oid: oid.into(),
+        };
+        let rewrite = |plan: Vec<RebaseStep>, force: bool| {
+            let mut request = request("rebase_interactive", None, &[]);
+            request.base = Some(base.clone());
+            request.plan = plan;
+            request.force = force;
+            git.mutate(path, request)
+        };
+        // Across a merge the order is fixed and the merge is always kept.
+        assert!(rewrite(
+            vec![
+                step("pick", &b),
+                step("pick", &a),
+                step("pick", &merge),
+                step("pick", &c)
+            ],
+            false
+        )
+        .is_err());
+        assert!(rewrite(
+            vec![
+                step("pick", &a),
+                step("pick", &b),
+                step("drop", &merge),
+                step("pick", &c)
+            ],
+            false
+        )
+        .is_err());
+        rewrite(
+            vec![
+                step("pick", &a),
+                step("fixup", &b),
+                step("pick", &merge),
+                step("drop", &c),
+            ],
+            false,
+        )
+        .unwrap();
+        let log = git
+            .text(
+                dir.path(),
+                &[
+                    "log",
+                    "--format=%s",
+                    "--first-parent",
+                    &format!("{base}..HEAD"),
+                ],
+            )
+            .unwrap();
+        assert_eq!(log.lines().collect::<Vec<_>>(), ["merge side", "add a"]);
+        assert_eq!(
+            git.text(dir.path(), &["rev-list", "--merges", "--count", "HEAD"])
+                .unwrap(),
+            "1"
+        );
+        assert!(dir.path().join("s").exists() && dir.path().join("b").exists());
+        assert!(!dir.path().join("c").exists());
+
+        // Pushed commits need the user's confirmation.
+        let remote = tempfile::tempdir().unwrap();
+        git.run(remote.path(), &["init", "--bare"]).unwrap();
+        let url = remote.path().to_str().unwrap();
+        git.run(dir.path(), &["remote", "add", "origin", url])
+            .unwrap();
+        git.run(dir.path(), &["push", "-u", "origin", "main"])
+            .unwrap();
+        let tip = git.text(dir.path(), &["rev-parse", "HEAD"]).unwrap();
+        let line: Vec<String> = git
+            .text(
+                dir.path(),
+                &[
+                    "rev-list",
+                    "--reverse",
+                    "--first-parent",
+                    &format!("{base}..HEAD"),
+                ],
+            )
+            .unwrap()
+            .lines()
+            .map(str::to_owned)
+            .collect();
+        let plan = || vec![step("pick", &line[0]), step("pick", &line[1])];
+        assert_eq!(rewrite(plan(), false).unwrap_err().code, "already_pushed");
+        // Keeping everything as it was is allowed once confirmed.
+        rewrite(plan(), true).unwrap();
+        assert_eq!(git.text(dir.path(), &["rev-parse", "HEAD"]).unwrap(), tip);
+    }
+
+    #[test]
+    fn updates_one_submodule_searches_history_and_finds_unpushed_tags() {
+        let (dir, git) = repo();
+        let path = dir.path().to_str().unwrap();
+        std::fs::write(dir.path().join("cat"), "hello").unwrap();
+        git.run(dir.path(), &["add", "cat"]).unwrap();
+        git.run(dir.path(), &["commit", "-m", "Feed the cat"])
+            .unwrap();
+        git.run(
+            dir.path(),
+            &["commit", "--allow-empty", "-m", "Walk the dog"],
+        )
+        .unwrap();
+        let found = git.search_history(path, "FEED").unwrap();
+        assert_eq!(found.len(), 1);
+        assert_eq!(found[0].subject, "Feed the cat");
+        let oid = found[0].oid.clone();
+        assert_eq!(git.search_history(path, &oid[..8]).unwrap()[0].oid, oid);
+        assert!(git.search_history(path, "").unwrap().is_empty());
+
+        // Tags on the branch that the remote lacks.
+        let remote = tempfile::tempdir().unwrap();
+        git.run(remote.path(), &["init", "--bare"]).unwrap();
+        let url = remote.path().to_str().unwrap();
+        git.run(dir.path(), &["remote", "add", "origin", url])
+            .unwrap();
+        git.run(dir.path(), &["tag", "v1", &oid]).unwrap();
+        git.run(dir.path(), &["tag", "v2"]).unwrap();
+        git.run(dir.path(), &["push", "-u", "origin", "main", "v1"])
+            .unwrap();
+        assert_eq!(git.unpushed_tags(path).unwrap(), ["v2"]);
+
+        // A submodule that is not one of this repository's is refused.
+        let mut one = request("submodule_update", Some("not-a-submodule"), &[]);
+        one.value = Some("not-a-submodule".into());
+        assert!(git.mutate(path, one).is_err());
     }
 
     #[test]
@@ -4211,6 +4533,20 @@ b
         // The old commit is no longer on the branch, and messages are required.
         assert_eq!(reword(&second, "x").unwrap_err().code, "invalid_request");
         assert_eq!(reword(&head(), "  ").unwrap_err().code, "invalid_request");
+
+        // Confirmed, a pushed commit can be reworded too; the branch then
+        // diverges from its upstream until it is force pushed.
+        let mut confirmed = request("commit_reword", Some(&first), &[]);
+        confirmed.target = Some("one, reworded".into());
+        confirmed.force = true;
+        git.mutate(path, confirmed).unwrap();
+        assert_eq!(
+            git.text(dir.path(), &["log", "--format=%s", "HEAD~2", "-1"])
+                .unwrap(),
+            "one, reworded"
+        );
+        let snapshot = git.snapshot(path).unwrap();
+        assert_eq!((snapshot.ahead, snapshot.behind), (3, 1));
     }
     #[test]
     fn amends_the_unpushed_tip_and_resets_to_earlier_commits() {

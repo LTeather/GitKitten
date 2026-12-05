@@ -32,7 +32,15 @@ export function installSandbox() {
   const repoAt = (path: unknown) => {
     const key = String(path ?? '');
     const match = [...repos.keys()].find((root) => key === root || key.startsWith(`${root}/`));
-    return match ? repos.get(match)! : fail(`fatal: not a git repository: ${key}`);
+    if (match) return repos.get(match)!;
+    // A linked worktree opens as its own checkout of the same repository.
+    const owner = [...repos.values()].find((repo) =>
+      repo.worktrees.some((item) => item.path === key),
+    );
+    if (!owner) return fail(`fatal: not a git repository: ${key}`);
+    const linked = owner.openWorktree(key);
+    repos.set(key, linked);
+    return linked;
   };
   const requireSignIn = () => {
     if (!signedIn) fail('Connect GitHub in Settings.', 'github_signed_out');
@@ -119,6 +127,10 @@ export function installSandbox() {
           return repoAt(args.path).compare(String(args.base), String(args.head));
         case 'linked':
           return repoAt(args.path).linked();
+        case 'search_history':
+          return repoAt(args.path).search(String(args.query ?? ''));
+        case 'unpushed_tags':
+          return repoAt(args.path).unpushedTags();
         case 'signing':
           return signing;
         case 'save_signing': {

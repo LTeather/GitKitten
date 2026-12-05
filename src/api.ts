@@ -97,6 +97,11 @@ export const api = {
   /** The author's GitHub avatar and whether GitHub verified the signature. */
   commitGitHub: (owner: string, repo: string, oid: string) =>
     invoke<CommitGitHub>('commit_github', { owner, repo, oid }),
+  /** Commits anywhere in history matching a message, author or ID, newest first. */
+  searchHistory: (path: string, query: string) =>
+    invoke<Commit[]>('search_history', { path, query }),
+  /** Tags on the current branch's history that its remote does not have. */
+  unpushedTags: (path: string) => invoke<string[]>('unpushed_tags', { path }),
   /** CI check runs and commit statuses for one commit. */
   githubChecks: (owner: string, repo: string, sha: string) =>
     invoke<Check[]>('github_checks', { owner, repo, sha }),

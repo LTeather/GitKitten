@@ -241,7 +241,7 @@ describe('commit menu', () => {
     ).toMatch(/already the latest/);
   });
 
-  it('edits messages of unpushed commits in the current branch only', () => {
+  it('edits messages of commits in the current branch only, pushed ones too', () => {
     const a = actions();
     const edit = (index: number, snapshot = demoSnapshot) =>
       find(commitMenu(commit(index), snapshot, false, a, demoCommits), 'Edit message…');
@@ -250,7 +250,8 @@ describe('commit menu', () => {
     expect(edit(0).disabled).toBeFalsy();
     edit(1).onSelect();
     expect(a.rewordCommit).toHaveBeenCalledWith(commit(1));
-    expect(edit(2).disabled).toMatch(/already been pushed/);
+    // Pushed commits can be edited; the dialog asks for confirmation.
+    expect(edit(2).disabled).toBeFalsy();
     const detached = {
       ...demoSnapshot,
       references: demoSnapshot.references.map((ref) => ({ ...ref, current: false })),

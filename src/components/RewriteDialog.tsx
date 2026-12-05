@@ -2,6 +2,7 @@ import { useState, type FormEvent } from 'react';
 import { ArrowDown, ArrowUp } from 'lucide-react';
 import type { Commit, Mutation } from '../types';
 import { Modal } from './Modal';
+import { PushedWarning } from './RewordDialog';
 import { planProblem, type RewriteAction } from '../workflows';
 
 type Step = RewriteAction;
@@ -18,9 +19,11 @@ const ACTIONS: { value: Step; label: string }[] = [
 ];
 
 interface Props {
-  /** The commits to rewrite, oldest first; all unpushed and merge-free. */
+  /** The commits to rewrite, oldest first, along the first-parent line. */
   commits: Commit[];
   branch: string;
+  /** How many of the commits a remote branch already has. */
+  pushed?: number;
   busy: boolean;
   onMutate: (request: Mutation) => Promise<boolean>;
   onClose: () => void;
@@ -30,7 +33,10 @@ interface Props {
  * Interactive rebase: keep, squash, fixup or drop each commit and reorder
  * them. The list runs oldest first, like Git's own todo list.
  */
-export function RewriteDialog({ commits, branch, busy, onMutate, onClose }: Props) {
+export function RewriteDialog({ commits, branch, pushed = 0, busy, onMutate, onClose }: Props) {
+  const [confirmed, setConfirmed] = useState(false);
+  // Across a merge Git keeps the order; merges themselves are always kept.
+  const hasMerges = commits.some((commit) => commit.parents.length > 1);
   const [rows, setRows] = useState<Row[]>(() =>
     commits.map((commit) => ({ commit, action: 'pick' })),
   );
@@ -47,9 +53,10 @@ export function RewriteDialog({ commits, branch, busy, onMutate, onClose }: Prop
   }
   async function submit(event: FormEvent) {
     event.preventDefault();
-    if (problem || !changed) return;
+    if (problem || !changed || (pushed > 0 && !confirmed)) return;
     const done = await onMutate({
       action: 'rebase_interactive',
+      ...(pushed > 0 ? { force: true } : {}),
       base: commits[0].parents[0],
       plan: rows.map((row) => ({ action: row.action, oid: row.commit.oid })),
     });
@@ -62,6 +69,8 @@ export function RewriteDialog({ commits, branch, busy, onMutate, onClose }: Prop
         <p className="rewrite-help">
           Oldest first. Squash keeps both messages; fixup keeps only the message above. Your commits
           get new IDs; if a step conflicts, resolve it and continue, or abort to undo everything.
+          {hasMerges &&
+            ' Merge commits are kept with what they merged, so commits keep their order here.'}
         </p>
         <ol className="rewrite-list" aria-label="Commits to rewrite">
           {rows.map((row, index) => (
@@ -69,6 +78,7 @@ export function RewriteDialog({ commits, branch, busy, onMutate, onClose }: Prop
               <select
                 aria-label={`Action for ${row.commit.subject}`}
                 value={row.action}
+                disabled={row.commit.parents.length > 1}
                 onChange={(event) =>
                   setRows((current) =>
                     current.map((item, i) =>
@@ -88,7 +98,7 @@ export function RewriteDialog({ commits, branch, busy, onMutate, onClose }: Prop
               <button
                 type="button"
                 aria-label={`Move ${row.commit.subject} up`}
-                disabled={index === 0}
+                disabled={hasMerges || index === 0}
                 onClick={() => move(index, -1)}
               >
                 <ArrowUp size={13} />
@@ -96,7 +106,7 @@ export function RewriteDialog({ commits, branch, busy, onMutate, onClose }: Prop
               <button
                 type="button"
                 aria-label={`Move ${row.commit.subject} down`}
-                disabled={index === rows.length - 1}
+                disabled={hasMerges || index === rows.length - 1}
                 onClick={() => move(index, 1)}
               >
                 <ArrowDown size={13} />
@@ -104,6 +114,9 @@ export function RewriteDialog({ commits, branch, busy, onMutate, onClose }: Prop
             </li>
           ))}
         </ol>
+        {pushed > 0 && (
+          <PushedWarning confirmed={confirmed} onConfirm={setConfirmed} count={pushed} />
+        )}
         {problem && (
           <p className="pr-blocker" role="alert">
             {problem}
@@ -113,7 +126,10 @@ export function RewriteDialog({ commits, branch, busy, onMutate, onClose }: Prop
           <button type="button" disabled={busy} onClick={onClose}>
             Cancel
           </button>
-          <button className="primary" disabled={busy || !!problem || !changed}>
+          <button
+            className="primary"
+            disabled={busy || !!problem || !changed || (pushed > 0 && !confirmed)}
+          >
             {busy ? 'Working…' : 'Rewrite commits'}
           </button>
         </div>

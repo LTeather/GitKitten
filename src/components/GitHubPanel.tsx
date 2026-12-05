@@ -10,6 +10,7 @@ import { api } from '../api';
 import type { GitHubRemote, GitHubRepository, PullRequest } from '../github';
 import { errorMessage, type Snapshot } from '../types';
 import { PullRequestCreate } from './PullRequestCreate';
+import { ChecksBadge } from './ChecksBadge';
 import { PullRequestDetail } from './PullRequestDetail';
 
 interface Repository {
@@ -234,7 +235,8 @@ export function GitHubPanel({
               </button>
               <p>
                 #{pr.number} · {pr.user.login} · {pr.draft ? 'Draft' : 'Open'} ·{' '}
-                {new Date(pr.updated_at).toLocaleDateString()}
+                {new Date(pr.updated_at).toLocaleDateString()}{' '}
+                <ChecksBadge remote={remote} sha={pr.head.sha} />
               </p>
               {selected === pr.number && remote && (
                 <>

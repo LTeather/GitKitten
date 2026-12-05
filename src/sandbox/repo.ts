@@ -178,6 +178,31 @@ export class SandboxRepo {
     public user: Person,
   ) {}
 
+  /**
+   * Open one of this repository's linked worktrees: its own checkout and
+   * working files, sharing branches, tags and remotes with this one.
+   */
+  openWorktree(path: string): SandboxRepo {
+    const entry =
+      this.worktrees.find((item) => item.path === path) ??
+      fail(`fatal: not a git repository: ${path}`);
+    const linked = new SandboxRepo(path, this.store, this.user);
+    linked.refs = this.refs;
+    linked.upstreams = this.upstreams;
+    linked.remote = this.remote;
+    linked.otherRemotes = this.otherRemotes;
+    linked.resolveRemote = this.resolveRemote;
+    linked.mainWorktree = this;
+    linked.head = { branch: entry.branch };
+    const oid = this.refs.get(`refs/heads/${entry.branch}`);
+    const tree = oid ? this.store.get(oid).tree : {};
+    linked.index = { ...tree };
+    linked.worktree = { ...tree };
+    return linked;
+  }
+  /** For a linked worktree, the repository it was added from. */
+  mainWorktree: SandboxRepo | null = null;
+
   // ----- reading -----------------------------------------------------------
 
   headOid(): string | null {
@@ -349,8 +374,56 @@ export class SandboxRepo {
       }));
   }
 
+  /**
+   * Like git log --fixed-strings --grep/--author over every ref, plus an
+   * abbreviated commit ID: matches beyond the loaded history, newest first.
+   */
+  search(query: string): Commit[] {
+    const needle = query.trim().toLowerCase();
+    if (!needle) return [];
+    const all = this.history(Number.MAX_SAFE_INTEGER);
+    const id = /^[0-9a-f]{4,40}$/.test(needle);
+    return all
+      .filter((commit) => {
+        const stored = this.store.get(commit.oid);
+        return (
+          stored.message.toLowerCase().includes(needle) ||
+          commit.author.toLowerCase().includes(needle) ||
+          commit.email.toLowerCase().includes(needle) ||
+          (id && commit.oid.startsWith(needle))
+        );
+      })
+      .slice(0, 200);
+  }
+
+  /** Tags on commits HEAD contains that origin does not have, by name. */
+  unpushedTags(): string[] {
+    if (!this.remote) return [];
+    const head = this.headOid();
+    if (!head) return [];
+    const reachable = new Set(this.store.ancestors(head));
+    const remoteTags = this.remote.tags ?? new Map<string, string>();
+    return [...this.refs]
+      .filter(([name, oid]) => name.startsWith('refs/tags/') && reachable.has(oid))
+      .map(([name]) => name.slice('refs/tags/'.length))
+      .filter((name) => !remoteTags.has(name))
+      .sort();
+  }
+
   /** Worktrees (this one first), with no submodules or LFS in the sandbox. */
   linked(): Linked {
+    // A linked worktree lists the same worktrees as the repository it came from.
+    if (this.mainWorktree) {
+      const listed = this.mainWorktree.linked();
+      return {
+        ...listed,
+        worktrees: listed.worktrees.map((worktree) => ({
+          ...worktree,
+          ...(worktree.path === this.root ? { head: this.headOid(), branch: this.branch() } : {}),
+          current: worktree.path === this.root,
+        })),
+      };
+    }
     const head = this.headOid();
     return {
       worktrees: [
@@ -583,10 +656,11 @@ export class SandboxRepo {
         );
   }
   /**
-   * Give an unpushed commit on the current branch a new message, recreating it
-   * and every later commit descending from it with the same trees and authors.
+   * Give a commit on the current branch a new message, recreating it and every
+   * later commit descending from it with the same trees and authors. A pushed
+   * commit needs `allowPushed`, the user's confirmation.
    */
-  private reword(oid: string, message: string) {
+  private reword(oid: string, message: string, allowPushed = false) {
     if (!/^[0-9a-f]{40}$/.test(oid)) fail('Expected a full commit object ID', 'invalid_oid');
     if (!message.trim()) fail('A commit message is required.', 'invalid_request');
     const branch =
@@ -594,12 +668,13 @@ export class SandboxRepo {
     const head = this.headOid() ?? fail('fatal: You have no commits yet.');
     if (!this.store.isAncestor(oid, head))
       fail("Choose a commit from the current branch's history.", 'invalid_request');
-    for (const [name, tip] of this.refs)
-      if (name.startsWith('refs/remotes/') && this.store.isAncestor(oid, tip))
-        fail(
-          'This commit has already been pushed. Changing its message would rewrite shared history.',
-          'already_pushed',
-        );
+    if (!allowPushed)
+      for (const [name, tip] of this.refs)
+        if (name.startsWith('refs/remotes/') && this.store.isAncestor(oid, tip))
+          fail(
+            'This commit has already been pushed. Changing its message rewrites shared history; confirm to continue, then force push.',
+            'already_pushed',
+          );
     // Commits between it and the tip that descend from it, parents first.
     const later = this.store.only(head, oid).filter((commit) => this.store.isAncestor(oid, commit));
     const rewritten = new Map<string, string>();
@@ -627,7 +702,7 @@ export class SandboxRepo {
    * replaying them in `plan`'s order. The sandbox refuses an order that would
    * conflict rather than stopping halfway.
    */
-  private rewrite(base: string, plan: NonNullable<Mutation['plan']>) {
+  private rewrite(base: string, plan: NonNullable<Mutation['plan']>, allowPushed = false) {
     if (!/^[0-9a-f]{40}$/.test(base)) fail('Expected a full commit object ID', 'invalid_oid');
     const branch =
       this.branch() ?? fail('Check out a branch before rewriting its commits.', 'invalid_request');
@@ -636,18 +711,22 @@ export class SandboxRepo {
     const head = this.headOid() ?? fail('fatal: You have no commits yet.');
     if (!this.store.isAncestor(base, head))
       fail("Choose a commit from the current branch's history.", 'invalid_request');
-    const commits = this.store.only(head, base);
-    if (commits.some((oid) => this.store.get(oid).parents.length > 1))
-      fail('Commits that include merges cannot be rewritten in GitKitten.', 'invalid_request');
-    for (const [name, tip] of this.refs)
-      if (
-        name.startsWith('refs/remotes/') &&
-        commits.some((oid) => this.store.isAncestor(oid, tip))
-      )
-        fail(
-          'Some of these commits have already been pushed. Rewriting them would change history others may have.',
-          'already_pushed',
-        );
+    const all = this.store.only(head, base);
+    const merges = all.filter((oid) => this.store.get(oid).parents.length > 1);
+    const commits = merges.length ? this.firstParentLine(head, base) : all;
+    if (!allowPushed)
+      for (const [name, tip] of this.refs)
+        if (name.startsWith('refs/remotes/') && all.some((oid) => this.store.isAncestor(oid, tip)))
+          fail(
+            'Some of these commits have already been pushed. Rewriting them changes shared history; confirm to continue, then force push.',
+            'already_pushed',
+          );
+    if (merges.length) {
+      if (plan.map((step) => step.oid).join() !== commits.join())
+        fail('Commits cannot be reordered across a merge. Keep their order.', 'invalid_request');
+      if (plan.some((step) => merges.includes(step.oid) && step.action !== 'pick'))
+        fail('Merge commits can only be kept.', 'invalid_request');
+    }
     const planned = plan.map((step) => step.oid).sort();
     if (!commits.length || planned.join() !== [...commits].sort().join())
       fail('The branch changed since you opened this. Close it and try again.', 'stale_request');
@@ -669,7 +748,7 @@ export class SandboxRepo {
         tip = this.store.create(
           picked.tree,
           commit.message,
-          [tip],
+          [tip, ...commit.parents.slice(1)],
           { name: commit.author, email: commit.email },
           commit.date,
         );
@@ -757,6 +836,17 @@ ${commit.message.trimEnd()}
     return `Switched to branch '${branch}'`;
   }
 
+  /** First-parent commits from `tip` back to (not including) `base`'s history, oldest first. */
+  private firstParentLine(tip: string, base: string): string[] {
+    const outside = new Set(this.store.only(tip, base));
+    const line: string[] = [];
+    for (let oid: string | undefined = tip; oid && outside.has(oid); ) {
+      line.push(oid);
+      oid = this.store.get(oid).parents[0];
+    }
+    return line.reverse();
+  }
+
   private continueRebase(op: Extract<Operation, { kind: 'rebase' }>): string {
     while (op.todo.length) {
       const oid = op.todo.shift()!;
@@ -768,9 +858,10 @@ ${commit.message.trimEnd()}
         `error: could not apply ${short(oid)}... ${subject(commit.message)}`,
       );
       if (conflict) fail(conflict);
-      // Commits whose changes are already present are dropped, as Git does.
-      if (!sameTree(result.tree, this.headTree()))
-        this.commit(result.tree, commit.message, [this.headOid()!], {
+      // Commits whose changes are already present are dropped, as Git does;
+      // merges are always kept.
+      if (commit.parents.length > 1 || !sameTree(result.tree, this.headTree()))
+        this.commit(result.tree, commit.message, [this.headOid()!, ...commit.parents.slice(1)], {
           name: commit.author,
           email: commit.email,
         });
@@ -1131,6 +1222,8 @@ ${commit.message.trimEnd()}
       case 'checkout':
         return this.switchTo(value.replace(/^refs\/heads\//, ''));
       case 'worktree_add': {
+        // Linked worktrees all belong to the main one, like Git's worktree list.
+        if (this.mainWorktree) return this.mainWorktree.mutate(request);
         const branch = request.target ?? '';
         if (!value.startsWith('/')) fail('Choose a folder for the worktree.', 'invalid_path');
         if (value === this.root || this.worktrees.some((item) => item.path === value))
@@ -1145,6 +1238,7 @@ ${commit.message.trimEnd()}
         return `Preparing worktree (checking out '${branch}')`;
       }
       case 'worktree_remove': {
+        if (this.mainWorktree && value !== this.root) return this.mainWorktree.mutate(request);
         if (value === this.root)
           fail('The main worktree and the one open here cannot be removed.', 'invalid_request');
         const before = this.worktrees.length;
@@ -1154,12 +1248,15 @@ ${commit.message.trimEnd()}
         return '';
       }
       case 'submodule_update':
+        // The sandbox has no submodules, so a named one is never listed.
+        if (value) fail('Choose a submodule this repository lists.', 'invalid_path');
+        return '';
       case 'lfs_pull':
         return '';
       case 'commit_reword':
-        return this.reword(value, request.target ?? '');
+        return this.reword(value, request.target ?? '', !!request.force);
       case 'rebase_interactive':
-        return this.rewrite(request.base ?? '', request.plan ?? []);
+        return this.rewrite(request.base ?? '', request.plan ?? [], !!request.force);
       case 'push_force_lease': {
         const branch = this.branch() ?? fail('fatal: You are not currently on a branch.');
         const upstream =
@@ -1428,12 +1525,9 @@ error: failed to push some refs`,
         const tip = head();
         if (this.store.isAncestor(onto, tip)) return 'Current branch is up to date.';
         this.requireClean('rebase');
-        const todo = this.store
-          .only(tip, onto)
-          .map((oid) => this.store.get(oid))
-          .filter((commit) => commit.parents.length <= 1)
-          .sort((a, b) => a.date - b.date)
-          .map((commit) => commit.oid);
+        // The branch's own line, oldest first; merges are recreated with the
+        // same merged-in parents, like `git rebase --rebase-merges`.
+        const todo = this.firstParentLine(tip, onto);
         this.operation = { kind: 'rebase', branch, orig: tip, todo, stopped: '' };
         const keep = this.untracked();
         this.head = { detached: onto };

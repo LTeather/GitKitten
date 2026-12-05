@@ -387,6 +387,20 @@ async fn commit_github(
     state.github.commit_github(&owner, &repo, &oid).await
 }
 #[tauri::command]
+async fn search_history(
+    state: State<'_, AppState>,
+    path: String,
+    query: String,
+) -> Result<Vec<git::Commit>> {
+    let git = state.git.clone();
+    blocking(move || git.search_history(&path, &query)).await
+}
+#[tauri::command]
+async fn unpushed_tags(state: State<'_, AppState>, path: String) -> Result<Vec<String>> {
+    let git = state.git.clone();
+    blocking(move || git.unpushed_tags(&path)).await
+}
+#[tauri::command]
 async fn github_checks(
     state: State<'_, AppState>,
     owner: String,
@@ -621,6 +635,8 @@ pub fn run() {
             github_pull,
             commit_github,
             github_checks,
+            search_history,
+            unpushed_tags,
             github_create_repository,
             author_avatars,
             file_action,

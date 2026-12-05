@@ -155,6 +155,10 @@ interface Props {
   onCommitMenu: (commit: Commit, event: MouseEvent<HTMLElement>) => void;
   /** Right-click on a branch or tag label within a row. */
   onRefMenu: (ref: Reference, event: MouseEvent<HTMLElement>) => void;
+  /** Search all of history, beyond the loaded commits. */
+  onSearchAll?: (query: string) => Promise<Commit[]>;
+  /** Show a commit found by searching all of history. */
+  onFound?: (commit: Commit) => void;
 }
 
 export function CommitGraph({
@@ -170,7 +174,12 @@ export function CommitGraph({
   query,
   onCommitMenu,
   onRefMenu,
+  onSearchAll,
+  onFound,
 }: Props) {
+  // Results of searching all history, for the query they answer.
+  const [found, setFound] = useState<{ query: string; commits: Commit[] | null } | null>(null);
+  const results = found?.query === query ? found.commits : undefined;
   const rows = useMemo(() => layoutGraph(commits), [commits]);
   const local = useMemo(() => new Set(unpushed), [unpushed]);
   const scroll = useRef<HTMLDivElement>(null);
@@ -311,6 +320,43 @@ export function CommitGraph({
           >
             Jump to first
           </button>
+          {onSearchAll && (
+            <>
+              {' · '}
+              <button
+                disabled={results === null}
+                onClick={() => {
+                  setFound({ query, commits: null });
+                  void onSearchAll(query)
+                    .then((commits) => setFound({ query, commits }))
+                    .catch(() => setFound(null));
+                }}
+              >
+                {results === null ? 'Searching…' : 'Search all history'}
+              </button>
+            </>
+          )}
+          {results && (
+            <ul className="search-results" aria-label="Matches in all history">
+              {!results.length && <li className="subtle-empty">No commits match.</li>}
+              {results.map((commit) => (
+                <li key={commit.oid}>
+                  <button onClick={() => onFound?.(commit)}>
+                    <code>{commit.oid.slice(0, 7)}</code>
+                    <span>{commit.subject}</span>
+                    <small>
+                      {commit.author} ·{' '}
+                      {new Date(commit.date).toLocaleDateString(undefined, {
+                        year: 'numeric',
+                        month: 'short',
+                        day: 'numeric',
+                      })}
+                    </small>
+                  </button>
+                </li>
+              ))}
+            </ul>
+          )}
         </div>
       )}
       <div
