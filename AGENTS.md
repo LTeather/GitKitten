@@ -5,7 +5,9 @@
 GitKitten is a local-first desktop Git client for Windows, macOS and Linux. The
 frontend uses React 19, TypeScript and Vite; the native backend uses Rust and Tauri 2.
 Use `README.md` for the public overview and `docs/development.md` for build, OAuth
-and release instructions.
+and release instructions. `docs/workflows.md` describes user workflows. The product
+blends GitHub Desktop's focused change workflow with GitKraken's visual graph and
+branch exploration; preserve that direction and GitKitten's own branding.
 
 ## Setup and commands
 
@@ -13,6 +15,10 @@ and release instructions.
   Tauri prerequisites.
 - Install dependencies: `npm ci`.
 - Desktop development: `npm run desktop`.
+- Native packaging on the target OS: `npm run build:windows`, `npm run build:mac`,
+  `npm run build:mac:arm64`, `npm run build:mac:x64`, `npm run build:linux`.
+  `npm run build` builds only the frontend. Desktop development applies
+  `src-tauri/tauri.dev.conf.json`; release builds keep DevTools disabled.
 - Browser preview: `npm run dev`, at `http://127.0.0.1:1420`. Outside Tauri the app
   runs against the in-memory sandbox in `src/sandbox/`, which simulates Git and GitHub
   with sample data. Never give browser mode real Git, filesystem or network access.
@@ -27,30 +33,35 @@ and release instructions.
 
 ## Code map
 
-| Location                                                          | Responsibility                                                 |
-| ----------------------------------------------------------------- | -------------------------------------------------------------- |
-| `src/components/`                                                 | UI panels, dialogs, graph and diff rendering                   |
-| `src/hooks/useRepository.ts`                                      | Repository navigation, refreshes and mutation state            |
-| `src/hooks/useGitHubAuth.ts`                                      | Frontend account lifecycle                                     |
-| `src/hooks/useCommitSelection.ts`, `src/fileSelection.ts`         | File/hunk commit selection and range selection                 |
-| `src/api.ts`, `src/types.ts`                                      | Typed desktop bridge and frontend models                       |
-| `src/graph.ts`, `src/diff.ts`                                     | Pure algorithms with adjacent Vitest tests                     |
-| `src/appearance.ts`, `src/styles/_theme.scss`                     | Theme, accent tokens and semantic colours                      |
-| `src/settingsStore.ts`, `src/session.ts`                          | Serialized settings writes and per-repository view restoration |
-| `src/syntax.ts`, `scripts/file-icons.mjs`                         | Safe syntax tokens and bundled Material file icons             |
-| `src/menus.ts`, `src/sync.ts`, `src/github.ts`                    | Context-menu rules, sync action and PR policies                |
-| `src/sandbox/`                                                    | Simulated Git/GitHub backend for the browser preview           |
-| `src/demo.ts`                                                     | Static sample snapshot used by test fixtures                   |
-| `src-tauri/src/git.rs`                                            | Git execution, parsing and serialized mutations                |
-| `src-tauri/src/github.rs`                                         | GitHub device OAuth, API access and OS-vault storage           |
-| `src-tauri/src/credentials.rs`                                    | Authenticated loopback ASKPASS bridge                          |
-| `src-tauri/src/selected_commit.rs`                                | Temporary-index commits and preservation of unchecked staging  |
-| `src-tauri/src/conflicts.rs`                                      | Conflict reads, stale-content guards and resolution writes     |
-| `src-tauri/src/image_preview.rs`, `src-tauri/src/file_actions.rs` | Bounded image previews and validated file actions              |
-| `src-tauri/src/repository_watch.rs`                               | Debounced repository and linked-worktree watching              |
-| `src-tauri/src/lib.rs`                                            | Tauri commands, settings and service wiring                    |
-| `tests/ui/`                                                       | Playwright interaction tests and mocked desktop IPC            |
-| `scripts/`, `.github/workflows/`                                  | Branding, versioning, updater setup and CI/releases            |
+| Location                                                                | Responsibility                                                 |
+| ----------------------------------------------------------------------- | -------------------------------------------------------------- |
+| `src/components/`                                                       | UI panels, dialogs, graph and diff rendering                   |
+| `src/hooks/useRepository.ts`                                            | Repository navigation, refreshes and mutation state            |
+| `src/hooks/useGitHubAuth.ts`                                            | Frontend account lifecycle                                     |
+| `src/hooks/useCommitSelection.ts`, `src/fileSelection.ts`               | File/hunk/line commit selection and range selection            |
+| `src/hooks/useRemoteStatus.ts`, `src/hooks/useAuthorAvatars.ts`         | Background fetch status and author avatars                     |
+| `src/api.ts`, `src/types.ts`                                            | Typed desktop bridge and frontend models                       |
+| `src/graph.ts`, `src/diff.ts`                                           | Pure algorithms with adjacent Vitest tests                     |
+| `src/appearance.ts`, `src/styles/_theme.scss`                           | Theme, accent tokens and semantic colours                      |
+| `src/styles/main.scss`, `src/styles/_base.scss`, `src/styles/_app.scss` | Single Sass entry point and ordered application styles         |
+| `src/settingsStore.ts`, `src/session.ts`                                | Serialized settings writes and per-repository view restoration |
+| `src/syntax.ts`, `scripts/file-icons.mjs`                               | Safe syntax tokens and bundled Material file icons             |
+| `src/menus.ts`, `src/sync.ts`, `src/github.ts`                          | Context-menu rules, sync action and PR policies                |
+| `src/workflows.ts`, `src/branches.ts`, `src/dragging.ts`                | Rewrite/publish rules, branch ordering and drag actions        |
+| `src/shortcuts.ts`, `src/editors.ts`, `src/coauthors.ts`                | Keyboard bindings, editor choices and co-author trailers       |
+| `src/productionWebview.ts`, `src/app-version.d.ts`                      | Production browser guards and injected frontend version        |
+| `src/sandbox/`                                                          | Simulated Git/GitHub backend for the browser preview           |
+| `src/demo.ts`                                                           | Static sample snapshot used by test fixtures                   |
+| `src-tauri/src/git.rs`                                                  | Git execution, parsing and serialized mutations                |
+| `src-tauri/src/github.rs`                                               | GitHub device OAuth, API access and OS-vault storage           |
+| `src-tauri/src/credentials.rs`                                          | Authenticated loopback ASKPASS bridge                          |
+| `src-tauri/src/selected_commit.rs`                                      | Temporary-index commits and preservation of unchecked staging  |
+| `src-tauri/src/conflicts.rs`                                            | Conflict reads, stale-content guards and resolution writes     |
+| `src-tauri/src/image_preview.rs`, `src-tauri/src/file_actions.rs`       | Bounded image previews and validated file actions              |
+| `src-tauri/src/repository_watch.rs`                                     | Debounced repository and linked-worktree watching              |
+| `src-tauri/src/lib.rs`                                                  | Tauri commands, settings and service wiring                    |
+| `tests/ui/`                                                             | Playwright interaction tests and mocked desktop IPC            |
+| `scripts/`, `.github/workflows/`                                        | Branding, versioning, updater setup and CI/releases            |
 
 ## Implementation conventions
 
@@ -64,11 +75,14 @@ and release instructions.
   refresh reads and retain debounced filesystem notifications.
 - Preserve request-generation guards so stale asynchronous results cannot replace
   the selected repository, commit or diff.
-- Commit checkboxes choose working-tree files/hunks; they are not a direct view of
+- Commit checkboxes choose working-tree files/hunks/lines; they are not a direct view of
   Git's index. Preserve the temporary-index commit flow, exact excluded-hunk
   validation, index locking and reconciliation of selected paths. Unchecked index
   entries and working files must survive. A commit that succeeds but fails index
   reconciliation must be reported without automatically retrying the commit.
+- Preserve exact hunk and line validation. Line exclusions must keep paired
+  replacements in order; partial discard changes only the working file, leaving
+  the index alone. Never apply a patch derived from stale content.
 - Keep conflict saves guarded against changes since opening. GitHub writes use
   the fixed `github_pull` create/review/merge/comment actions, plus the separate
   `github_create_repository` for publishing; merges must send the reviewed
@@ -79,14 +93,29 @@ and release instructions.
   `push_force_lease`: confirmed, offered only when diverged, leased on the
   remote-tracking commit the user saw (never plain `--force`, never trusting a
   ref a background fetch may have moved) and with `--force-if-includes`.
-  Interactive rebase rewrites only unpushed, merge-free history and builds its
-  todo from validated commit IDs. Preserve existing local PR branches on checkout;
+  Reword/rewrite of pushed history requires the explicit shared-history warning
+  and confirmation; never set `force` silently. Rebase preserves merges. Plans
+  spanning merges keep first-parent order and retain merge commits; all todo
+  entries use validated commit IDs. Preserve existing local PR branches on checkout;
   fetched PR updates remain available through remote refs for an explicit merge.
+- Amend, undo, reset and reword must retain the backend's remote-reachability and
+  expected-HEAD guards. Keep selected-file stashes and stash identity checks,
+  validated remotes/tag operations, worktree restrictions and large-file warnings.
+- Background fetches refresh tracking refs, never pull or rewrite working files.
+  Preserve per-repository mutation locking and the expected OID on force-push
+  requests even when background fetches have moved a remote-tracking ref.
+- Keep full-history search queries literal and bounded. Tag publishing uses
+  explicit validated tag refspecs; never turn a pending-tag push into a broad
+  `--tags` push. Submodule actions must validate paths against listed submodules.
 - Preserve the GitHub sign-in gate across repository entry points and shortcuts.
   Signing out must close the active repository view.
 - Keep OAuth API tokens separate from Git transport credentials. Store tokens in
   the OS vault, never in frontend storage, logs, fixtures or committed files.
   Device OAuth uses a public client ID and no embedded client secret.
+- GitHub Enterprise hosts must be validated and used consistently for API/OAuth,
+  remotes and credential-vault entries. Changing servers requires signing out.
+  Keep refresh-token rotation serialized and secrets in the vault. Inline review
+  comments must use validated diff targets and the reviewed head SHA.
 - Retain preview limits, binary-file handling and the sandbox boundary: the
   sandbox loads only outside Tauri and keeps every change in memory. When a Git or
   GitHub command changes, update its sandbox simulation to match.
@@ -98,6 +127,12 @@ and release instructions.
   in the local view/layout preferences.
 - Syntax previews render token trees as text, never executable HTML. Keep image
   size and repository-path checks, and validate external file actions in Rust.
+- Import styles through `src/styles/main.scss`; preserve the `_base`, `_app`,
+  `_theme` cascade and runtime CSS custom properties. Vite uses Sass and Lightning
+  CSS minification. Keep production webview guards separate from the dev config.
+- Commit-signing settings write global Git configuration; GitKitten must not
+  handle private signing keys. Custom editors must use an absolute executable
+  with the file as an argument, never a shell command.
 
 ## Validation
 
@@ -122,7 +157,7 @@ what was validated and any checks that could not run.
 
 - Keep the README focused on public visitors: what the app does, screenshots,
   installation, getting started and current limitations. Put detailed maintainer
-  instructions in `docs/development.md`.
+  instructions in `docs/development.md` and practical usage in `docs/workflows.md`.
 - Store README screenshots in `docs/images/`, use repository-relative links and
   descriptive alt text, and label demo data. Never publish private repository
   names, account information or credentials in screenshots.
@@ -133,7 +168,8 @@ what was validated and any checks that could not run.
   Vite plugin in `scripts/file-icons.mjs`; do not copy icons or hand-maintain maps.
 - `public/brand/gitkitten-logo.png` is the active artwork source. After intentional
   branding changes, run `npm run brand` to regenerate wordmarks and native icons;
-  the script preserves the source. See `docs/branding.md`.
+  the script preserves the source and also regenerates installer artwork. Use
+  `npm run brand:installer` for only the checked-in NSIS BMPs. See `docs/branding.md`.
 - Do not hand-edit generated build outputs or commit `node_modules/`, `dist/`,
   `src-tauri/target/`, `test-results/` or signing keys.
 

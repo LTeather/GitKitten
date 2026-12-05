@@ -8,7 +8,7 @@
 
 <p align="center">
   A local-first visual Git client for Windows, macOS and Linux.<br>
-  Explore your history, review changes and keep your branches moving.
+  A blend of GitHub Desktop's focused workflow and GitKraken's visual history.
 </p>
 
 <p align="center">
@@ -25,8 +25,12 @@ and account data in these screenshots is invented sample data._
 
 ## Meet GitKitten
 
-GitKitten brings your commit history, branches and working changes into one desktop
-workspace. It runs your installed Git, works with your existing SSH agent or
+GitKitten blends the approachable, change-focused workflow of **GitHub Desktop**
+with the colourful commit graph and branch-oriented exploration of **GitKraken**.
+Your history, branches, working changes and GitHub pull requests share one desktop
+workspace, with GitKitten's own purple kitten identity.
+
+It runs your installed Git, works with your existing SSH agent or
 credential helper, and keeps repository operations on your machine. The interface
 is built with React and TypeScript, backed by Rust and Tauri 2.
 
@@ -39,10 +43,17 @@ is built with React and TypeScript, backed by Rust and Tauri 2.
 | File history and line-by-line blame                                      | Discard single lines or hunks of a change                 | Push and delete tags, and manage remotes             |
 | Amend the last commit or reset to an earlier one while unpushed          | Credit co-authors; GitHub-verified commits are marked     | Stash just the files you choose                      |
 
+Compare branches from their context menu, drag commits onto the current branch to
+cherry-pick, or drag a branch to merge. Worktrees can be added, opened and removed;
+the linked-repository tools also show submodule status and download Git LFS files.
+
 The **Changes** tab puts file selection, filtering and commit messages beside the
 history graph. Switch to **Branches** for local branches, remote references, tags,
 stashes and GitHub. The toolbar offers a searchable branch picker and a sync action
 that changes between publish, pull, push and fetch according to your branch state.
+Background fetches keep the current repository and recent projects' ahead/behind
+counts fresh without pulling changes into your working files. A repository without
+a remote can be published to GitHub from the app.
 
 ### Review exactly what you want to commit
 
@@ -54,12 +65,13 @@ actions, and right-clicking a changed line discards that line or its change. Ope
 editor uses the editor you choose in Settings: VS Code, VS Code Insiders, Cursor or
 another program. Stashes can be previewed before applying, popping or dropping them.
 
-![Dark-mode split diff with syntax highlighting and checkboxes for individual hunks](docs/images/split-diff.png)
+![Dark-mode split diff with syntax highlighting and checkboxes for individual lines and hunks](docs/images/split-diff.png)
 
 ### Keep pull requests in the same workspace
 
-Create a PR from a pushed branch, inspect changed files, submit a review and merge
-using the methods allowed by the repository. GitKitten also checks out PR branches
+Create a PR from a pushed branch, inspect changed files and CI checks, add inline
+comments and replies, submit a review and merge using the methods allowed by the
+repository. GitKitten also checks out PR branches
 and helps continue interrupted merges, rebases, cherry-picks and reverts.
 
 ![GitHub pull request details with review and merge controls in dark mode and the default accent](docs/images/pull-request.png)
@@ -69,6 +81,9 @@ accent presets and a custom accent colour in Settings. GitKitten remembers its
 window layout, recent repositories and per-repository view; a remembered account
 session can reopen the last repository on launch. Updater-enabled builds can check
 for and install new releases from inside the app.
+
+For everyday actions, Settings and shortcuts, see the
+[workflow guide](docs/workflows.md).
 
 ## Getting started
 
@@ -108,6 +123,11 @@ agent or Git credential helper for cloning, fetching and pushing. GitKitten can
 show Git's interactive credential prompts in the app. Your commit identity and
 external merge tool come from your usual Git configuration.
 
+To use GitHub Enterprise Server, sign out, then set your server and its public OAuth
+client ID in **Settings → GitHub account**. The server's OAuth app must have device
+flow enabled. **Settings → Commit signing** configures GPG, SSH or X.509 signing in
+your global Git configuration; signing keys stay in your existing tools.
+
 ## Run from source
 
 Install Node.js 24+, a current stable Rust toolchain (1.94+), Git 2.35+, and the
@@ -127,12 +147,16 @@ npm run dev
 ```
 
 The browser preview is a sandbox: Git and GitHub are simulated in the page with a
-sample project, so you can try file and hunk selection, commits, branches, merges,
-rebases, conflict resolution and pull requests safely. Repository and GitHub actions
+sample project, so you can try file, hunk and line selection, commits, branches,
+merges, rewrites, conflict resolution and pull requests safely. Repository and GitHub actions
 stay in memory; reloading resets the simulated repositories, sign-in and settings.
 Real repository access requires the desktop app. Normal builds include GitKitten's
 public GitHub OAuth client ID; you do not need to register an OAuth application to
 get started.
+
+To package a desktop build on its target operating system, use
+`npm run build:windows`, `npm run build:mac` or `npm run build:linux`.
+`npm run build` builds the frontend only.
 
 See the [developer guide](docs/development.md) for validation commands, native
 packaging, OAuth overrides, updater signing and release setup.
@@ -140,16 +164,20 @@ packaging, OAuth overrides, updater signing and release setup.
 ## Current scope
 
 GitKitten is in early development. History loads in batches of 250, up to 50,000
-commits, and search covers the loaded history. Text diff previews are limited to
+commits; search highlights loaded matches and offers **Search all history** for
+older commits. Text diff previews are limited to
 2 MB. Supported image formats have previews with a 10 MB limit per image; other
 binary files show an indicator. Non-UTF-8 filenames on Unix are not supported.
 
-Worktrees can be added, opened and removed; submodules can be updated and Git LFS
-files downloaded, but submodules are not managed one by one. GitHub Enterprise
-Server needs an OAuth app with device flow on that server. Only unpushed commits
-can be reworded, squashed, reordered or dropped, and not across merge commits.
-Rebasing onto another branch flattens merge commits. Force push is only offered
-with a lease, when your branch and its upstream have diverged.
+Worktrees can be added, opened and removed; submodules can be opened, initialized
+or updated individually or together, and Git LFS files downloaded. GitHub Enterprise
+Server needs an OAuth app with device flow on that server. Rewording or rewriting
+pushed history requires explicit confirmation. Rewrites preserve merges; ranges
+containing merges keep their order and merge commits cannot be dropped or squashed.
+Force push is only offered with a lease, when a branch and its upstream diverge.
+File history does not follow renames, and history/branch comparison results are
+bounded. Submodules cannot be added or removed in the UI;
+Git LFS must be installed separately for repositories that use it.
 Operations that cannot be continued in GitKitten need to be finished in a terminal
 or the tool that started them.
 

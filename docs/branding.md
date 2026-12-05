@@ -22,6 +22,10 @@ and the following prompt (the active purple refinement supersedes this teal conc
 The interface defaults to lavender `#ad98ff` as its main accent to match the selected icon.
 Semantic diff colours and secondary graph lanes remain distinct.
 
+GitKitten's product direction blends GitHub Desktop's focused change workflow and
+GitKraken's visual commit history. Use that description when introducing the app;
+retain GitKitten's own kitten artwork, wordmarks and lavender identity.
+
 ## Windows installer
 
 The NSIS installer uses a charcoal and lavender welcome/finish sidebar, a compact
@@ -43,6 +47,12 @@ presets include Default (lavender), Blue, Green, Yellow, Pink, Orange, Purple an
 White, plus a custom hex colour. `src/appearance.ts` derives readable text and
 contrast colours, and `src/styles/_theme.scss` supplies semantic surface and diff tokens.
 Use these tokens for UI work so both colour schemes stay usable.
+
+The stylesheet entry point is `src/styles/main.scss`, importing `_base.scss`,
+`_app.scss` and `_theme.scss` in that order. Sass compiles at build time; theme and
+accent values remain runtime CSS custom properties. Graph lane colours, author
+initials/avatars and local/remote/tag label icons keep references distinguishable
+without relying only on the selected accent.
 
 README screenshots use **Dark** mode and the **Default** accent, regardless of the
 capture machine's system appearance. Capture the current browser sandbox with

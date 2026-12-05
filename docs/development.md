@@ -5,7 +5,9 @@
 Commands and source paths in this guide are relative to the repository root.
 
 A local-first visual Git client for Windows, macOS and Linux. Built with Tauri 2,
-Rust, React and TypeScript, with an original purple kitten identity.
+Rust, React and TypeScript, with an original purple kitten identity. Its product
+direction blends GitHub Desktop's focused change workflow with GitKraken's visual
+history and branch exploration. See [everyday workflows](workflows.md) for usage.
 
 ## Run locally
 
@@ -53,7 +55,11 @@ builds explicitly minify the generated CSS with Lightning CSS through
 
 ## Features
 
-- Colourful, virtualized commit graph; branch filters and search within loaded history.
+- Colourful, virtualized commit graph; branch filters and search highlights within
+  loaded history, plus an explicit Search all history action for older commits.
+- Graph labels distinguish local branches, remote branches and tags, with author
+  avatars or initials. Default and recently used branches have dedicated ordering;
+  branch comparison shows commits and changed files relative to the merge base.
 - Open, initialize and clone repositories; recent repository list.
 - Working-tree review and commits of whole files, chosen hunks or chosen lines.
   Checkboxes select working-tree content, independently of existing staging. The
@@ -78,12 +84,17 @@ builds explicitly minify the generated CSS with Lightning CSS through
   Supported images show before/after previews; other binary files show an indicator.
   Text previews are limited to 2 MB, images to 10 MB per image. Syntax highlighting
   falls back to plain text above 200,000 characters.
-- Changes tab with file filtering, multi-selection and file/hunk checkboxes;
+- Changes tab with file filtering, multi-selection and file/hunk/line checkboxes;
   Branches tab with collapsible reference sections and GitHub access. File context
   menus offer discard, ignore rules, path copying, reveal and external opening.
   Native external actions are disabled in the browser sandbox.
 - Searchable branch picker and a state-aware sync control: publish an untracked
   branch, pull incoming commits, push outgoing commits or fetch when up to date.
+- Background fetches update the open repository every five minutes and other
+  recent projects every fifteen minutes, with the first other-project fetch after
+  thirty seconds. Recent projects show ahead/behind counts. Fetch updates tracking
+  refs only; it does not pull. The current repository skips background fetch while
+  a mutation is running, and failures are quiet.
 - Local branch creation/checkout/deletion, tags, fetch, pull and push. Stashes have
   a file/diff preview, including untracked files and supported images, before
   apply/pop/drop; destructive actions verify the stash's expected identity.
@@ -100,13 +111,20 @@ builds explicitly minify the generated CSS with Lightning CSS through
   rebase, show history, create a branch from them, copy the name, delete. Items
   that cannot run are disabled with the reason as their tooltip. Menu rules live in
   `src/menus.ts`.
-- Rebase the current branch onto another branch (merge commits are flattened).
-  Squash, fixup, reorder or drop unpushed commits from a commit's menu; this runs
-  Git's interactive rebase with a todo list built from checked commit IDs.
+- Rebase the current branch onto another branch while preserving merges.
+  Squash, fixup, reorder or drop commits from a commit's menu; pushed history
+  requires explicit confirmation. This runs Git's interactive rebase with validated
+  commit IDs. Plans across merges retain first-parent order and keep merge commits;
+  reordering is disabled for those ranges.
 - Force push (with lease) from the sync menu when the branch has diverged. The
   lease names the remote commit last seen, so a background fetch cannot turn it
   into an overwrite, and `--force-if-includes` is added.
 - Publish a repository that has no remote: create it on GitHub, add origin, push.
+- Clone dialog supports GitHub repository search or a remote URL. Worktrees can be
+  listed, added on an existing branch, opened and removed subject to Git's checks.
+  The linked-repository dialog shows recursive submodule status and can open,
+  initialize or update individual submodules, update them all recursively, and
+  download Git LFS files when Git LFS is installed.
 - Drag a commit onto the current branch to cherry-pick it, or a branch to merge it.
 - Committing a file over 50 MB that Git LFS does not store asks for confirmation
   first, since GitHub rejects files over 100 MB.
@@ -119,6 +137,13 @@ builds explicitly minify the generated CSS with Lightning CSS through
   moved. Writes go through a fixed `github_pull` command (create, review, merge,
   comment), never a general API proxy. Pull requests show their CI checks, and
   the current branch's menu and the sync menu open the new pull request form.
+- Inline PR comments and replies render alongside their diff lines; new comments
+  validate the path, line/side and head SHA. Co-authors become commit trailers;
+  GitHub's verification response controls the Verified badge in commit details.
+- Settings supports VS Code, VS Code Insiders, Cursor or a custom editor, and
+  global Git commit signing with GPG, SSH or X.509. Private signing keys are not
+  handled by the app. Appearance, editor and server settings have their own save
+  paths; changing the Git executable requires its section's Save button.
 - GitHub rate limits report when to try again. GitHub Enterprise avatars are
   downloaded by the desktop side and shown as data URLs, since the content policy
   cannot name a server chosen at runtime.
@@ -128,6 +153,9 @@ builds explicitly minify the generated CSS with Lightning CSS through
   during the current session leaves the welcome screen available.
 - System/Light/Dark appearance, preset and custom accent colours, theme-aware
   syntax/file icons, operation toasts and a persistent branch/sync/version footer.
+- Keyboard shortcut help uses the shared bindings in `src/shortcuts.ts`. Global
+  repository shortcuts do not execute behind dialogs or context menus. A launch
+  screen keeps the app inert while the initial account/repository view loads.
 
 GitKitten uses installed Git, SSH agents and credential helpers. Git's interactive
 credential requests can be answered in the app. Configure your identity and external
@@ -181,6 +209,20 @@ GitHub API tokens and Git transport credentials are separate. For cloning/pushin
 use an existing SSH setup or Git credential helper. OAuth requests `repo read:user`
 to support private repositories and pull request writes (create, review, merge).
 
+### GitHub Enterprise Server and token renewal
+
+While signed out, expand **Settings → GitHub account**, select the Enterprise
+server option, and save the HTTPS server host and the public client ID registered
+on that server. Its OAuth application must have device flow enabled. Sign out
+before switching servers. The backend validates hosts and uses the selected host
+for API/OAuth URLs, matching repository remotes and credential-vault entries.
+
+When an OAuth response includes expiring access and refresh tokens, both are stored
+in the OS vault and renewed before expiry. Refresh exchanges are serialized to
+avoid consuming the same rotating token twice. Revoked or expired refresh tokens
+require signing in again. Enterprise avatars are fetched on the desktop side and
+returned as data URLs rather than expanding the webview policy dynamically.
+
 ## Build and validate
 
 ```sh
@@ -194,6 +236,10 @@ cargo fmt --manifest-path src-tauri/Cargo.toml --check
 cargo test --manifest-path src-tauri/Cargo.toml --locked
 cargo clippy --manifest-path src-tauri/Cargo.toml --locked -- -D warnings
 ```
+
+The workflows currently use Node.js 26. Match that runtime when reproducing CI.
+For documentation-only work, run Prettier on the edited Markdown separately;
+`npm run format:check` covers source/configuration paths, not Markdown docs.
 
 Build on the target operating system. These commands build the frontend and Rust
 application, then package it; `npm run build` alone builds only the frontend.
@@ -256,6 +302,8 @@ normal app use; retry from Settings.
 
    The tag is the release version. CI sets the npm, Tauri and Cargo versions in
    its build checkout automatically; no manual version edits are needed.
+   The tag shown is an example, not an instruction to reuse an existing release.
+   Choose a new stable version higher than the published one.
 
 5. The workflow builds and signs all four platforms into a draft GitHub Release,
    verifies the complete update manifest, then automatically publishes it as the
@@ -280,7 +328,13 @@ Linux automatic updates use AppImage; `.deb` users should use package installati
 - `src/components/`: focused UI panels, dialogs and diff/graph renderers.
 - `src/hooks/useRepository.ts`: repository navigation, refreshing and mutation state.
 - `src/hooks/useCommitSelection.ts`, `src/fileSelection.ts`: file/hunk inclusion and
-  range selection. `src/menus.ts` and `src/sync.ts`: available menu and sync actions.
+  line/range selection. `src/menus.ts` and `src/sync.ts`: menu and sync actions.
+- `src/hooks/useRemoteStatus.ts`, `src/hooks/useAuthorAvatars.ts`: background fetches,
+  recent-project status and graph avatars.
+- `src/workflows.ts`, `src/branches.ts`, `src/dragging.ts`: publish/rewrite rules,
+  reference ordering and commit/branch drag operations.
+- `src/shortcuts.ts`, `src/editors.ts`, `src/coauthors.ts`: shared keyboard bindings,
+  validated editor choices and commit trailers.
 - `src/appearance.ts`, `src/styles/_theme.scss`: appearance and semantic colours.
 - `src/settingsStore.ts`: queued settings patches; `src/session.ts`: local view
   restoration. Never place credentials in those browser preferences.
@@ -298,6 +352,10 @@ Linux automatic updates use AppImage; `.deb` users should use package installati
   validated file opening, ignore and discard operations.
 - `src-tauri/src/repository_watch.rs`: debounced worktree/Git directory notifications.
 - `src-tauri/src/lib.rs`: Tauri command contracts, settings and service wiring.
+- `src/productionWebview.ts`, `src-tauri/tauri.dev.conf.json`: release browser guards
+  and the development-only DevTools override. `vite.config.ts` injects
+  `__APP_VERSION__` from `package.json`; tagged release builds synchronize that
+  version with Cargo and Tauri before packaging.
 - `tests/ui/`: browser tests with mocked desktop IPC plus real browser sandbox flows;
   neither accesses live accounts or real repositories.
 
@@ -324,16 +382,35 @@ There are no copied SVGs or generated mappings to update or commit. Upgrade the
 package and run the frontend checks/build; the build includes its MIT licence in
 `dist/licenses/`. Interface controls retain their existing Lucide icons, imported from `lucide-react`.
 
-## Initial-release boundaries
+## Current boundaries
 
-History loads in batches of 250, up to 50,000 commits; search covers the loaded prefix.
+History loads in batches of 250, up to 50,000 commits. Search highlights the loaded
+prefix; Search all history makes a separate bounded query across repository history.
 Text diff previews are limited to 2 MB. Supported image previews are limited to
 10 MB per image; other binary content is not rendered. Non-UTF-8
 filenames on Unix are not supported; use Git directly for those paths.
 
-Existing linked worktrees can be opened. Dedicated worktree/submodule/LFS management,
-line-by-line staging, interactive rebase, inline PR review comments, GitHub
-Enterprise and telemetry are deferred.
+File history uses a literal pathspec and does not follow renames. Blame is bounded
+to 2 MB. Branch comparison is bounded and uses merge-base changes, as a pull request
+does; it is not an unrestricted repository-wide diff tool.
+
+Worktrees support add/open/remove. Submodules expose status, open and individual or
+recursive initialization/update, without submodule add/remove management.
+LFS download requires a separately installed/configured Git LFS; the app does not
+install it or manage tracking patterns.
+
+Interactive history edits require a clean working tree and a valid first-parent
+range. Pushed rewrites/rewording require explicit confirmation. Merges are preserved;
+plans spanning merges cannot reorder commits or change merge steps. Amend, undo
+and reset remain guarded against rewriting commits contained by remote branches.
+Force push is offered only for diverged tracking
+branches and uses the confirmed expected remote OID as a lease, with
+`--force-if-includes`; plain `--force` is never exposed.
+
+Enterprise requires a reachable HTTPS GitHub Enterprise Server and a public OAuth
+client registered there with device flow. Desktop integration and Git transport
+credentials still need native validation; simulated sandbox success does not prove
+real OAuth, signing, SSH, file actions, watchers or installer updates work.
 Operations started in another tool are detected. Merges, rebases, cherry-picks and
 reverts can be continued or aborted in GitKitten; others, such as `git am`, must be
 completed in that tool or a terminal. Git is run with `GIT_EDITOR=true`, so

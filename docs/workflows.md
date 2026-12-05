@@ -1,0 +1,114 @@
+# Everyday workflows
+
+[Public overview](../README.md) · [Developer guide](development.md) · [Screenshots](screenshots.md)
+
+GitKitten blends GitHub Desktop's focus on reviewing changes with GitKraken's
+visual history and branch exploration. These workflows describe the desktop app.
+The browser sandbox simulates repository and GitHub actions with invented data;
+it does not access real repositories or accounts.
+
+## Review and commit
+
+Open a repository after signing in. The **Changes** tab lists modified files with
+status icons and line counts. Filter paths, click a file to preview it, and tick
+the files you want in the commit. Use the diff's hunk or changed-line checkboxes
+to choose smaller changes, or drag down the gutter to select several lines.
+Unified and split views share the selection.
+
+These checkboxes select working-tree content, independently of what another Git
+tool has staged. Unchecked files' staged content is preserved. New, deleted,
+renamed and binary files are committed whole. Enter a summary and optional
+description/co-authors, then commit. GitKitten warns before committing large files
+not stored in Git LFS.
+
+Right-click files to include/exclude, stash, discard, add ignore rules, inspect
+history or blame, copy paths, reveal in the file manager or open in an editor.
+Right-click a changed line to discard that line or hunk. Discard is destructive;
+review its confirmation before proceeding. Preview stashes before applying,
+popping or dropping them.
+
+## History, branches and sync
+
+The graph shows reference labels, parent connections and author avatars/initials.
+Search highlights loaded history; use **Search all history** to find older commits.
+Select a
+commit for details and changed files. Switch to **Branches** for local branches,
+remotes, tags and stashes, or use the toolbar's searchable branch picker.
+
+Right-click a branch to compare it with the current branch, merge, rebase or
+create a branch from it. Comparison shows the branch's commits and changes since
+the merge base. Drag a commit onto the current branch to cherry-pick, or drag a
+branch to merge; the app asks before running either action.
+
+The sync control offers publish, pull, push or fetch according to branch state.
+Pull fast-forwards when possible, otherwise merges; Git's `pull.rebase` setting
+selects rebase instead. Fast-forward-only pull remains in the sync menu.
+Background fetches refresh the open repository every five minutes and other
+recent projects every fifteen minutes without pulling into working files.
+
+A repository without a remote can be published by creating it on GitHub, adding
+`origin` and pushing. Manage remotes and push/delete tags through their menus.
+Force push is available only when a branch has diverged from its upstream, after
+confirmation, with a lease tied to the remote commit shown to you.
+
+## Edit history and resolve conflicts
+
+Amend or undo the unpushed tip, edit an unpushed commit's message, or reset to an
+earlier commit while keeping changes staged. The commit menu also offers message
+editing, squash, fixup, reorder and drop. Rewording or rewriting pushed history
+requires checking **Rewrite pushed history** after reviewing the warning; it changes
+shared commit IDs and needs a later force push with lease. Amend, undo and reset
+retain their unpushed-history guards. Rebase preserves merges; plans containing
+merges keep their order and the merge commits themselves are retained.
+
+When an operation stops on conflicts, open each conflicted file, choose current,
+incoming or both, or edit the text manually. Save and mark it resolved, then
+continue the operation. Changes on disk since opening block a stale save. Binary,
+symlinked or oversized files use whole-version choices or an external merge tool.
+Merge can be continued/aborted; rebase, cherry-pick and revert also support skip.
+
+## GitHub and linked repositories
+
+Browse repositories and pull requests from the GitHub panel. Create a PR from a
+pushed branch, inspect CI checks and file patches, add inline comments/replies,
+approve, comment or request changes, and merge using an allowed method. Merge
+requests include the reviewed head SHA so a moved branch must be reviewed again.
+Checking out a PR preserves an existing local `pr/NUMBER` branch.
+
+The linked-repository dialog lists worktrees, supports adding/opening/removing
+them, shows submodule status and opens, initializes or updates individual submodules
+or updates all recursively to recorded commits. It can download LFS files when Git
+LFS is installed. It does not provide submodule add/remove management or install
+Git LFS for you.
+
+## Settings and shortcuts
+
+Open Settings from the account menu. Appearance follows the system by default;
+choose Light or Dark and an accent preset or custom hex colour. Appearance saves
+immediately. Git executable, external editor, GitHub server and signing have their
+own controls and save actions.
+
+Choose VS Code, VS Code Insiders, Cursor or an absolute custom editor program.
+Commit signing changes **global Git configuration**, including commits made in a
+terminal, and supports GPG, SSH and X.509. Keys remain in the existing signing tools.
+To change to GitHub Enterprise Server, sign out first and save the HTTPS host and
+that server's public OAuth client ID with device flow enabled, then sign in again.
+
+Use **Ctrl** on Windows/Linux or **⌘** on macOS with these keys:
+
+| Keys    | Action                       |
+| ------- | ---------------------------- |
+| O       | Open repository              |
+| R       | Refresh repository           |
+| F       | Find in history              |
+| Enter   | Submit commit or dialog form |
+| B       | Switch branch                |
+| Shift+N | New branch                   |
+| P       | Push/publish branch          |
+| Shift+P | Pull                         |
+| /       | Show keyboard shortcuts      |
+
+Repository shortcuts need an open repository. Global repository actions do not
+run behind dialogs or context menus. Arrow keys navigate focused history and
+menus. Recent repositories, layout and per-repository views are remembered; an
+existing account session can reopen the last repository on launch.

@@ -9,7 +9,7 @@ The app normally defaults to System mode; set Dark explicitly for documentation.
 ## Capture procedure
 
 1. Run `npm ci` if needed, then `npm run dev`. Open `http://127.0.0.1:1420` in a
-   fresh browser context with a 1600 × 1000 CSS-pixel viewport and device scale 1.
+   fresh browser context with a 1600 × 1100 CSS-pixel viewport and device scale 1.
    Use the `en-GB` locale and `Europe/London` timezone for consistent formatting.
 2. Choose **Sign in with GitHub**, then **Open a repository**. In the browser these
    are simulated actions: they open the sample `idle-airways` repository without
@@ -19,15 +19,18 @@ The app normally defaults to System mode; set Dark explicitly for documentation.
    has `data-theme="dark"` and its `--accent-fill` style is `#ad98ff`.
 4. Capture these views without creating commits or changing sample content:
 
-   | File                           | View                                                                             |
-   | ------------------------------ | -------------------------------------------------------------------------------- |
-   | `docs/images/workspace.png`    | Initial Changes tab with file checkboxes and commit history                      |
-   | `docs/images/split-diff.png`   | Select `src/components/FlightBoard.tsx`, then choose Split diff                  |
-   | `docs/images/pull-request.png` | Close the diff, open Branches → Pull requests, expand “Light up the gates” (#14) |
+   | File                           | View                                                                                                                           |
+   | ------------------------------ | ------------------------------------------------------------------------------------------------------------------------------ |
+   | `docs/images/workspace.png`    | Changes tab with file checkboxes, Amend/Undo controls and the labelled commit graph                                            |
+   | `docs/images/split-diff.png`   | Select `src/components/FlightBoard.tsx`, then choose Split diff; show line and hunk checkboxes                                 |
+   | `docs/images/pull-request.png` | Close the diff, open Branches → Pull requests, expand “Light up the gates” (#14); include CI checks, review and merge controls |
 
-5. Wait for fonts and content to load, move the pointer into empty space to avoid
+5. Wait for the launch screen to disappear, fonts to load, and PR checks/details to
+   finish loading. Move the pointer into empty space to avoid
    hover tooltips, and capture PNGs with animations disabled. Inspect every image
    for clipping, loading states, accidental personal data and the correct colours.
+   Keep the full merge controls visible in the PR capture; the taller viewport
+   avoids cutting them off. Sample commit dates are relative to the capture date.
 6. Keep image links relative to the repository and provide useful alt text in
    `README.md`. Run Prettier on edited Markdown and verify local links.
 
