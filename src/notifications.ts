@@ -52,7 +52,9 @@ export function mutationSuccess(request: Mutation): string | null {
     case 'pull_ff_only':
       return 'Pulled latest changes.';
     case 'push':
-      return 'Pushed to remote.';
+      return request.tags?.length
+        ? `Pushed to remote with ${request.tags.length === 1 ? 'tag' : 'tags'} ${request.tags.join(', ')}.`
+        : 'Pushed to remote.';
     case 'publish':
       return 'Branch published.';
     case 'merge':

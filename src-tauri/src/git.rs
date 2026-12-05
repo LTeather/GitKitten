@@ -1516,6 +1516,35 @@ impl GitService {
                 return Ok(switched);
             }
         }
+        if request.action == "push" && !request.tags.is_empty() {
+            // Like GitHub Desktop: tags made in the app go to the branch's remote
+            // after the branch, each by its full name so nothing else is pushed.
+            let remote = snapshot
+                .upstream
+                .as_deref()
+                .and_then(|upstream| {
+                    snapshot
+                        .remotes
+                        .iter()
+                        .filter(|remote| upstream.starts_with(&format!("{remote}/")))
+                        .max_by_key(|remote| remote.len())
+                        .map(String::as_str)
+                })
+                .unwrap_or(value);
+            let mut refspecs = Vec::new();
+            for tag in &request.tags {
+                refspecs.push(self::tag_target(&snapshot, tag, Some(remote), true)?.1);
+            }
+            let pushed = self.text(&root, &args)?;
+            let mut tag_args = vec!["push", remote];
+            tag_args.extend(refspecs.iter().map(String::as_str));
+            let tagged = self.text(&root, &tag_args)?;
+            return Ok([pushed, tagged]
+                .into_iter()
+                .filter(|text| !text.is_empty())
+                .collect::<Vec<_>>()
+                .join("\n"));
+        }
         self.text(&root, &args)
     }
     /// Only the current tip, with exactly one parent, that no remote branch
@@ -2060,6 +2089,9 @@ pub struct Mutation {
     /// For `commit_selected`: replace the tip named by `base` instead.
     #[serde(default)]
     pub amend: bool,
+    /// For `push`: tags created in the app to push along with the branch.
+    #[serde(default)]
+    pub tags: Vec<String>,
 }
 
 fn decode_path(bytes: &[u8]) -> Result<String> {
@@ -2373,6 +2405,7 @@ mod tests {
             changes: None,
             target: None,
             amend: false,
+            tags: vec![],
         }
     }
     #[test]
@@ -3395,6 +3428,35 @@ b
             git.snapshot(path).unwrap().default_branch.as_deref(),
             Some("main")
         );
+    }
+
+    #[test]
+    fn push_sends_tags_made_in_the_app_with_the_branch() {
+        let (dir, git) = repo();
+        let remote = tempfile::tempdir().unwrap();
+        git.run(remote.path(), &["init", "--bare"]).unwrap();
+        let url = remote.path().to_str().unwrap();
+        git.run(dir.path(), &["remote", "add", "origin", url])
+            .unwrap();
+        std::fs::write(dir.path().join("cat"), "hello").unwrap();
+        let path = dir.path().to_str().unwrap();
+        git.mutate(path, request("stage", None, &["cat"])).unwrap();
+        git.mutate(path, request("commit", Some("hello"), &[]))
+            .unwrap();
+        git.mutate(path, request("push", Some("origin"), &[]))
+            .unwrap();
+        git.mutate(path, request("tag_create", Some("v1.0.0"), &[]))
+            .unwrap();
+        git.mutate(path, request("tag_create", Some("later"), &[]))
+            .unwrap();
+        let mut push = request("push", Some("origin"), &[]);
+        push.tags = vec!["v1.0.0".into()];
+        git.mutate(path, push).unwrap();
+        let tags = git.text(remote.path(), &["tag", "--list"]).unwrap();
+        assert_eq!(tags.trim(), "v1.0.0");
+        let mut missing = request("push", Some("origin"), &[]);
+        missing.tags = vec!["nope".into()];
+        assert!(git.mutate(path, missing).is_err());
     }
 
     #[test]

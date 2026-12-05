@@ -20,6 +20,15 @@ it('chooses sync actions from upstream and ahead/behind state', () => {
     'first commit',
   );
   expect(syncAction({ ...demoSnapshot, branch: 'Detached HEAD' }).action).toBe('none');
+  expect(syncAction({ ...demoSnapshot, ahead: 0, behind: 0 }, '', 1)).toMatchObject({
+    action: 'push',
+    detail: '1 tag to push',
+  });
+  expect(syncAction({ ...demoSnapshot, ahead: 2, behind: 0 }, '', 3).detail).toBe(
+    '2 commits and 3 tags to push',
+  );
+  // Incoming commits come first: pull, then push.
+  expect(syncAction({ ...demoSnapshot, ahead: 0, behind: 1 }, '', 1).action).toBe('pull');
 });
 
 it('describes commits to pull and push for the count badges', () => {

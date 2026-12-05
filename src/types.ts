@@ -139,6 +139,8 @@ export interface Mutation {
   expected?: string;
   /** For branch_create and tag_create: the commit to start from instead of HEAD. */
   base?: string;
+  /** For push: tags made in the app to push along with the branch. */
+  tags?: string[];
 }
 /**
  * Two branches compared like a pull request: commits only `head` has (ahead),

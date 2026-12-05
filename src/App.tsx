@@ -14,6 +14,7 @@ import { CredentialPrompt } from './components/CredentialPrompt';
 import { TooltipLayer } from './components/TooltipLayer';
 import { useToast } from './components/Toasts';
 import { mutationSuccess } from './notifications';
+import { addPendingTag, pendingTags, removePendingTags } from './pendingTags';
 import { loadView, saveView } from './session';
 import { repositoryName } from './paths';
 import { normalizeAppearance, useAppearance } from './appearance';
@@ -174,12 +175,19 @@ export default function App() {
   } | null>(null);
   const [switchRequest, setSwitchRequest] = useState<Mutation | null>(null);
   const [switchMode, setSwitchMode] = useState<'stash' | 'move'>('stash');
+  // Bumped when the tags waiting to be pushed change, which live outside React.
+  const [tagsVersion, setTagsVersion] = useState(0);
   const [sidebarWidth, setSidebarWidth] = useState(() =>
     Math.max(300, Number(localStorage.getItem('gitkitten.sidebar')) || 340),
   );
   const detailRequest = useRef(0);
   const diffRequest = useRef(0);
   const snapshot = auth.account ? repo.snapshot : null;
+  const tagsToPush = useMemo(
+    () => (snapshot ? pendingTags(snapshot) : []),
+    // tagsVersion: the list lives in localStorage, outside React.
+    [snapshot, tagsVersion],
+  );
   const commits = repo.commits;
   const selectedCommit = commits.find((commit) => commit.oid === selected);
   const commitSelection = useCommitSelection(snapshot?.files, snapshot?.root);
@@ -384,7 +392,18 @@ export default function App() {
       setSwitchRequest(request);
       return false;
     }
+    const root = snapshot?.root;
+    // Tags made in the app go out with the next push, like GitHub Desktop.
+    const tags = request.action === 'push' ? tagsToPush : [];
+    if (tags.length) request = { ...request, tags };
     const done = await repo.mutate(request);
+    if (done && root && request.value) {
+      if (request.action === 'tag_create') addPendingTag(root, request.value);
+      if (['tag_delete', 'tag_push'].includes(request.action))
+        removePendingTags(root, [request.value]);
+    }
+    if (done && root && tags.length) removePendingTags(root, tags);
+    if (done) setTagsVersion((version) => version + 1);
     const message = done && mutationSuccess(request);
     if (message) toast.success(message);
     return done;
@@ -695,6 +714,7 @@ export default function App() {
           <RepositoryToolbar
             key={snapshot.root}
             snapshot={snapshot}
+            tagsToPush={tagsToPush.length}
             recentRepositories={environment.settings.recentRepositories}
             remoteStatus={remoteStatus}
             busy={!!repo.busy}

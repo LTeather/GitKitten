@@ -63,6 +63,55 @@ function groupRefs(refs: Reference[]): RefGroup[] {
   return [...groups.values()].sort((a, b) => rank(a) - rank(b));
 }
 
+let measureContext: CanvasRenderingContext2D | null | undefined;
+const textWidths = new Map<string, number>();
+/** Roughly how wide a label's name renders, at the labels' 9px size. */
+function textWidth(text: string) {
+  let width = textWidths.get(text);
+  if (width === undefined) {
+    if (measureContext === undefined) {
+      measureContext = document.createElement('canvas').getContext('2d');
+      if (measureContext)
+        measureContext.font = `600 9px ${getComputedStyle(document.body).fontFamily}`;
+    }
+    width = measureContext ? measureContext.measureText(text).width : text.length * 5.5;
+    textWidths.set(text, width);
+  }
+  return width;
+}
+/** Label padding and border, each icon with its gap, the gap between labels. */
+const LABEL_CHROME = 14;
+const LABEL_ICON = 14;
+const LABEL_GAP = 4;
+/**
+ * The labels that fit beside each other in the branch/tag column, keeping room
+ * for a "+N" badge when some do not. The first label always shows, truncated
+ * if need be.
+ */
+function fitLabels(groups: RefGroup[], column: number) {
+  // Cell padding and the shortest connector line after the labels.
+  const room = column - 12 - 4 - LABEL_GAP;
+  const width = (group: RefGroup) =>
+    Math.min(
+      160,
+      LABEL_CHROME +
+        LABEL_ICON * [group.tag, group.local, group.remote].filter(Boolean).length +
+        Math.ceil(textWidth(group.name)),
+    );
+  const widths = groups.map(width);
+  const total = widths.reduce((sum, w, i) => sum + w + (i ? LABEL_GAP : 0), 0);
+  if (total <= room) return groups;
+  // Not all fit: keep room for the badge, and let a shorter later label take
+  // the place of a long one that does not fit.
+  let left = room - LABEL_GAP - 14 - 6 * String(groups.length).length;
+  return groups.filter((_, i) => {
+    const needed = widths[i] + (i ? LABEL_GAP : 0);
+    if (i && needed > left) return false;
+    left -= needed;
+    return true;
+  });
+}
+
 /** Resizable columns; `graph: null` sizes the graph to its widest row. */
 interface Columns {
   refs: number;
@@ -130,16 +179,16 @@ export function CommitGraph({
   const [columns, setColumns] = useState(loadColumns);
   // Avatars that failed to load fall back to initials for the rest of the session.
   const [brokenAvatars, setBrokenAvatars] = useState<Set<string>>(() => new Set());
-  const fittedGraph = Math.max(
-    60,
-    Math.min(
-      340,
-      Math.max(1, ...rows.map((r) => Math.max(r.before.length, r.after.length, r.lane + 1))) *
-        LANE +
-        8,
-    ),
-  );
+  const fullGraph =
+    Math.max(1, ...rows.map((r) => Math.max(r.before.length, r.after.length, r.lane + 1))) * LANE +
+    8;
+  const fittedGraph = Math.max(60, Math.min(340, fullGraph));
   const graphWidth = columns.graph ?? fittedGraph;
+  // A graph wider than its column scrolls sideways under its own scrollbar.
+  const graphOverflow = Math.max(0, fullGraph - graphWidth);
+  const graphBar = useRef<HTMLDivElement>(null);
+  const [graphScroll, setGraphScroll] = useState(0);
+  const graphShift = Math.min(graphScroll, graphOverflow);
 
   function saveColumns(next: Columns) {
     setColumns(next);
@@ -281,7 +330,9 @@ export function CommitGraph({
             const index = start + offset;
             const row = rows[index];
             const groups = groupRefs(references.filter((ref) => ref.oid === commit.oid));
-            const [first, ...others] = groups;
+            const first = groups[0];
+            const shown = fitLabels(groups, columns.refs);
+            const hidden = groups.filter((group) => !shown.includes(group));
             const lane = color(row.color);
             const merge = commit.parents.length > 1;
             const isSelected = selected === commit.oid;
@@ -301,39 +352,40 @@ export function CommitGraph({
                 aria-haspopup="menu"
               >
                 <span className={`ref-cell ${first ? 'has-refs' : ''}`}>
-                  {first && (
+                  {shown.map((group) => (
                     <span
-                      className={`ref-label ${first.local?.current ? 'current' : ''}`}
-                      data-tooltip={[first.local, first.remote, first.tag]
+                      key={group.tag ? `tag:${group.name}` : group.name}
+                      className={`ref-label ${group.local?.current ? 'current' : ''}`}
+                      data-tooltip={[group.local, group.remote, group.tag]
                         .filter((ref): ref is Reference => !!ref)
                         .map((ref) => shortRef(ref.name))
                         .join(' · ')}
                       onContextMenu={(event) =>
-                        onRefMenu((first.local ?? first.remote ?? first.tag)!, event)
+                        onRefMenu((group.local ?? group.remote ?? group.tag)!, event)
                       }
                     >
-                      {first.tag && <Tag size={10} aria-hidden="true" />}
-                      {first.local && <Laptop size={10} aria-label="Local branch" />}
-                      {first.remote && (
+                      {group.tag && <Tag size={10} aria-hidden="true" />}
+                      {group.local && <Laptop size={10} aria-label="Local branch" />}
+                      {group.remote && (
                         <span
                           className="ref-remote"
-                          onContextMenu={(event) => onRefMenu(first.remote!, event)}
+                          onContextMenu={(event) => onRefMenu(group.remote!, event)}
                         >
                           <Cloud
                             size={10}
-                            aria-label={`Remote branch ${shortRef(first.remote.name)}`}
+                            aria-label={`Remote branch ${shortRef(group.remote.name)}`}
                           />
                         </span>
                       )}
-                      <span className="ref-name">{first.name}</span>
+                      <span className="ref-name">{group.name}</span>
                     </span>
-                  )}
-                  {!!others.length && (
+                  ))}
+                  {!!hidden.length && (
                     <span
                       className="ref-more"
-                      data-tooltip={others.map((group) => group.name).join(', ')}
+                      data-tooltip={hidden.map((group) => group.name).join(', ')}
                     >
-                      +{others.length}
+                      +{hidden.length}
                     </span>
                   )}
                 </span>
@@ -342,82 +394,89 @@ export function CommitGraph({
                   width={graphWidth}
                   height={ROW_HEIGHT}
                   aria-hidden="true"
+                  onWheel={(event) => {
+                    const delta = event.shiftKey ? event.deltaY : event.deltaX;
+                    if (graphOverflow && delta && graphBar.current)
+                      graphBar.current.scrollLeft += delta;
+                  }}
                 >
-                  {first && (
-                    <path
-                      className="ref-connector"
-                      d={`M 0 ${MID} H ${x(row.lane)}`}
-                      stroke={lane}
-                    />
-                  )}
-                  {row.edges.map((edge, i) => (
-                    <path
-                      key={i}
-                      d={edgePath(edge)}
-                      stroke={color(edge.color)}
-                      strokeWidth="2.5"
-                      strokeLinecap="round"
-                      fill="none"
-                    />
-                  ))}
-                  {isSelected && (
-                    <circle cx={x(row.lane)} cy={MID} r={NODE + 4} fill={lane} opacity="0.25" />
-                  )}
-                  {merge ? (
-                    <circle
-                      className="graph-node"
-                      data-tooltip={commit.author}
-                      cx={x(row.lane)}
-                      cy={MID}
-                      r={4.5}
-                      fill={isUnpushed ? 'var(--surface)' : lane}
-                      stroke={lane}
-                      strokeWidth="2"
-                    />
-                  ) : (
-                    <g className="graph-node" data-tooltip={commit.author}>
-                      <circle cx={x(row.lane)} cy={MID} r={NODE} fill="var(--surface)" />
-                      {showAvatar ? (
-                        <>
-                          <clipPath id={`avatar-${commit.oid}`}>
-                            <circle cx={x(row.lane)} cy={MID} r={NODE} />
-                          </clipPath>
-                          <image
-                            className="graph-avatar"
-                            href={avatar}
-                            x={x(row.lane) - NODE}
-                            y={MID - NODE}
-                            width={NODE * 2}
-                            height={NODE * 2}
-                            clipPath={`url(#avatar-${commit.oid})`}
-                            preserveAspectRatio="xMidYMid slice"
-                            onError={() =>
-                              setBrokenAvatars((broken) => new Set(broken).add(avatar!))
-                            }
-                          />
-                        </>
-                      ) : (
-                        <text
-                          x={x(row.lane)}
-                          y={MID}
-                          fill={lane}
-                          textAnchor="middle"
-                          dominantBaseline="central"
-                        >
-                          {initials(commit.author)}
-                        </text>
-                      )}
+                  <g transform={graphShift ? `translate(${-graphShift} 0)` : undefined}>
+                    {first && (
+                      <path
+                        className="ref-connector"
+                        d={`M ${graphShift} ${MID} H ${Math.max(graphShift, x(row.lane))}`}
+                        stroke={lane}
+                      />
+                    )}
+                    {row.edges.map((edge, i) => (
+                      <path
+                        key={i}
+                        d={edgePath(edge)}
+                        stroke={color(edge.color)}
+                        strokeWidth="2.5"
+                        strokeLinecap="round"
+                        fill="none"
+                      />
+                    ))}
+                    {isSelected && (
+                      <circle cx={x(row.lane)} cy={MID} r={NODE + 4} fill={lane} opacity="0.25" />
+                    )}
+                    {merge ? (
                       <circle
+                        className="graph-node"
+                        data-tooltip={commit.author}
                         cx={x(row.lane)}
                         cy={MID}
-                        r={NODE}
-                        fill="none"
+                        r={4.5}
+                        fill={isUnpushed ? 'var(--surface)' : lane}
                         stroke={lane}
-                        strokeWidth="2.5"
-                        strokeDasharray={isUnpushed ? '3.2 2.2' : undefined}
+                        strokeWidth="2"
                       />
-                    </g>
-                  )}
+                    ) : (
+                      <g className="graph-node" data-tooltip={commit.author}>
+                        <circle cx={x(row.lane)} cy={MID} r={NODE} fill="var(--surface)" />
+                        {showAvatar ? (
+                          <>
+                            <clipPath id={`avatar-${commit.oid}`}>
+                              <circle cx={x(row.lane)} cy={MID} r={NODE} />
+                            </clipPath>
+                            <image
+                              className="graph-avatar"
+                              href={avatar}
+                              x={x(row.lane) - NODE}
+                              y={MID - NODE}
+                              width={NODE * 2}
+                              height={NODE * 2}
+                              clipPath={`url(#avatar-${commit.oid})`}
+                              preserveAspectRatio="xMidYMid slice"
+                              onError={() =>
+                                setBrokenAvatars((broken) => new Set(broken).add(avatar!))
+                              }
+                            />
+                          </>
+                        ) : (
+                          <text
+                            x={x(row.lane)}
+                            y={MID}
+                            fill={lane}
+                            textAnchor="middle"
+                            dominantBaseline="central"
+                          >
+                            {initials(commit.author)}
+                          </text>
+                        )}
+                        <circle
+                          cx={x(row.lane)}
+                          cy={MID}
+                          r={NODE}
+                          fill="none"
+                          stroke={lane}
+                          strokeWidth="2.5"
+                          strokeDasharray={isUnpushed ? '3.2 2.2' : undefined}
+                        />
+                      </g>
+                    )}
+                  </g>
                 </svg>
                 <span className="commit-summary">
                   {isUnpushed && (
@@ -456,6 +515,16 @@ export function CommitGraph({
           </button>
         )}
       </div>
+      {graphOverflow > 0 && (
+        <div
+          className="graph-hscroll"
+          ref={graphBar}
+          aria-label="Graph scrollbar"
+          onScroll={(event) => setGraphScroll(event.currentTarget.scrollLeft)}
+        >
+          <div style={{ width: fullGraph }} />
+        </div>
+      )}
       <div className="panel-footer">
         <span>
           <i className="status-dot" /> {commits.length.toLocaleString()} commits loaded

@@ -8,7 +8,11 @@ export interface SyncAction {
   count: number;
 }
 
-export function syncAction(snapshot: Snapshot, preferredRemote = ''): SyncAction {
+/**
+ * The toolbar's main sync action. `tags` counts tags made in the app that wait
+ * for the next push, which GitHub Desktop also offers as something to push.
+ */
+export function syncAction(snapshot: Snapshot, preferredRemote = '', tags = 0): SyncAction {
   const tracking = [...snapshot.remotes]
     .sort((a, b) => b.length - a.length)
     .find((remote) => snapshot.upstream?.startsWith(`${remote}/`));
@@ -53,13 +57,18 @@ export function syncAction(snapshot: Snapshot, preferredRemote = ''): SyncAction
         : `${snapshot.behind} incoming ${snapshot.behind === 1 ? 'commit' : 'commits'}`,
       count: snapshot.behind,
     };
-  if (snapshot.ahead > 0)
+  if (snapshot.ahead > 0 || tags > 0)
     return {
       action: 'push',
       remote,
       title: `Push ${remote}`,
-      detail: `${snapshot.ahead} ${snapshot.ahead === 1 ? 'commit' : 'commits'} to push`,
-      count: snapshot.ahead,
+      detail: `${[
+        snapshot.ahead ? `${snapshot.ahead} ${snapshot.ahead === 1 ? 'commit' : 'commits'}` : '',
+        tags ? `${tags} ${tags === 1 ? 'tag' : 'tags'}` : '',
+      ]
+        .filter(Boolean)
+        .join(' and ')} to push`,
+      count: snapshot.ahead + tags,
     };
   return {
     action: 'fetch',

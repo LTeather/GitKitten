@@ -142,3 +142,22 @@ test('chooses a GitHub Enterprise server while signed out', async ({ page }) => 
   await save.click();
   await expect(server.getByRole('status')).toHaveText('Saved.');
 });
+
+test('pushes a new tag with the branch, like GitHub Desktop', async ({ page }) => {
+  await openSample(page);
+  const sync = page.locator('.sync-primary');
+  await page.getByRole('button', { name: /Add an arrivals board/ }).click({ button: 'right' });
+  await page.getByRole('menuitem', { name: 'Create tag…' }).click();
+  await page.getByRole('dialog').getByRole('textbox').fill('v0.9.0');
+  await page.getByRole('button', { name: 'Continue' }).click();
+  await expect(toast(page, 'Created tag v0.9.0.')).toBeVisible();
+  // The sample has incoming commits, so pull first; the tag still waits.
+  await page.locator('.sync-menu > summary').click();
+  await page.getByRole('button', { name: 'Pull', exact: true }).click();
+  await expect(sync).toContainText('Push origin');
+  await expect(sync).toContainText(/commits? and 1 tag to push/);
+  await page.locator('.workspace-toolbar').screenshot({ path: 'test-results/tag-to-push.png' });
+  await sync.click();
+  await expect(toast(page, 'Pushed to remote with tag v0.9.0.')).toBeVisible();
+  await expect(sync).toContainText('Fetch origin');
+});

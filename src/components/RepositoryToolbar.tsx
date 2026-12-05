@@ -16,6 +16,8 @@ import { matchesShortcut, shortcutsBlocked } from '../shortcuts';
 
 interface Props {
   snapshot: Snapshot;
+  /** Tags made in the app that go out with the next push. */
+  tagsToPush?: number;
   recentRepositories: string[];
   /** Background-fetched counts for the other recent projects, by path. */
   remoteStatus?: Record<string, RemoteStatus>;
@@ -40,6 +42,7 @@ const BRAND_ICON = 80;
 
 export function RepositoryToolbar({
   snapshot,
+  tagsToPush = 0,
   recentRepositories,
   remoteStatus = {},
   busy,
@@ -58,7 +61,7 @@ export function RepositoryToolbar({
   const [lastFetch, setLastFetch] = useState(() => lastFetched(snapshot.root));
   // Background fetches record their time too; pick it up when the snapshot reloads.
   useEffect(() => setLastFetch(lastFetched(snapshot.root)), [snapshot]);
-  const state = syncAction(snapshot, preferredRemote);
+  const state = syncAction(snapshot, preferredRemote, tagsToPush);
   const blocked = busy || !!snapshot.operation;
   const SyncIcon =
     state.action === 'push'

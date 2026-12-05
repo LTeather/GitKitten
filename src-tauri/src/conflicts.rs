@@ -179,6 +179,7 @@ mod tests {
             changes: None,
             target: None,
             amend: false,
+            tags: vec![],
         }
     }
 

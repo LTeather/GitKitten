@@ -524,6 +524,18 @@ summary::-webkit-details-marker {
   /* A column narrower than the graph clips it rather than covering the message. */
   overflow: hidden;
 }
+/* Sits under the graph column, only when the graph is wider than the column. */
+.graph-hscroll {
+  flex-shrink: 0;
+  height: 9px;
+  width: var(--graph-width);
+  margin-left: calc(var(--ref-width, 172px) + 2px);
+  overflow-x: scroll;
+  overflow-y: hidden;
+  > div {
+    height: 1px;
+  }
+}
 /* Graph and Commit message start 10px after their divider, like Author and Date. */
 .table-heading > span:nth-child(2),
 .table-heading > span:nth-child(3) {

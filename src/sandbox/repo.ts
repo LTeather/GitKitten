@@ -719,12 +719,15 @@ export class SandboxRepo {
     return '';
   }
 
-  private push(value: string) {
+  private push(value: string, tags: string[] = []) {
     const branch = this.branch() ?? fail('fatal: You are not currently on a branch.');
     const upstream = this.upstreams.get(branch);
     if (!upstream && value !== 'origin') fail('Select a configured remote.', 'invalid_request');
     if (!this.remote) fail("fatal: 'origin' does not appear to be a git repository");
     const target = upstream ? upstream.slice('origin/'.length) : branch;
+    const oids = tags.map(
+      (tag) => this.refs.get(`refs/tags/${tag}`) ?? fail('Choose an existing tag.', 'invalid_ref'),
+    );
     const tip = this.headOid()!;
     const current = this.remote!.refs.get(target);
     if (current && !this.store.isAncestor(current, tip))
@@ -734,6 +737,9 @@ export class SandboxRepo {
     this.remote!.refs.set(target, tip);
     this.refs.set(`refs/remotes/origin/${target}`, tip);
     if (!upstream) this.upstreams.set(branch, `origin/${target}`);
+    // Tags made in the app follow the branch, like GitHub Desktop.
+    const remoteTags = (this.remote!.tags ??= new Map());
+    tags.forEach((tag, i) => remoteTags.set(tag, oids[i]!));
     return '';
   }
 
@@ -1248,7 +1254,7 @@ export class SandboxRepo {
         return '';
       }
       case 'push':
-        return this.push(value);
+        return this.push(value, request.tags);
       case 'merge':
         return this.mergeRef(value, value.replace(/^refs\/(heads|remotes|tags)\//, ''));
       case 'merge_squash':
