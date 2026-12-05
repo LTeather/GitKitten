@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { AlertTriangle, Check, CheckCircle2, ChevronDown, LoaderCircle } from 'lucide-react';
+import { AlertTriangle, Check, CheckCircle2, ChevronDown } from 'lucide-react';
 import { api } from '../api';
 import {
   errorMessage,
@@ -11,6 +11,7 @@ import {
 } from '../types';
 import { BranchFilter, BranchList } from './BranchPicker';
 import { Modal } from './Modal';
+import { Spinner } from './Spinner';
 
 interface Props {
   snapshot: Snapshot;
@@ -220,6 +221,7 @@ export function MergeDialog({ snapshot, busy, onMutate, onClose }: Props) {
             </div>
           )}
           <button className="primary" disabled={disabled} onClick={() => void merge()}>
+            {merging && <Spinner />}
             {merging
               ? 'Working…'
               : selected && !upToDate
@@ -270,7 +272,7 @@ function MergePreview({
           <span data-tooltip={preview.error}>Conflict preview unavailable.</span>
         ) : !preview?.value ? (
           <>
-            <LoaderCircle size={14} className="spinning" />
+            <Spinner size={14} />
             <span>Checking for conflicts…</span>
           </>
         ) : conflicts ? (

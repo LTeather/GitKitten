@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
-import { Check, CheckCircle2, Copy, Github, LoaderCircle } from 'lucide-react';
+import { Check, CheckCircle2, Copy, Github } from 'lucide-react';
 import type { GitHubAuth } from '../hooks/useGitHubAuth';
+import { Spinner } from './Spinner';
 
 /** Copies the sign-in code, then shows a tick for a moment. */
 function CopyCode({ code }: { code: string }) {
@@ -66,7 +67,7 @@ export function GitHubConnection({ auth }: { auth: GitHubAuth }) {
       )}
       {auth.checking ? (
         <p className="session-check" role="status">
-          <LoaderCircle className="spinning" size={15} />
+          <Spinner size={15} />
           Checking your GitHub session…
         </p>
       ) : auth.account ? (
@@ -76,6 +77,7 @@ export function GitHubConnection({ auth }: { auth: GitHubAuth }) {
           {!auth.login && (
             <button className="primary" disabled={auth.busy} onClick={() => void auth.signIn()}>
               <Github size={17} />
+              {auth.starting && <Spinner />}
               {auth.starting ? 'Opening GitHub…' : 'Sign in with GitHub'}
             </button>
           )}

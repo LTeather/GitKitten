@@ -5,6 +5,7 @@ import type { Commit, Mutation } from '../types';
 import { Modal } from './Modal';
 import { PushedWarning } from './RewordDialog';
 import { planProblem, type RewriteAction } from '../workflows';
+import { Spinner } from './Spinner';
 
 type Step = RewriteAction;
 interface Row {
@@ -126,6 +127,7 @@ export function RewriteDialog({ commits, branch, pushed = 0, busy, onMutate, onC
             className="primary"
             disabled={busy || !!problem || !changed || (pushed > 0 && !confirmed)}
           >
+            {busy && <Spinner />}
             {busy ? 'Working…' : 'Rewrite commits'}
           </button>
         </div>

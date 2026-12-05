@@ -1,6 +1,6 @@
-import { LoaderCircle } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
+import { Spinner } from './Spinner';
 
 /** How long the launch screen takes to fade into the loaded app. */
 export const LAUNCH_FADE_MS = 280;
@@ -40,7 +40,7 @@ export function LaunchScreen({ active, label }: Props) {
         alt="GitKitten"
       />
       <p>
-        <LoaderCircle className="spinning" size={16} aria-hidden="true" />
+        <Spinner size={16} />
         {label}
       </p>
     </div>,

@@ -5,6 +5,7 @@ import { check, type Update } from '@tauri-apps/plugin-updater';
 import { relaunch } from '@tauri-apps/plugin-process';
 import { desktop } from '../api';
 import { errorMessage } from '../types';
+import { Spinner } from './Spinner';
 
 type Phase =
   | 'idle'
@@ -153,6 +154,7 @@ export function UpdateFooter({ busy }: { busy: boolean }) {
           else if (updates.phase === 'error') void updates.checkNow();
         }}
       >
+        {installing && <Spinner size={12} />}
         {label}
         {!installing && ' →'}
       </button>
@@ -167,6 +169,7 @@ export function UpdateSettings() {
     <SettingsSection title="App updates" open>
       <p>GitKitten automatically checks for signed updates at startup and every six hours.</p>
       <button disabled={busy} onClick={() => void updates.checkNow()}>
+        {updates.phase === 'checking' && <Spinner />}
         {updates.phase === 'checking' ? 'Checking for updates…' : 'Check for updates'}
       </button>
       <p role="status">

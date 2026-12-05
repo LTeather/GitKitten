@@ -3,6 +3,7 @@ import type { Appearance, Mutation, Settings } from '../types';
 import { Modal } from './Modal';
 import { SettingsPanel } from './SettingsPanel';
 import type { GitHubAuth } from '../hooks/useGitHubAuth';
+import { Spinner } from './Spinner';
 export type Dialog =
   | { kind: 'settings' }
   | { kind: 'clone'; remote: string }
@@ -125,6 +126,7 @@ export function CommandDialog({
               className={dialog.kind === 'confirm' ? 'danger' : 'primary'}
               disabled={dialogBusy || operationBusy}
             >
+              {dialogBusy && <Spinner />}
               {dialogBusy
                 ? 'Working…'
                 : dialog.kind === 'confirm'

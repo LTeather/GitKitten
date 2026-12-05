@@ -56,6 +56,8 @@ const state = {
   emitRepositoryChange: () => emit('repository-changed', '/projects/cat'),
   commitMessage: 'Fixture commit',
   fetchDelay: 0,
+  /** Holds push and pull requests open, to show their progress. */
+  syncDelay: 0,
   stashRemoved: false,
   stashDiffDelay: 0,
   connected: sessionStorage.getItem('fixtureSignedIn') === 'true',
@@ -336,6 +338,8 @@ mockIPC(
         }
         if ((args.request as Mutation).action === 'fetch' && state.fetchDelay)
           await new Promise((resolve) => setTimeout(resolve, state.fetchDelay));
+        if (['push', 'pull'].includes((args.request as Mutation).action) && state.syncDelay)
+          await new Promise((resolve) => setTimeout(resolve, state.syncDelay));
         if ((args.request as Mutation).action === 'commit_selected') {
           state.committedPaths.push(...((args.request as Mutation).paths || []));
           state.ahead++;

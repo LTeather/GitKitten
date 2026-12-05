@@ -60,6 +60,23 @@ test('fetch animates while pending and footer explains counts', async ({ page })
   await expect(page.getByRole('tooltip')).toContainText('commits ahead');
 });
 
+test('push shows a spinner and its progress until it finishes', async ({ page }) => {
+  await openWorkspace(page, { ahead: 2, behind: 0, syncDelay: 1200 });
+  const sync = page.locator('.sync-primary');
+  await sync.click();
+  await expect(sync.locator('.spinning')).toBeVisible();
+  await expect(sync).toContainText('Pushing…');
+  await expect(sync).toContainText('Sending commits to origin');
+  await expect(sync).toHaveAttribute('aria-busy', 'true');
+  await page.screenshot({
+    path: 'test-results/push-progress.png',
+    clip: { x: 0, y: 0, width: 1100, height: 60 },
+  });
+  await expect(sync.locator('.spinning')).toHaveCount(0);
+  await expect(sync).not.toContainText('Pushing…');
+  await expect(sync).toHaveAttribute('aria-busy', 'false');
+});
+
 test('file context menu copies, ignores, and confirms discard', async ({ page, context }) => {
   await context.grantPermissions(['clipboard-read', 'clipboard-write']);
   await openWorkspace(page);

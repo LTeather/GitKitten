@@ -4,6 +4,7 @@ import { ArrowUp, Cloud, GitCommitHorizontal, Laptop, Tag } from 'lucide-react';
 import { laneColors, layoutGraph, type GraphEdge } from '../graph';
 import { shortRef, type Commit, type Reference } from '../types';
 import { graphLanes, indexReferences, matchingCommits } from '../historyIndex';
+import { Spinner } from './Spinner';
 
 const ROW_HEIGHT = 40;
 const MID = ROW_HEIGHT / 2;
@@ -387,6 +388,7 @@ export function CommitGraph({
                 onClick={() => searchAll(false)}
                 data-tooltip="Messages, authors and commit IDs in every branch and tag"
               >
+                {results === null && !found?.content && <Spinner />}
                 {results === null && !found?.content ? 'Searching…' : 'Search all history'}
               </button>
               {' · '}
@@ -395,6 +397,7 @@ export function CommitGraph({
                 onClick={() => searchAll(true)}
                 data-tooltip="Commits that added or removed this text in a file (git log -S)"
               >
+                {results === null && found?.content && <Spinner />}
                 {results === null && found?.content ? 'Searching…' : 'Search changes'}
               </button>
             </>
@@ -651,6 +654,7 @@ export function CommitGraph({
         )}
         {hasMore && (
           <button className="load-more" disabled={loading} onClick={onLoadMore}>
+            {loading && <Spinner />}
             {loading ? 'Loading history…' : 'Load older commits'}
           </button>
         )}

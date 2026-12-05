@@ -32,6 +32,7 @@ import {
 import { errorMessage } from '../types';
 import { PatchView, type CommentTarget } from './PatchView';
 import { FileIcon } from './FileIcon';
+import { Spinner } from './Spinner';
 
 interface Props {
   remote: GitHubRemote;
@@ -338,6 +339,7 @@ export function PullRequestDetail({
                   }
                   onClick={() => submitReview(event)}
                 >
+                  {busy === event && <Spinner />}
                   {busy === event ? 'Sending…' : reviewLabels[event]}
                 </button>
               ))}
@@ -390,6 +392,7 @@ export function PullRequestDetail({
                       )
                     }
                   >
+                    {busy === 'merge' && <Spinner />}
                     {busy === 'merge' ? 'Merging…' : 'Confirm merge'}
                   </button>
                 </div>

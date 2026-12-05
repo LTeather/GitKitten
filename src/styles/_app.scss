@@ -2466,6 +2466,11 @@ input[type='checkbox']:disabled {
 .sync-primary > svg {
   color: var(--accent);
 }
+/* Stays readable while its own fetch, pull or push runs. */
+.sync-primary[aria-busy='true']:disabled {
+  opacity: 1;
+  cursor: progress;
+}
 .sync-menu {
   position: relative;
 }

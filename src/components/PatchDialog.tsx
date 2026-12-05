@@ -1,6 +1,7 @@
 import { useRef, useState, type ChangeEvent, type FormEvent } from 'react';
 import type { Mutation } from '../types';
 import { Modal } from './Modal';
+import { Spinner } from './Spinner';
 
 interface Props {
   busy: boolean;
@@ -94,6 +95,7 @@ export function PatchDialog({ busy, onMutate, onClose }: Props) {
             Cancel
           </button>
           <button className="primary" disabled={busy || !looksLikePatch}>
+            {busy && <Spinner />}
             {busy ? 'Working…' : 'Apply patch'}
           </button>
         </div>

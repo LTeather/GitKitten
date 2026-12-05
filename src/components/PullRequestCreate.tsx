@@ -4,6 +4,7 @@ import { GitPullRequestCreate } from 'lucide-react';
 import { api } from '../api';
 import type { GitHubRemote, PullRequest } from '../github';
 import { errorMessage, shortRef, type Snapshot } from '../types';
+import { Spinner } from './Spinner';
 
 interface Props {
   remote: GitHubRemote;
@@ -132,6 +133,7 @@ export function PullRequestCreate({ remote, snapshot, defaultBase, onCreated, on
           Cancel
         </button>
         <button className="primary" disabled={busy || !!blocker || !title.trim()}>
+          {busy && <Spinner />}
           {busy ? 'Creating…' : draft ? 'Create draft pull request' : 'Create pull request'}
         </button>
       </div>

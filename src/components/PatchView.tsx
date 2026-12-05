@@ -2,6 +2,7 @@ import { Fragment, useMemo, useState, type FormEvent } from 'react';
 import { MessageSquarePlus } from 'lucide-react';
 import { parseDiff, type DiffLine } from '../diff';
 import type { CommentThread } from '../github';
+import { Spinner } from './Spinner';
 
 /** Where a new comment goes: a diff line, or an existing thread. */
 export type CommentTarget = { line: number; side: 'LEFT' | 'RIGHT' } | { replyTo: number };
@@ -179,6 +180,7 @@ function Composer({
           Cancel
         </button>
         <button className="primary" disabled={busy || !body.trim()}>
+          {busy && <Spinner />}
           {busy ? 'Posting…' : 'Comment'}
         </button>
       </div>

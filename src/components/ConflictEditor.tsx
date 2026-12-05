@@ -15,6 +15,7 @@ import { compareMergeLines, threeWayMarks, unresolvedLineMarks } from '../mergeD
 import { LineCounts } from './LineCounts';
 import { correspondingLine, rangeStarts, type CodeScroll } from '../mergeNavigation';
 import { mergeTextRanges, type TextRange } from '../wordDiff';
+import { Spinner } from './Spinner';
 
 interface Props {
   path: string;
@@ -498,6 +499,7 @@ export function ConflictEditor({ path, busy, load, onMutate, onConfirm, onClose 
               onClick={() => void save()}
             >
               <GitMerge size={14} />
+              {saving && <Spinner />}
               {saving ? 'Saving…' : 'Save and mark resolved'}
             </button>
           )}

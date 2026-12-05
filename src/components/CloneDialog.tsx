@@ -6,6 +6,7 @@ import { api } from '../api';
 import { repositoryName } from '../paths';
 import { errorMessage } from '../types';
 import { Modal } from './Modal';
+import { Spinner } from './Spinner';
 
 interface Repository {
   id: number;
@@ -156,7 +157,7 @@ export function CloneDialog({ initialUrl, recentRepositories, busy, onClose, onC
             disabled={loading}
             onClick={() => setGeneration((value) => value + 1)}
           >
-            <RefreshCw size={15} className={loading ? 'spinning' : undefined} />
+            {loading ? <Spinner size={15} /> : <RefreshCw size={15} />}
           </button>
         </div>
         <h3 className="clone-heading">Your repositories</h3>
@@ -239,6 +240,7 @@ export function CloneDialog({ initialUrl, recentRepositories, busy, onClose, onC
             Cancel
           </button>
           <button className="primary" disabled={busy || !url.trim() || !destination.trim()}>
+            {busy && <Spinner />}
             {busy ? 'Cloning…' : 'Clone'}
           </button>
         </div>

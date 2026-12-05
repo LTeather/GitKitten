@@ -1,6 +1,7 @@
-import { ArrowDown, ArrowUp, GitBranch, LoaderCircle } from 'lucide-react';
+import { ArrowDown, ArrowUp, GitBranch } from 'lucide-react';
 import { UpdateFooter } from './AppUpdates';
 import type { Snapshot } from '../types';
+import { Spinner } from './Spinner';
 
 /** Persistent app status, outside the history/diff view that changes above it. */
 export function StatusBar({ snapshot, busy }: { snapshot: Snapshot | null; busy: string }) {
@@ -9,7 +10,7 @@ export function StatusBar({ snapshot, busy }: { snapshot: Snapshot | null; busy:
       <span>
         {busy ? (
           <>
-            <LoaderCircle className="spinning" size={12} />
+            <Spinner size={12} />
             {busy}…
           </>
         ) : null}

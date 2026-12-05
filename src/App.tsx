@@ -89,6 +89,7 @@ import {
   type Reference,
   type Settings,
 } from './types';
+import { Spinner } from './components/Spinner';
 
 /** How long the browser sandbox shows the launch screen on first load. */
 const SANDBOX_LAUNCH_MS = 1000;
@@ -951,7 +952,7 @@ export default function App() {
             recentRepositories={environment.settings.recentRepositories}
             remoteStatus={remoteStatus}
             busy={!!repo.busy}
-            fetching={['fetch', 'pull', 'pull ff only'].includes(repo.busy)}
+            syncing={repo.busy}
             onOpen={chooseRepository}
             onClone={() => clone()}
             workspaces={workspaceLayout.workspaces}
@@ -1203,7 +1204,7 @@ export default function App() {
                     disabled={repo.loading}
                     onClick={() => void repo.refresh()}
                   >
-                    <RefreshCw className={repo.loading ? 'spinning' : ''} size={15} />
+                    {repo.loading ? <Spinner size={15} /> : <RefreshCw size={15} />}
                   </button>
                 </div>
                 {snapshot.bisect && (
@@ -1469,6 +1470,7 @@ export default function App() {
                 Cancel
               </button>
               <button className="primary" disabled={dialogBusy || !!repo.busy}>
+                {dialogBusy && <Spinner />}
                 {dialogBusy ? 'Switching…' : 'Switch branch'}
               </button>
             </div>

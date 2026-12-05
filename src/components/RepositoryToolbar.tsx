@@ -15,6 +15,7 @@ import { lastFetched, recordFetch, syncAction } from '../sync';
 import { SyncCounts } from './SyncCounts';
 import { matchesShortcut, shortcutsBlocked } from '../shortcuts';
 import { readDrag, type DragPayload } from '../dragging';
+import { Spinner } from './Spinner';
 
 interface Props {
   snapshot: Snapshot;
@@ -24,7 +25,8 @@ interface Props {
   /** Background-fetched counts for the other recent projects, by path. */
   remoteStatus?: Record<string, RemoteStatus>;
   busy: boolean;
-  fetching: boolean;
+  /** The repository's running action (for example "push"), shown on the sync button. */
+  syncing: string;
   onOpen: () => Promise<void>;
   onClone: () => void;
   /** Open the dialog that groups repositories into workspaces. */
@@ -60,7 +62,7 @@ export function RepositoryToolbar({
   recentRepositories,
   remoteStatus = {},
   busy,
-  fetching,
+  syncing,
   onOpen,
   onClone,
   onWorkspaces,
@@ -92,6 +94,20 @@ export function RepositoryToolbar({
         : state.action === 'publish' || state.action === 'publish_repo'
           ? Upload
           : RefreshCw;
+  // A fetch, pull or push in progress replaces the button's text and spins.
+  const remote = state.remote || 'the remote';
+  const progress: [string, string] | null =
+    syncing === 'fetch'
+      ? ['Fetching…', 'Checking for remote changes']
+      : syncing === 'pull' || syncing === 'pull ff only'
+        ? ['Pulling…', `Bringing in commits from ${remote}`]
+        : syncing === 'push'
+          ? state.action === 'publish'
+            ? ['Publishing…', `Creating the branch on ${remote}`]
+            : ['Pushing…', `Sending commits to ${remote}`]
+          : syncing === 'push force lease'
+            ? ['Force pushing…', `Replacing the branch on ${remote}`]
+            : null;
   const detail =
     state.action === 'fetch' && lastFetch
       ? `Last fetched ${new Date(lastFetch).toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' })}`
@@ -251,14 +267,15 @@ export function RepositoryToolbar({
         <button
           className="sync-primary"
           disabled={blocked || state.action === 'none'}
+          aria-busy={!!progress}
           onClick={primary}
         >
-          <SyncIcon size={18} className={fetching ? 'spinning' : undefined} />
+          {progress ? <Spinner size={18} /> : <SyncIcon size={18} />}
           <div>
-            <strong>{fetching ? 'Fetching…' : state.title}</strong>
-            <small>{fetching ? 'Checking for remote changes' : detail}</small>
+            <strong>{progress?.[0] ?? state.title}</strong>
+            <small>{progress?.[1] ?? detail}</small>
           </div>
-          {!fetching && state.action !== 'none' && (
+          {!progress && state.action !== 'none' && (
             <SyncCounts ahead={snapshot.ahead} behind={snapshot.behind} />
           )}
         </button>

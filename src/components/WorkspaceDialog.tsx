@@ -4,6 +4,7 @@ import { api } from '../api';
 import { errorMessage } from '../types';
 import { Modal } from './Modal';
 import { inSandbox } from '../sandbox/flag';
+import { Spinner } from './Spinner';
 
 export interface Workspace {
   name: string;
@@ -215,6 +216,7 @@ export function WorkspaceDialog({
                 disabled={locked || !selected.paths.length}
                 onClick={() => void fetchWorkspace()}
               >
+                {fetching && <Spinner />}
                 {fetching ? 'Fetching workspace…' : 'Fetch workspace'}
               </button>
               <button

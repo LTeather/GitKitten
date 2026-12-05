@@ -5,6 +5,7 @@ import { errorMessage, type Mutation } from '../types';
 import { repositoryName } from '../paths';
 import { Modal } from './Modal';
 import { suggestedName } from '../workflows';
+import { Spinner } from './Spinner';
 
 interface Props {
   root: string;
@@ -107,6 +108,7 @@ export function PublishRepositoryDialog({
             Cancel
           </button>
           <button className="primary" disabled={working || busy || !valid}>
+            {working && <Spinner />}
             {working ? 'Publishing…' : 'Publish repository'}
           </button>
         </div>

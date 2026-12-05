@@ -1,6 +1,7 @@
 import { useState, type FormEvent } from 'react';
 import type { Mutation } from '../types';
 import { Modal } from './Modal';
+import { Spinner } from './Spinner';
 
 interface Props {
   title: string;
@@ -75,6 +76,7 @@ export function TagDialog({ title, base, busy, onMutate, onClose }: Props) {
             Cancel
           </button>
           <button className="primary" disabled={busy || !valid}>
+            {busy && <Spinner />}
             {busy ? 'Working…' : 'Create tag'}
           </button>
         </div>

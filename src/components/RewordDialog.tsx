@@ -2,6 +2,7 @@ import { useEffect, useState, type FormEvent } from 'react';
 import { api } from '../api';
 import type { Commit, Mutation } from '../types';
 import { Modal } from './Modal';
+import { Spinner } from './Spinner';
 
 /** Rewriting pushed commits changes shared history; the user must agree first. */
 export function PushedWarning({
@@ -117,6 +118,7 @@ export function RewordDialog({ path, commit, busy, pushed = false, onMutate, onC
             className="primary"
             disabled={busy || !loaded || !summary.trim() || (pushed && !confirmed)}
           >
+            {busy && <Spinner />}
             {busy ? 'Working…' : 'Save message'}
           </button>
         </div>
