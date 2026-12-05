@@ -4540,7 +4540,6 @@ button.blame-commit:hover {
   min-width: 0;
 }
 .conflict-editor .diff-heading > .conflict-file-heading:has(+ .merge-legend) {
-  position: relative;
   flex: 0 1 auto;
   max-width: 260px;
   margin-right: 18px;
@@ -4548,10 +4547,7 @@ button.blame-commit:hover {
     min-height: 0;
   }
   > span {
-    position: absolute;
-    top: calc(100% + 2px);
-    left: 0;
-    margin-top: 0;
+    margin-top: 2px;
     white-space: nowrap;
   }
 }
