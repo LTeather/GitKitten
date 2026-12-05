@@ -260,9 +260,10 @@ impl GitService {
             &root,
             &[
                 "for-each-ref",
-                // The last field is the commit date; an annotated tag's own
-                // date field is empty, so its tagged commit's date follows.
-                "--format=%(refname)%00%(objectname)%00%(HEAD)%00%(committerdate:iso-strict)%00%(*committerdate:iso-strict)",
+                // An annotated tag is its own object: the starred fields peel it
+                // to the tagged commit, whose ID and date the graph needs. Its
+                // own date field is empty, so the tagged commit's date follows.
+                "--format=%(refname)%00%(objectname)%00%(HEAD)%00%(committerdate:iso-strict)%00%(*committerdate:iso-strict)%00%(*objectname)",
                 "refs/heads",
                 "refs/remotes",
                 "refs/tags",
@@ -272,9 +273,14 @@ impl GitService {
             .lines()
             .filter_map(|line| {
                 let fields: Vec<_> = line.split('\0').collect();
-                (fields.len() == 5).then(|| Reference {
+                (fields.len() == 6).then(|| Reference {
                     name: fields[0].into(),
-                    oid: fields[1].into(),
+                    oid: if fields[5].is_empty() {
+                        fields[1]
+                    } else {
+                        fields[5]
+                    }
+                    .into(),
                     current: fields[2] == "*",
                     date: [fields[3], fields[4]]
                         .into_iter()
@@ -4122,6 +4128,18 @@ b
                 .unwrap(),
             second
         );
+        // An annotated tag is labelled on the commit it tags, not its tag object.
+        git.text(
+            dir.path(),
+            &["tag", "-a", "v-annotated", "-m", "Release", &second],
+        )
+        .unwrap();
+        let references = git.snapshot(path).unwrap().references;
+        for name in ["refs/tags/v-second", "refs/tags/v-annotated"] {
+            let tag = references.iter().find(|r| r.name == name).unwrap();
+            assert_eq!(tag.oid, second, "{name}");
+            assert!(tag.date.is_some(), "{name}");
+        }
         for bad in ["main", "--orphan", ""] {
             assert!(git.mutate(path, at(bad, "branch_create", "x")).is_err());
         }
