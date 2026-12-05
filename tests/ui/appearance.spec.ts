@@ -77,5 +77,18 @@ test('accent menu supports keyboard, custom hex, reset and save failure rollback
   await theme.click();
   await page.screenshot({ path: 'test-results/appearance-dark-theme-menu.png' });
   await page.keyboard.press('Escape');
+  await expect(dialog.getByRole('menu', { name: 'Theme', exact: true })).toBeHidden();
+  await expect(dialog).toBeVisible();
   await page.screenshot({ path: 'test-results/appearance-dark.png' });
+  await theme.dispatchEvent('keydown', {
+    key: 'Escape',
+    bubbles: true,
+    cancelable: true,
+  });
+  await expect(dialog).toBeHidden();
+  await page.getByRole('button', { name: 'Account menu' }).click();
+  await page.getByRole('menuitem', { name: 'Settings' }).click();
+  await expect(dialog).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(dialog).toBeHidden();
 });

@@ -26,6 +26,17 @@ export function Modal({
       ref={dialog}
       className={`modal${className ? ` ${className}` : ''}`}
       aria-label={title}
+      onKeyDown={(event) => {
+        if (
+          event.key === 'Escape' &&
+          !event.defaultPrevented &&
+          !document.querySelector('.context-menu') &&
+          (event.target as Element).closest('dialog') === event.currentTarget
+        ) {
+          event.preventDefault();
+          onClose();
+        }
+      }}
       onCancel={(event) => {
         event.preventDefault();
         onClose();

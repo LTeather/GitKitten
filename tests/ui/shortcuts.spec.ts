@@ -28,9 +28,16 @@ test('shortcut list works from signed-out home and blocks repository shortcuts',
   await expect(page.getByRole('dialog')).toHaveCount(1);
   await page.screenshot({ path: 'test-results/keyboard-shortcuts.png' });
   await page.keyboard.press('Escape');
+  await expect(help).toBeHidden();
   await page.keyboard.press('Control+/');
   await expect(help).toBeVisible();
-  await page.keyboard.press('Escape');
+  // Desktop webviews must also dismiss without the browser's native cancel event.
+  await help.getByRole('button', { name: 'Close dialog' }).dispatchEvent('keydown', {
+    key: 'Escape',
+    bubbles: true,
+    cancelable: true,
+  });
+  await expect(help).toBeHidden();
   await page.keyboard.press('Control+b');
   await page.keyboard.press('Control+p');
   await page.keyboard.press('Control+Shift+p');

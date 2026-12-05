@@ -36,7 +36,15 @@
       "icons/icon.ico"
     ],
     "shortDescription": "Your repositories, clearly connected",
-    "category": "DeveloperTool"
+    "category": "DeveloperTool",
+    "windows": {
+      "nsis": {
+        "headerImage": "installer/header.bmp",
+        "sidebarImage": "installer/sidebar.bmp",
+        "installerIcon": "icons/icon.ico",
+        "uninstallerIcon": "icons/icon.ico"
+      }
+    }
   },
   "plugins": {
     "updater": {

@@ -97,3 +97,5 @@ await fs.copyFile(
   new URL('icon.icns', macOutput),
   new URL('../src-tauri/icons/icon.icns', import.meta.url),
 );
+
+await import('./installer-brand.mjs');

@@ -50,6 +50,7 @@ export function MergeDialog({ snapshot, busy, onMutate, onClose }: Props) {
   const [merging, setMerging] = useState(false);
   const filter = useRef<HTMLInputElement>(null);
   const methodMenu = useRef<HTMLDivElement>(null);
+  const methodToggle = useRef<HTMLButtonElement>(null);
   // The dialog focuses its close button on opening; start in the filter instead.
   useEffect(() => filter.current?.focus(), []);
   useEffect(() => {
@@ -143,6 +144,7 @@ export function MergeDialog({ snapshot, busy, onMutate, onClose }: Props) {
               event.preventDefault();
               event.stopPropagation();
               setChoosing(false);
+              methodToggle.current?.focus();
             }
           }}
         >
@@ -198,6 +200,7 @@ export function MergeDialog({ snapshot, busy, onMutate, onClose }: Props) {
           <button
             className="primary merge-method-toggle"
             aria-label="Choose merge method"
+            ref={methodToggle}
             aria-haspopup="menu"
             aria-expanded={choosing}
             // Darkened with the button beside it until there is a branch to merge.

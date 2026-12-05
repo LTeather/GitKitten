@@ -22,6 +22,20 @@ and the following prompt (the active purple refinement supersedes this teal conc
 The interface defaults to lavender `#ad98ff` as its main accent to match the selected icon.
 Semantic diff colours and secondary graph lanes remain distinct.
 
+## Windows installer
+
+The NSIS installer uses a charcoal and lavender welcome/finish sidebar, a compact
+GitKitten wordmark on the step headers, and the application icon for setup and
+uninstall. Standard Windows controls remain in place. These assets are configured
+in `src-tauri/tauri.conf.json`; the header is also used by the uninstaller.
+
+`npm run brand` regenerates the installer artwork too. To regenerate only the
+installer bitmaps, run `npm run brand:installer`. The script derives them from the
+existing logo and light wordmark and writes uncompressed 24-bit BMPs to
+`src-tauri/installer/` (150 × 57 header, 164 × 314 sidebar). Commit these packaging
+assets. PNG previews go to the ignored `test-results/installer-*.png` files.
+Package on Windows with `npm run build:windows`.
+
 ## Appearance and documentation
 
 Settings offers System, Light and Dark modes; System is the app default. Accent

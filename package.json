@@ -6,6 +6,11 @@
   "scripts": {
     "dev": "vite --host 127.0.0.1",
     "build": "tsc -b && vite build",
+    "build:windows": "tauri build --bundles nsis",
+    "build:mac": "tauri build --bundles dmg",
+    "build:mac:arm64": "tauri build --target aarch64-apple-darwin --bundles dmg",
+    "build:mac:x64": "tauri build --target x86_64-apple-darwin --bundles dmg",
+    "build:linux": "tauri build --bundles appimage,deb",
     "preview": "vite preview --host 127.0.0.1",
     "tauri": "tauri",
     "desktop": "tauri dev --config src-tauri/tauri.dev.conf.json",
@@ -13,6 +18,7 @@
     "test:ui": "playwright test",
     "check": "tsc -b && vitest run",
     "brand": "node scripts/brand.mjs",
+    "brand:installer": "node scripts/installer-brand.mjs",
     "format": "prettier --write src tests scripts *.json *.ts .github",
     "format:check": "prettier --check src tests scripts *.json *.ts .github"
   },

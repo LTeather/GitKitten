@@ -146,7 +146,7 @@ PowerShell:
 $env:GITKITTEN_GITHUB_CLIENT_ID = 'your-public-client-id'
 npm run desktop
 # Or package a build with this client ID embedded:
-npm run tauri -- build --bundles nsis
+npm run build:windows
 ```
 
 macOS/Linux:
@@ -184,17 +184,24 @@ cargo test --manifest-path src-tauri/Cargo.toml --locked
 cargo clippy --manifest-path src-tauri/Cargo.toml --locked -- -D warnings
 ```
 
-Build on the target operating system:
+Build on the target operating system. These commands build the frontend and Rust
+application, then package it; `npm run build` alone builds only the frontend.
 
 ```sh
-# Windows x64
-npm run tauri -- build --bundles nsis
+# Windows (host architecture)
+npm run build:windows
 # macOS (run on macOS, install the matching Rust target)
-npm run tauri -- build --target aarch64-apple-darwin --bundles dmg
-npm run tauri -- build --target x86_64-apple-darwin --bundles dmg
-# Linux x64
-npm run tauri -- build --bundles appimage,deb
+npm run build:mac:arm64
+npm run build:mac:x64
+# Linux (host architecture)
+npm run build:linux
 ```
+
+`npm run build:mac` builds a DMG for the current Mac's architecture. Windows and
+Linux commands also use the host architecture. Explicit macOS architecture builds
+require the matching Rust target (`rustup target add aarch64-apple-darwin` or
+`rustup target add x86_64-apple-darwin`). Extra Tauri options can be forwarded, for
+example `npm run build:windows -- --no-sign` for an unsigned local package.
 
 Installers appear under `src-tauri/target[/TARGET]/release/bundle/`.
 The **Build and test GitKitten** workflow builds all four desktop targets and
