@@ -4,9 +4,10 @@ import { useEffect } from 'react';
 export function useDismissMenus() {
   useEffect(() => {
     const openMenus = () =>
-      Array.from(document.querySelectorAll<HTMLDetailsElement>('details[open]')).filter((menu) =>
-        menu.querySelector('.menu-popover'),
-      );
+      // Settings sections are details too, and may hold menus; they are not menus.
+      Array.from(
+        document.querySelectorAll<HTMLDetailsElement>('details[open]:not(.settings-collapsible)'),
+      ).filter((menu) => menu.querySelector('.menu-popover'));
     const outside = (event: PointerEvent) => {
       openMenus().forEach((menu) => {
         if (!menu.contains(event.target as Node)) menu.open = false;
@@ -22,6 +23,8 @@ export function useDismissMenus() {
     };
     const escape = (event: KeyboardEvent) => {
       if (event.key !== 'Escape') return;
+      // A right-click menu over a dropdown closes first, on its own.
+      if (event.defaultPrevented || document.querySelector('.context-menu')) return;
       const menus = openMenus();
       menus.forEach((menu) => {
         menu.open = false;

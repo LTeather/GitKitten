@@ -16,6 +16,7 @@ test('appearance follows system, saves immediately and survives reload without s
   await expect(dialog.getByRole('button', { name: 'Theme: System' })).toBeVisible();
   await page.emulateMedia({ colorScheme: 'dark' });
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
+  await dialog.locator('summary', { hasText: 'Git executable' }).click();
   await dialog.getByLabel('Git executable', { exact: true }).fill('unfinished-git');
   await dialog.getByRole('button', { name: /^Theme:/ }).click();
   await dialog.getByRole('menuitemradio', { name: 'Light', exact: true }).click();

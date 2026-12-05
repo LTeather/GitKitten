@@ -11,6 +11,8 @@ export interface MenuActions {
   copy: (text: string, what: string) => void;
   viewOnGitHub: (oid: string) => void;
   undoCommit: (commit: Commit) => void;
+  /** Ask for a new name for a local branch. */
+  rename: (branch: string) => void;
 }
 
 const DETACHED = 'Detached HEAD';
@@ -86,6 +88,15 @@ export function refMenu(
       onSelect: () =>
         actions.input('branch_create', `Create branch from ${name}`, 'feature/my-branch', ref.oid),
     },
+    ...(kind === 'local'
+      ? [
+          {
+            label: 'Rename…',
+            disabled: unavailable,
+            onSelect: () => actions.rename(name),
+          },
+        ]
+      : []),
     {
       label: kind === 'tag' ? 'Copy tag name' : 'Copy branch name',
       onSelect: () => actions.copy(name, kind === 'tag' ? 'tag name' : 'branch name'),

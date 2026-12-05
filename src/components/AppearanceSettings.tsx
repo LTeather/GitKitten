@@ -1,3 +1,4 @@
+import { SettingsSection } from './SettingsSection';
 import { useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 import type { Appearance } from '../types';
 import { accentPresets } from '../appearance';
@@ -136,8 +137,7 @@ export function AppearanceSettings({ appearance, onSave, onError }: Props) {
       void save({ ...appearance, accentColor: value.toLowerCase() });
   }
   return (
-    <section className="appearance-settings" aria-label="Appearance">
-      <h3>Appearance</h3>
+    <SettingsSection title="Appearance" open label="Appearance">
       <div className="appearance-row">
         <div>
           <span className="appearance-label">Theme</span>
@@ -215,6 +215,6 @@ export function AppearanceSettings({ appearance, onSave, onError }: Props) {
         </div>
       )}
       <small role="status">{status || 'Appearance changes save automatically.'}</small>
-    </section>
+    </SettingsSection>
   );
 }

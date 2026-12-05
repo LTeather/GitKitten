@@ -34,7 +34,7 @@ export function Modal({
       <header>
         <h2>{title}</h2>
         <button aria-label="Close dialog" onClick={onClose}>
-          <X size={20} />
+          <X size={18} />
         </button>
       </header>
       {children}

@@ -61,6 +61,7 @@ const state = {
   updateInstalls: 0,
   updateRestarts: 0,
   commands: [] as string[],
+  fileActions: [] as { file: string; action: string }[],
   mutations: [] as Mutation[],
   branch: 'main',
   ahead: demoSnapshot.ahead,
@@ -261,6 +262,7 @@ mockIPC(
       case 'author_avatars':
         return { 'developer@example.com': 'https://avatars.githubusercontent.com/u/123?v=4' };
       case 'file_action':
+        state.fileActions.push({ file: args.file as string, action: args.action as string });
         return;
       case 'mutate':
         state.mutations.push(args.request as Mutation);

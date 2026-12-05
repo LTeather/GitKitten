@@ -98,8 +98,13 @@ test('right-clicking a branch in the dropdown opens its menu, including remote d
     .click({ button: 'right' });
   const menu = page.getByRole('menu', { name: 'Actions for feature/flight-board' });
   await expect(menu.getByRole('menuitem', { name: 'Delete branch…', exact: true })).toBeVisible();
-  await expect(page.getByRole('listbox', { name: 'Branches' })).toBeHidden();
+  // The dropdown stays open underneath the menu.
+  await expect(page.getByRole('listbox', { name: 'Branches' })).toBeVisible();
+  // Escape closes the menu first, then the dropdown.
   await page.keyboard.press('Escape');
+  await expect(page.getByRole('listbox', { name: 'Branches' })).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(page.getByRole('listbox', { name: 'Branches' })).toBeHidden();
 
   // A local branch and its remote share one label; the cloud icon is the remote.
   await page.getByRole('img', { name: 'Remote branch origin/main' }).click({ button: 'right' });
@@ -108,5 +113,57 @@ test('right-clicking a branch in the dropdown opens its menu, including remote d
   await page.getByRole('button', { name: 'Confirm' }).click();
   expect(await mutations(page)).toEqual([
     { action: 'remote_branch_delete', value: 'refs/remotes/origin/main' },
+  ]);
+});
+
+test('renames a branch from the dropdown menu, starting with its current name', async ({
+  page,
+}) => {
+  await openWorkspace(page);
+  await page.getByLabel('Current branch', { exact: true }).click();
+  await page
+    .getByRole('listbox', { name: 'Branches' })
+    .getByRole('option', { name: 'feature/flight-board' })
+    .click({ button: 'right' });
+  await page.getByRole('menuitem', { name: 'Rename…' }).click();
+  const dialog = page.getByRole('dialog', { name: 'Rename feature/flight-board' });
+  const name = dialog.getByRole('textbox');
+  await expect(name).toHaveValue('feature/flight-board');
+  await name.fill('feature/departure-board');
+  await dialog.getByRole('button', { name: 'Continue' }).click();
+  await expect(dialog).toBeHidden();
+  expect(await mutations(page)).toEqual([
+    { action: 'branch_rename', value: 'feature/flight-board', target: 'feature/departure-board' },
+  ]);
+});
+
+test('the branch dropdown stays open behind a branch’s menu', async ({ page }) => {
+  await openWorkspace(page);
+  await page.getByLabel('Current branch', { exact: true }).click();
+  const list = page.getByRole('listbox', { name: 'Branches' });
+  await list.getByRole('option', { name: 'feature/flight-board' }).click({ button: 'right' });
+  await expect(page.getByRole('menu', { name: 'Actions for feature/flight-board' })).toBeVisible();
+  await expect(list).toBeVisible();
+  await page.screenshot({
+    path: 'test-results/dropdown-menu.png',
+    clip: { x: 280, y: 30, width: 700, height: 440 },
+  });
+  await page.keyboard.press('Escape');
+  await expect(list).toBeVisible();
+});
+
+test('double-clicking a changed or committed file opens it', async ({ page }) => {
+  await openWorkspace(page);
+  await page.getByRole('button', { name: 'README.md', exact: true }).dblclick();
+  // The first click of the double-click opens the diff, which covers the history.
+  await page.getByRole('button', { name: 'Close diff' }).click();
+  await page.getByRole('button', { name: /Add live departure status/ }).click();
+  await page
+    .getByRole('region', { name: 'Committed files' })
+    .getByRole('button', { name: /src\/Settings\.tsx/ })
+    .dblclick();
+  expect(await page.evaluate(() => (window as any).__gitkittenTest.fileActions)).toEqual([
+    { file: 'README.md', action: 'open' },
+    { file: 'src/Settings.tsx', action: 'open' },
   ]);
 });

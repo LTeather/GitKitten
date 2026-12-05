@@ -177,6 +177,7 @@ mod tests {
             expected: expected.map(str::to_owned),
             base: None,
             changes: None,
+            target: None,
         }
     }
 

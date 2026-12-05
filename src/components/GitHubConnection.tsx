@@ -1,5 +1,60 @@
-import { CheckCircle2, Github, LoaderCircle } from 'lucide-react';
+import { useEffect, useState } from 'react';
+import { Check, CheckCircle2, Copy, Github, LoaderCircle } from 'lucide-react';
 import type { GitHubAuth } from '../hooks/useGitHubAuth';
+
+/** Copies the sign-in code, then shows a tick for a moment. */
+function CopyCode({ code }: { code: string }) {
+  const [state, setState] = useState<'idle' | 'copied' | 'failed'>('idle');
+  useEffect(() => {
+    if (state === 'idle') return;
+    const timer = window.setTimeout(() => setState('idle'), 2000);
+    return () => window.clearTimeout(timer);
+  }, [state]);
+  const label =
+    state === 'copied' ? 'Code copied' : state === 'failed' ? 'Could not copy' : 'Copy code';
+  return (
+    <button
+      type="button"
+      className="copy-code"
+      aria-label={label}
+      data-tooltip={label}
+      onClick={() =>
+        void navigator.clipboard
+          .writeText(code)
+          .then(() => setState('copied'))
+          .catch(() => setState('failed'))
+      }
+    >
+      {state === 'copied' ? <Check size={18} /> : <Copy size={18} />}
+    </button>
+  );
+}
+
+/** The signed-in row; signing out asks first, as it closes the open repository. */
+function SignOut({ auth, login }: { auth: GitHubAuth; login: string }) {
+  const [confirming, setConfirming] = useState(false);
+  if (confirming)
+    return (
+      <div className="sign-out-confirm" role="group" aria-label="Confirm sign out">
+        <span>Sign out of GitHub? This closes the open repository.</span>
+        <div className="button-row">
+          <button onClick={() => setConfirming(false)}>Cancel</button>
+          <button className="danger" onClick={() => void auth.signOut()}>
+            Sign out
+          </button>
+        </div>
+      </div>
+    );
+  return (
+    <div className="account-row">
+      <span>
+        <CheckCircle2 size={16} />
+        Connected as {login}
+      </span>
+      <button onClick={() => setConfirming(true)}>Sign out</button>
+    </div>
+  );
+}
 
 export function GitHubConnection({ auth }: { auth: GitHubAuth }) {
   return (
@@ -15,13 +70,7 @@ export function GitHubConnection({ auth }: { auth: GitHubAuth }) {
           Checking your GitHub session…
         </p>
       ) : auth.account ? (
-        <div className="account-row">
-          <span>
-            <CheckCircle2 size={16} />
-            Connected as {auth.account.login}
-          </span>
-          <button onClick={() => void auth.signOut()}>Sign out</button>
-        </div>
+        <SignOut auth={auth} login={auth.account.login} />
       ) : (
         <>
           {!auth.login && (
@@ -33,7 +82,10 @@ export function GitHubConnection({ auth }: { auth: GitHubAuth }) {
           {auth.login && (
             <div className="device-code">
               <span>Enter this code in your browser</span>
-              <strong>{auth.login.user_code}</strong>
+              <div className="device-code-value">
+                <strong>{auth.login.user_code}</strong>
+                <CopyCode code={auth.login.user_code} />
+              </div>
               <div className="button-row">
                 <button className="primary" onClick={() => void auth.reopenBrowser()}>
                   Open authorization page

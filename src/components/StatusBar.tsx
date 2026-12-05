@@ -45,8 +45,8 @@ export function StatusBar({ snapshot, busy }: { snapshot: Snapshot | null; busy:
         )}
         <UpdateFooter busy={!!busy} />
         <span className="status-separator">|</span>
-        <span tabIndex={0} data-tooltip="GitKitten version 0.1.0">
-          GitKitten 0.1.0
+        <span tabIndex={0} data-tooltip={`GitKitten version ${__APP_VERSION__}`}>
+          GitKitten {__APP_VERSION__}
         </span>
       </span>
     </footer>

@@ -1,3 +1,4 @@
+import { SettingsSection } from './SettingsSection';
 import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
 import { invoke } from '@tauri-apps/api/core';
 import { check, type Update } from '@tauri-apps/plugin-updater';
@@ -163,8 +164,7 @@ export function UpdateSettings() {
   const updates = useContext(Updates)!;
   const busy = ['checking', 'installing', 'installed'].includes(updates.phase);
   return (
-    <section>
-      <h3>App updates</h3>
+    <SettingsSection title="App updates" open>
       <p>GitKitten automatically checks for signed updates at startup and every six hours.</p>
       <button disabled={busy} onClick={() => void updates.checkNow()}>
         {updates.phase === 'checking' ? 'Checking for updates…' : 'Check for updates'}
@@ -176,6 +176,6 @@ export function UpdateSettings() {
           `Version ${updates.version} is ready to download from the footer.`}
         {updates.message}
       </p>
-    </section>
+    </SettingsSection>
   );
 }

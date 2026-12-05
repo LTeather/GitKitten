@@ -12,6 +12,7 @@ const actions = (): MenuActions => ({
   copy: vi.fn(),
   viewOnGitHub: vi.fn(),
   undoCommit: vi.fn(),
+  rename: vi.fn(),
 });
 const labels = (items: MenuItem[]) =>
   items.map((item) => (item === 'separator' ? '—' : item.label));
@@ -33,6 +34,7 @@ describe('branch and tag menus', () => {
       '—',
       'Show history',
       'Create branch from feature/flight-board…',
+      'Rename…',
       'Copy branch name',
       '—',
       'Delete branch…',
@@ -53,6 +55,7 @@ describe('branch and tag menus', () => {
     expect(labels(refMenu(ref('refs/heads/main'), demoSnapshot, false, actions()))).toEqual([
       'Show history',
       'Create branch from main…',
+      'Rename…',
       'Copy branch name',
     ]);
   });
@@ -70,6 +73,18 @@ describe('branch and tag menus', () => {
       'Rebase current branch onto this…',
     );
     expect(rebase.disabled).toMatch(/Check out a branch/);
+  });
+
+  it('renames local branches only, starting from the current name', () => {
+    const a = actions();
+    find(
+      refMenu(ref('refs/heads/feature/flight-board'), demoSnapshot, false, a),
+      'Rename…',
+    ).onSelect();
+    expect(a.rename).toHaveBeenCalledWith('feature/flight-board');
+    expect(
+      labels(refMenu(ref('refs/remotes/origin/main'), demoSnapshot, false, actions())),
+    ).not.toContain('Rename…');
   });
 
   it('gives remote branches and tags their own actions', () => {

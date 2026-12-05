@@ -219,3 +219,22 @@ test('clones one of your repositories from the list into a chosen folder', async
   await expect(page.getByRole('heading', { name: 'Commit history' })).toBeVisible();
   await expect(page.locator('.repo-picker strong')).toHaveText('runway-tools');
 });
+
+test('renaming a branch keeps it in the lists under its new name', async ({ page }) => {
+  await openSample(page);
+  await page.getByRole('tab', { name: 'Branches', exact: true }).click();
+  await page
+    .locator('.branch-row', { hasText: 'fix/passenger-routing' })
+    .first()
+    .click({ button: 'right' });
+  await page.getByRole('menuitem', { name: 'Rename…' }).click();
+  await page.getByRole('dialog').getByRole('textbox').fill('fix/security-queue');
+  await page.getByRole('button', { name: 'Continue' }).click();
+  await expect(toast(page, 'Renamed fix/passenger-routing to fix/security-queue.')).toBeVisible();
+  await expect(
+    page.locator('.branch-row', { hasText: 'fix/security-queue' }).first(),
+  ).toBeVisible();
+  await expect(
+    page.locator('.branch-row .branch-name', { hasText: /^fix\/passenger-routing$/ }),
+  ).toHaveCount(0);
+});

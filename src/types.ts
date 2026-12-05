@@ -38,6 +38,8 @@ export interface Reference {
   name: string;
   oid: string;
   current: boolean;
+  /** When the commit it points to was made (ISO 8601), when known. */
+  date?: string | null;
 }
 export interface Stash {
   name: string;
@@ -56,6 +58,10 @@ export interface Snapshot {
   remotes: string[];
   /** Commits no remote branch contains yet, newest first; empty without remotes. */
   unpushed: string[];
+  /** The branch a remote's HEAD names (origin first), when Git knows it. */
+  defaultBranch: string | null;
+  /** Up to five recently checked-out local branches, newest first. */
+  recentBranches: string[];
 }
 export interface Commit {
   oid: string;
@@ -96,6 +102,8 @@ export interface Mutation {
   changes?: 'stash' | 'move';
   action: string;
   value?: string;
+  /** For branch_rename: the branch's new name. */
+  target?: string;
   paths?: string[];
   force?: boolean;
   /**

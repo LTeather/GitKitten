@@ -137,6 +137,8 @@ const revertMessage = (commit: StoredCommit) =>
 export interface RemoteServer {
   url: string;
   refs: Map<string, string>;
+  /** The branch the remote's HEAD names, as a clone records it. */
+  defaultBranch?: string;
 }
 
 const subject = (message: string) => message.split('\n')[0];
@@ -156,6 +158,8 @@ export class SandboxRepo {
   stashes: { message: string; index: Tree; worktree: Tree; base?: Tree; oid?: string }[] = [];
   upstreams = new Map<string, string>();
   remote: RemoteServer | null = null;
+  /** Checked-out branches, newest first, like the reflog GitKitten reads. */
+  recent: string[] = [];
 
   constructor(
     public root: string,
@@ -263,6 +267,7 @@ export class SandboxRepo {
           name,
           oid,
           current: branch !== null && name === `refs/heads/${branch}`,
+          date: new Date(this.store.get(oid).date).toISOString(),
         })),
       stashes: this.stashes.map((stash, index) => ({
         name: `stash@{${index}}`,
@@ -274,6 +279,8 @@ export class SandboxRepo {
       behind: upstreamOid ? count(upstreamOid, headOid) : 0,
       remotes: this.remote ? ['origin'] : [],
       unpushed: this.unpushed(),
+      defaultBranch: this.remote?.defaultBranch ?? null,
+      recentBranches: this.recent.filter((name) => this.refs.has(`refs/heads/${name}`)).slice(0, 5),
     };
   }
 
@@ -463,6 +470,7 @@ export class SandboxRepo {
       fail(`fatal: invalid reference: ${branch}`, 'invalid_ref');
     this.checkoutTree(this.store.get(oid).tree);
     this.head = { branch };
+    this.recent = [branch, ...this.recent.filter((name) => name !== branch)].slice(0, 20);
     return `Switched to branch '${branch}'`;
   }
 
@@ -804,6 +812,23 @@ export class SandboxRepo {
           this.refs.set(`refs/heads/${branch}`, this.refs.get(value)!);
         this.upstreams.set(branch, `origin/${branch}`);
         return this.switchTo(branch);
+      }
+      case 'branch_rename': {
+        const from = `refs/heads/${value}`;
+        const target = request.target ?? '';
+        const oid = this.refs.get(from) ?? fail('Choose an existing local branch.', 'invalid_ref');
+        if (!target || target.startsWith('-') || /[\s~^:?*[\\]|\.\./.test(target))
+          fail(`fatal: '${target}' is not a valid branch name`, 'invalid_ref');
+        if (this.refs.has(`refs/heads/${target}`))
+          fail(`fatal: a branch named '${target}' already exists`);
+        this.refs.delete(from);
+        this.refs.set(`refs/heads/${target}`, oid);
+        const upstream = this.upstreams.get(value);
+        this.upstreams.delete(value);
+        if (upstream) this.upstreams.set(target, upstream);
+        if ('branch' in this.head && this.head.branch === value) this.head = { branch: target };
+        this.recent = this.recent.map((name) => (name === value ? target : name));
+        return '';
       }
       case 'branch_delete': {
         const name = `refs/heads/${value}`;

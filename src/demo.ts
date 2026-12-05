@@ -48,6 +48,8 @@ export const demoSnapshot: Snapshot = {
   remotes: ['origin'],
   // main is two commits ahead of origin/main: the merge and the commit it brought in.
   unpushed: [demoCommits[0].oid, demoCommits[1].oid],
+  defaultBranch: 'main',
+  recentBranches: ['main', 'fix/passenger-routing'],
   files: [
     {
       path: 'src/components/FlightBoard.tsx',
@@ -82,12 +84,16 @@ export const demoSnapshot: Snapshot = {
       deletions: 1,
     },
   ],
+  // Each reference carries its commit's date, as the backend reports it.
   references: [
     { name: 'refs/heads/main', oid: id(100), current: true },
     { name: 'refs/heads/feature/flight-board', oid: id(99), current: false },
     { name: 'refs/remotes/origin/main', oid: id(98), current: false },
     { name: 'refs/heads/fix/passenger-routing', oid: id(94), current: false },
     { name: 'refs/tags/v0.8.0', oid: id(90), current: false },
-  ],
+  ].map((ref) => ({
+    ...ref,
+    date: demoCommits.find((commit) => commit.oid === ref.oid)?.date ?? null,
+  })),
   stashes: [{ name: 'stash@{0}', message: 'WIP: a quieter terminal' }],
 };

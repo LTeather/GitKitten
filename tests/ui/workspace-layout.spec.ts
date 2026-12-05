@@ -89,6 +89,8 @@ test('settings buttons align and commit authors use GitHub avatars with fallback
   await openWorkspace(page);
   await page.getByRole('button', { name: 'Account menu', exact: true }).click();
   await page.getByRole('menuitem', { name: 'Settings', exact: true }).click();
+  // Git executable starts folded when Git is found.
+  await page.getByRole('dialog').locator('summary', { hasText: 'Git executable' }).click();
   const input = (await page.getByRole('textbox', { name: 'Git executable' }).boundingBox())!;
   const browse = (await page.getByRole('button', { name: 'Browse', exact: true }).boundingBox())!;
   expect(Math.abs(input.y - browse.y)).toBeLessThan(1);
@@ -169,4 +171,34 @@ test('status stays beneath the history footer in the content column and remains 
   await page.getByRole('button', { name: 'Close diff' }).click();
   await expect(historyFooter).toBeVisible();
   await verify();
+});
+
+test('the default branch leads the branch lists and the branch dropdown', async ({ page }) => {
+  await openWorkspace(page);
+  await page.getByRole('tab', { name: 'Branches', exact: true }).click();
+  const rows = page.locator('.branch-row .branch-name');
+  // Local branches first, then remotes; main leads both groups.
+  const names = (await rows.allInnerTexts()).map((name) => name.trim());
+  expect(names[0]).toBe('main');
+  expect(names.indexOf('origin/main')).toBe(names.findIndex((name) => name.startsWith('origin/')));
+  await page.screenshot({ path: 'test-results/default-branch-first.png' });
+
+  await page.getByLabel('Current branch', { exact: true }).click();
+  const list = page.getByRole('listbox', { name: 'Branches' });
+  await expect(list.getByRole('option').first()).toHaveAccessibleName('main');
+  // Grouped like GitHub Desktop, with remote-only branches among the others.
+  const group = (name: string) => list.getByRole('group', { name });
+  await expect(group('Default branch').getByRole('option')).toHaveCount(1);
+  await expect(group('Recent branches').getByRole('option')).toHaveCount(1);
+  await expect(group('Recent branches').getByRole('option')).toHaveAccessibleName(
+    'fix/passenger-routing',
+  );
+  await expect(group('Other branches').getByRole('option').first()).toHaveAccessibleName(
+    'feature/flight-board',
+  );
+  await expect(list.locator('.branch-age').first()).toHaveText(/ago$|just now/);
+  await page.screenshot({
+    path: 'test-results/branch-dropdown.png',
+    clip: { x: 300, y: 40, width: 520, height: 320 },
+  });
 });

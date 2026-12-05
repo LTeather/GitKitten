@@ -24,6 +24,8 @@ export function mutationSuccess(request: Mutation): string | null {
     case 'checkout':
     case 'checkout_remote':
       return value ? `Switched to ${value}.` : 'Switched branch.';
+    case 'branch_rename':
+      return `Renamed ${value} to ${request.target}.`;
     case 'branch_delete':
       return `Deleted branch ${value}.`;
     case 'remote_branch_delete':

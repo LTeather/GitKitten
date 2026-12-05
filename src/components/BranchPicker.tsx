@@ -1,3 +1,5 @@
+import { defaultBranch, defaultFirst } from '../branches';
+import { timeAgo } from '../time';
 import { useRef, useState, type KeyboardEvent, type MouseEvent } from 'react';
 import { Check, ChevronDown, GitBranch, Search } from 'lucide-react';
 import { shortRef, type Mutation, type Reference, type Snapshot } from '../types';
@@ -13,7 +15,6 @@ interface Props {
 export function BranchPicker({ snapshot, disabled, onMutate, onNewBranch, onRefMenu }: Props) {
   const [query, setQuery] = useState('');
   const search = useRef<HTMLInputElement>(null);
-  const picker = useRef<HTMLDetailsElement>(null);
   const local = snapshot.references.filter((ref) => ref.name.startsWith('refs/heads/'));
   const remotes = snapshot.references.filter((ref) => {
     if (!ref.name.startsWith('refs/remotes/') || ref.name.endsWith('/HEAD')) return false;
@@ -23,9 +24,26 @@ export function BranchPicker({ snapshot, disabled, onMutate, onNewBranch, onRefM
     const name = remote ? ref.name.slice(`refs/remotes/${remote}/`.length) : '';
     return !local.some((branch) => shortRef(branch.name) === name);
   });
-  const branches = [...local, ...remotes].filter((ref) =>
+  const branches = defaultFirst([...local, ...remotes], snapshot).filter((ref) =>
     shortRef(ref.name).toLowerCase().includes(query.toLowerCase()),
   );
+  // Grouped like GitHub Desktop: the default branch, recently checked-out
+  // branches, then everything else (remote-only branches as origin/...).
+  const defaultName = defaultBranch(snapshot);
+  const isDefault = (ref: Reference) =>
+    !!defaultName &&
+    (ref.name === `refs/heads/${defaultName}` ||
+      snapshot.remotes.some((remote) => ref.name === `refs/remotes/${remote}/${defaultName}`));
+  const defaults = branches.filter(isDefault);
+  const recent = snapshot.recentBranches
+    .map((name) => branches.find((ref) => ref.name === `refs/heads/${name}`))
+    .filter((ref): ref is Reference => !!ref && !isDefault(ref));
+  const others = branches.filter((ref) => !isDefault(ref) && !recent.includes(ref));
+  const sections = [
+    { title: 'Default branch', refs: defaults },
+    { title: 'Recent branches', refs: recent },
+    { title: 'Other branches', refs: others },
+  ].filter((section) => section.refs.length);
 
   function navigate(event: KeyboardEvent<HTMLDivElement>) {
     if (!['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(event.key)) return;
@@ -45,7 +63,6 @@ export function BranchPicker({ snapshot, disabled, onMutate, onNewBranch, onRefM
 
   return (
     <details
-      ref={picker}
       className="branch-picker"
       onToggle={(event) => {
         if (!event.currentTarget.open) setQuery('');
@@ -89,29 +106,36 @@ export function BranchPicker({ snapshot, disabled, onMutate, onNewBranch, onRefM
           </button>
         </div>
         <div role="listbox" aria-label="Branches" onKeyDown={navigate}>
-          {branches.map((ref) => (
-            <button
-              role="option"
-              aria-selected={ref.current}
-              key={ref.name}
-              disabled={disabled}
-              onContextMenu={(event) => {
-                // Open the branch's actions at the pointer and close the dropdown
-                // underneath, so the menu is not stacked on top of it.
-                onRefMenu(ref, event);
-                picker.current?.removeAttribute('open');
-              }}
-              onClick={() =>
-                void onMutate({
-                  action: ref.name.startsWith('refs/remotes/') ? 'checkout_remote' : 'checkout',
-                  value: ref.name.startsWith('refs/heads/') ? shortRef(ref.name) : ref.name,
-                })
-              }
-            >
-              <GitBranch size={13} />
-              <span>{shortRef(ref.name)}</span>
-              {ref.current && <Check size={13} />}
-            </button>
+          {sections.map((section) => (
+            <div role="group" aria-label={section.title} key={section.title}>
+              <div className="branch-section" aria-hidden="true">
+                {section.title}
+              </div>
+              {section.refs.map((ref) => (
+                <button
+                  role="option"
+                  aria-selected={ref.current}
+                  key={ref.name}
+                  disabled={disabled}
+                  // The dropdown stays open underneath the branch's menu.
+                  onContextMenu={(event) => onRefMenu(ref, event)}
+                  onClick={() =>
+                    void onMutate({
+                      action: ref.name.startsWith('refs/remotes/') ? 'checkout_remote' : 'checkout',
+                      value: ref.name.startsWith('refs/heads/') ? shortRef(ref.name) : ref.name,
+                    })
+                  }
+                >
+                  {ref.current ? <Check size={13} /> : <GitBranch size={13} />}
+                  <span>{shortRef(ref.name)}</span>
+                  {ref.date && (
+                    <time className="branch-age" dateTime={ref.date} aria-hidden="true">
+                      {timeAgo(ref.date)}
+                    </time>
+                  )}
+                </button>
+              ))}
+            </div>
           ))}
           {!branches.length && <p className="subtle-empty">No matching branches.</p>}
         </div>

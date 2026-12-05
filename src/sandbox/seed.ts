@@ -326,6 +326,8 @@ export function createSandbox(): Sandbox {
   ]);
   for (const branch of ['main', 'feature/flight-board', 'fix/passenger-routing'])
     local.upstreams.set(branch, `origin/${branch}`);
+  // Some checkout history, so the branch dropdown has recent branches to show.
+  local.recent = ['main', 'fix/passenger-routing'];
   const tree = store.get(arrivals).tree;
   local.index = {
     ...tree,

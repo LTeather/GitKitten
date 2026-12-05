@@ -64,7 +64,7 @@ test('settings and home share sign-in state, and sign-out closes the workspace',
 }) => {
   await desktop(page);
   await page.getByRole('button', { name: 'Settings', exact: true }).click();
-  const settings = page.getByRole('dialog', { name: 'Make yourself at home' });
+  const settings = page.getByRole('dialog', { name: 'Settings' });
   await expect(page.getByText('OAuth client ID')).toHaveCount(0);
   await settings.getByRole('button', { name: 'Sign in with GitHub' }).click();
   await expect(settings.getByText('Connected as kitten-developer')).toBeVisible();
@@ -73,7 +73,14 @@ test('settings and home share sign-in state, and sign-out closes the workspace',
   await expect(page.getByRole('heading', { name: 'Commit history' })).toBeVisible();
   await page.getByRole('button', { name: 'Account menu', exact: true }).click();
   await page.getByRole('menuitem', { name: 'Settings', exact: true }).click();
+  // Signed in, the GitHub section starts folded; signing out asks first.
+  await settings.locator('summary', { hasText: 'GitHub account' }).click();
   await settings.getByRole('button', { name: 'Sign out', exact: true }).click();
+  const confirm = settings.getByRole('group', { name: 'Confirm sign out' });
+  await confirm.getByRole('button', { name: 'Cancel' }).click();
+  await expect(settings.getByText('Connected as kitten-developer')).toBeVisible();
+  await settings.getByRole('button', { name: 'Sign out', exact: true }).click();
+  await confirm.getByRole('button', { name: 'Sign out', exact: true }).click();
   await settings.getByRole('button', { name: 'Close dialog' }).click();
   await expectRepositoryActionsLocked(page);
   await expect(page.getByRole('heading', { name: 'Commit history' })).toHaveCount(0);
@@ -101,6 +108,12 @@ test('GitHub avatar opens an accessible account menu with settings and sign-out'
   await trigger.click();
   await page.screenshot({ path: 'test-results/gitkitten-account-menu.png' });
   await page.getByRole('menuitem', { name: 'Sign out', exact: true }).click();
+  const confirm = page.getByRole('dialog', { name: 'Sign out of GitHub?' });
+  await confirm.getByRole('button', { name: 'Cancel' }).click();
+  await expect(trigger).toBeVisible();
+  await trigger.click();
+  await page.getByRole('menuitem', { name: 'Sign out', exact: true }).click();
+  await confirm.getByRole('button', { name: 'Sign out', exact: true }).click();
   await expectRepositoryActionsLocked(page);
   await expect(trigger).toHaveCount(0);
   await expect(page.getByRole('button', { name: 'Settings', exact: true })).toBeVisible();
@@ -127,6 +140,21 @@ test('cancelling device login keeps repository actions locked', async ({ page })
   await expect.poll(() => page.evaluate(() => (window as any).__gitkittenTest.pending)).toBe(false);
   await expectRepositoryActionsLocked(page);
   await expect(page.getByRole('button', { name: 'Sign in with GitHub' })).toBeEnabled();
+});
+
+test('the sign-in code can be copied to the clipboard', async ({ page, context }) => {
+  await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+  await desktop(page);
+  await page.evaluate(() => {
+    (window as any).__gitkittenTest.mode = 'pending';
+  });
+  await page.getByRole('button', { name: 'Sign in with GitHub' }).click();
+  await page.getByRole('button', { name: 'Copy code' }).click();
+  await expect(page.getByRole('button', { name: 'Code copied' })).toBeVisible();
+  expect(await page.evaluate(() => navigator.clipboard.readText())).toBe('CATS-1234');
+  await page.locator('.device-code').screenshot({ path: 'test-results/device-code.png' });
+  // The tick goes back to a copy icon after a moment.
+  await expect(page.getByRole('button', { name: 'Copy code' })).toBeVisible({ timeout: 4000 });
 });
 
 test('saved sessions restore access while expired sessions stay locked', async ({ page }) => {
@@ -214,3 +242,35 @@ for (const colorScheme of ['dark', 'light'] as const) {
     }
   });
 }
+
+test('settings save only the Git executable and show the app version', async ({ page }) => {
+  await desktop(page);
+  await signIn(page);
+  await page.getByRole('button', { name: 'Account menu', exact: true }).click();
+  await page.getByRole('menuitem', { name: 'Settings', exact: true }).click();
+  const dialog = page.getByRole('dialog', { name: 'Settings' });
+  await expect(dialog.getByText(/^GitKitten version \d+\.\d+\.\d+$/)).toBeVisible();
+  // GitHub account comes first; both it and Git executable start folded.
+  const github = dialog.locator('summary', { hasText: 'GitHub account' });
+  const gitSection = dialog.locator('summary', { hasText: 'Git executable' });
+  expect((await github.boundingBox())!.y).toBeLessThan((await gitSection.boundingBox())!.y);
+  await expect(dialog.getByRole('button', { name: 'Sign out' })).toBeHidden();
+  await expect(dialog.getByRole('textbox', { name: 'Git executable' })).toBeHidden();
+  await github.click();
+  await expect(dialog.getByRole('button', { name: 'Sign out' })).toBeVisible();
+  await gitSection.click();
+  // Saving sits with the one field that needs it, and waits for a change.
+  const save = dialog.getByRole('button', { name: 'Save', exact: true });
+  await expect(save).toBeDisabled();
+  await dialog.getByRole('textbox', { name: 'Git executable' }).fill('C:/Git/bin/git.exe');
+  await expect(save).toBeEnabled();
+  const git = (await dialog.getByRole('textbox', { name: 'Git executable' }).boundingBox())!;
+  const saveBox = (await save.boundingBox())!;
+  expect(saveBox.y).toBeGreaterThan(git.y);
+  expect(saveBox.y).toBeLessThan(
+    (await dialog.getByRole('heading', { name: 'App updates' }).boundingBox())!.y,
+  );
+  await dialog.screenshot({ path: 'test-results/settings.png' });
+  await save.click();
+  await expect(dialog.getByRole('status').filter({ hasText: 'Saved.' })).toBeVisible();
+});

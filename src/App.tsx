@@ -106,6 +106,8 @@ export default function App() {
   const pendingCommit = useRef<string | null>(null);
   const restored = useRef(false);
   const [sidebarTab, setSidebarTab] = useState<'changes' | 'branches'>('changes');
+  // Signing out closes the open repository, so the account menu asks first.
+  const [confirmSignOut, setConfirmSignOut] = useState(false);
   const avatarFor = useAuthorAvatars(repo.path, !!auth.account);
   // An undone commit's message, waiting to be put back in the commit box.
   const [restoredMessage, setRestoredMessage] = useState<string | null>(null);
@@ -327,6 +329,16 @@ export default function App() {
   const undoable = snapshot && headCommit && !undoBlocker(headCommit, snapshot) ? headCommit : null;
   const menuActions: MenuActions = {
     mutate: (request) => void mutate(request),
+    rename: (branch) => {
+      setDialogValue(branch);
+      setDialog({
+        kind: 'input',
+        action: 'branch_rename',
+        title: `Rename ${branch}`,
+        placeholder: 'New branch name',
+        rename: branch,
+      });
+    },
     undoCommit: (commit) =>
       void (async () => {
         const message = await api
@@ -479,11 +491,13 @@ export default function App() {
       if (dialog.kind === 'input' || dialog.kind === 'confirm') {
         const success = await mutate(
           dialog.kind === 'input'
-            ? {
-                action: dialog.action,
-                value: dialogValue,
-                ...(dialog.base ? { base: dialog.base } : {}),
-              }
+            ? dialog.rename
+              ? { action: dialog.action, value: dialog.rename, target: dialogValue.trim() }
+              : {
+                  action: dialog.action,
+                  value: dialogValue,
+                  ...(dialog.base ? { base: dialog.base } : {}),
+                }
             : dialog.request,
         );
         if (success) setDialog(null);
@@ -520,7 +534,7 @@ export default function App() {
         <AccountMenu
           account={auth.account}
           onSettings={() => setDialog({ kind: 'settings' })}
-          onSignOut={auth.signOut}
+          onSignOut={async () => setConfirmSignOut(true)}
         />
       ) : (
         <button
@@ -688,6 +702,7 @@ export default function App() {
                     details={details}
                     onFile={setFile}
                     onClose={() => setSelected(null)}
+                    onError={reportError}
                   />
                 ) : (
                   <ChangesPanel
@@ -939,6 +954,25 @@ export default function App() {
               </button>
             </div>
           </form>
+        </Modal>
+      )}
+      {confirmSignOut && (
+        <Modal title="Sign out of GitHub?" onClose={() => setConfirmSignOut(false)}>
+          <p className="dialog-description">
+            Signing out closes the open repository. You can sign in again at any time.
+          </p>
+          <div className="modal-actions">
+            <button onClick={() => setConfirmSignOut(false)}>Cancel</button>
+            <button
+              className="danger"
+              onClick={() => {
+                setConfirmSignOut(false);
+                void auth.signOut();
+              }}
+            >
+              Sign out
+            </button>
+          </div>
         </Modal>
       )}
       {dialog?.kind === 'clone' && !switchRequest && (

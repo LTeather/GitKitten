@@ -185,23 +185,55 @@ impl GitService {
             &root,
             &[
                 "for-each-ref",
-                "--format=%(refname)%00%(objectname)%00%(HEAD)",
+                // The last field is the commit date; an annotated tag's own
+                // date field is empty, so its tagged commit's date follows.
+                "--format=%(refname)%00%(objectname)%00%(HEAD)%00%(committerdate:iso-strict)%00%(*committerdate:iso-strict)",
                 "refs/heads",
                 "refs/remotes",
                 "refs/tags",
             ],
         )?;
-        let references = refs_text
+        let references: Vec<Reference> = refs_text
             .lines()
             .filter_map(|line| {
                 let fields: Vec<_> = line.split('\0').collect();
-                (fields.len() == 3).then(|| Reference {
+                (fields.len() == 5).then(|| Reference {
                     name: fields[0].into(),
                     oid: fields[1].into(),
                     current: fields[2] == "*",
+                    date: [fields[3], fields[4]]
+                        .into_iter()
+                        .find(|date| !date.is_empty())
+                        .map(str::to_owned),
                 })
             })
             .collect();
+        // Branches checked out most recently, newest first, as GitHub Desktop
+        // lists them: read from HEAD's reflog and kept only while they exist.
+        let reflog = self
+            .text(
+                &root,
+                &["reflog", "show", "--format=%gs", "-n", "500", "HEAD"],
+            )
+            .unwrap_or_default();
+        let mut recent_branches: Vec<String> = vec![];
+        for line in reflog.lines() {
+            let Some((_, to)) = line
+                .strip_prefix("checkout: moving from ")
+                .and_then(|moves| moves.rsplit_once(" to "))
+            else {
+                continue;
+            };
+            let exists = references
+                .iter()
+                .any(|reference| reference.name == format!("refs/heads/{to}"));
+            if exists && !recent_branches.iter().any(|name| name == to) {
+                recent_branches.push(to.to_owned());
+                if recent_branches.len() == 5 {
+                    break;
+                }
+            }
+        }
         let stash_text = self.text(&root, &["stash", "list", "--format=%gd%x00%gs"])?;
         let stashes = stash_text
             .lines()
@@ -245,6 +277,20 @@ impl GitService {
             .lines()
             .map(str::to_owned)
             .collect();
+        // The branch a remote's HEAD names (set when cloning), preferring origin.
+        let default_branch = remotes
+            .iter()
+            .filter(|remote| *remote == "origin")
+            .chain(remotes.iter().filter(|remote| *remote != "origin"))
+            .find_map(|remote| {
+                let head = format!("refs/remotes/{remote}/HEAD");
+                let target = self
+                    .text(&root, &["symbolic-ref", "--quiet", "--short", &head])
+                    .ok()?;
+                target
+                    .strip_prefix(&format!("{remote}/"))
+                    .map(str::to_owned)
+            });
         // Commits on local branches or a detached HEAD that no remote branch has.
         // Without a remote there is nowhere to push, so nothing is flagged.
         let unpushed = if remotes.is_empty() {
@@ -280,6 +326,8 @@ impl GitService {
             behind,
             remotes,
             unpushed,
+            default_branch,
+            recent_branches,
         })
     }
     /// Fills in lines added and removed relative to HEAD. New files (untracked, or any
@@ -746,6 +794,23 @@ impl GitService {
                 }
                 vec!["switch", "--track", value]
             }
+            "branch_rename" => {
+                validate_ref(value)?;
+                if !snapshot
+                    .references
+                    .iter()
+                    .any(|reference| reference.name == format!("refs/heads/{value}"))
+                {
+                    return Err(AppError::new(
+                        "invalid_ref",
+                        "Choose an existing local branch.",
+                    ));
+                }
+                let target = request.target.as_deref().unwrap_or("");
+                self.check_branch(&root, target)?;
+                // Without -M, Git refuses to overwrite an existing branch.
+                vec!["branch", "-m", value, target]
+            }
             "branch_delete" => {
                 validate_ref(value)?;
                 if request.force {
@@ -1140,6 +1205,8 @@ pub struct Reference {
     name: String,
     oid: String,
     current: bool,
+    /// When the commit it points to was made (ISO 8601).
+    date: Option<String>,
 }
 #[derive(Serialize)]
 pub struct Stash {
@@ -1161,6 +1228,10 @@ pub struct Snapshot {
     pub remotes: Vec<String>,
     /// Commits no remote branch contains yet, newest first (at most 500).
     pub unpushed: Vec<String>,
+    /// The default branch named by a remote's HEAD (origin first), when known.
+    pub default_branch: Option<String>,
+    /// Up to five recently checked-out local branches, newest first.
+    pub recent_branches: Vec<String>,
 }
 #[derive(Debug, Serialize)]
 pub struct Commit {
@@ -1211,6 +1282,9 @@ pub struct Mutation {
     /// How to preserve local changes during checkout.
     #[serde(default)]
     pub changes: Option<String>,
+    /// For `branch_rename`: the branch's new name.
+    #[serde(default)]
+    pub target: Option<String>,
 }
 
 fn decode_path(bytes: &[u8]) -> Result<String> {
@@ -1343,6 +1417,7 @@ mod tests {
             expected: None,
             base: None,
             changes: None,
+            target: None,
         }
     }
     #[test]
@@ -2183,6 +2258,14 @@ b
         let snapshot = git.snapshot(path).unwrap();
         assert_eq!(snapshot.upstream.as_deref(), Some("origin/main"));
         assert!(snapshot.unpushed.is_empty());
+        // Pushing does not name the remote's default branch; cloning or this does.
+        assert_eq!(snapshot.default_branch, None);
+        git.run(dir.path(), &["remote", "set-head", "origin", "main"])
+            .unwrap();
+        assert_eq!(
+            git.snapshot(path).unwrap().default_branch.as_deref(),
+            Some("main")
+        );
     }
 
     #[test]
@@ -2232,6 +2315,65 @@ b
         git.run(dir.path(), &["push", "origin", "main"]).unwrap();
         git.mutate(path, request("fetch", None, &[])).unwrap();
         assert_eq!(undo(&second).unwrap_err().code, "already_pushed");
+    }
+
+    #[test]
+    fn renames_a_branch_without_overwriting_another() {
+        let (dir, git) = repo();
+        let path = dir.path().to_str().unwrap();
+        std::fs::write(dir.path().join("cat"), "meow").unwrap();
+        git.mutate(path, request("stage", None, &["cat"])).unwrap();
+        git.mutate(path, request("commit", Some("first"), &[]))
+            .unwrap();
+        git.run(dir.path(), &["branch", "topic"]).unwrap();
+        git.run(dir.path(), &["branch", "other"]).unwrap();
+        let rename = |from: &str, to: &str| {
+            let mut request = request("branch_rename", Some(from), &[]);
+            request.target = Some(to.into());
+            git.mutate(path, request)
+        };
+        assert_eq!(rename("missing", "x").unwrap_err().code, "invalid_ref");
+        assert!(rename("topic", "other").is_err());
+        assert!(rename("topic", "bad name").is_err());
+        assert!(rename("topic", "-x").is_err());
+        rename("topic", "feature/topic").unwrap();
+        // The current branch can be renamed too, and stays checked out.
+        rename("main", "trunk").unwrap();
+        let snapshot = git.snapshot(path).unwrap();
+        let names: Vec<&str> = snapshot
+            .references
+            .iter()
+            .map(|r| r.name.as_str())
+            .collect();
+        assert!(
+            names.contains(&"refs/heads/feature/topic") && !names.contains(&"refs/heads/topic")
+        );
+        assert_eq!(snapshot.branch, "trunk");
+    }
+
+    #[test]
+    fn lists_recent_branches_and_reference_dates() {
+        let (dir, git) = repo();
+        let path = dir.path().to_str().unwrap();
+        std::fs::write(dir.path().join("cat"), "meow").unwrap();
+        git.mutate(path, request("stage", None, &["cat"])).unwrap();
+        git.mutate(path, request("commit", Some("first"), &[]))
+            .unwrap();
+        for name in ["older", "newer", "gone"] {
+            git.run(dir.path(), &["branch", name]).unwrap();
+        }
+        for name in ["older", "gone", "newer", "main"] {
+            git.mutate(path, request("checkout", Some(name), &[]))
+                .unwrap();
+        }
+        git.run(dir.path(), &["branch", "-D", "gone"]).unwrap();
+        let snapshot = git.snapshot(path).unwrap();
+        // Newest first, without duplicates or deleted branches.
+        assert_eq!(snapshot.recent_branches, ["main", "newer", "older"]);
+        assert!(snapshot
+            .references
+            .iter()
+            .all(|reference| reference.date.as_deref().is_some_and(|d| d.contains('T'))));
     }
 
     #[test]

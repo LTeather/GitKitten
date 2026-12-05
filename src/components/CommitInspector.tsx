@@ -3,7 +3,8 @@ import { api } from '../api';
 import { GitCommitHorizontal, X } from 'lucide-react';
 import { FileStatusIcon } from './FileStatusIcon';
 import { LineCounts, totalLines } from './LineCounts';
-import { type Commit, type CommitDetails, type FileSelection } from '../types';
+import { errorMessage, type Commit, type CommitDetails, type FileSelection } from '../types';
+import { inSandbox } from '../sandbox/flag';
 import { FileIcon } from './FileIcon';
 import { CommitDescription } from './CommitDescription';
 const avatars = new Map<string, Promise<string | null>>();
@@ -14,8 +15,15 @@ interface Props {
   details: CommitDetails | null;
   onFile: (file: FileSelection) => void;
   onClose: () => void;
+  /** Reports a file that could not be opened. */
+  onError?: (message: string) => void;
 }
-export function CommitInspector({ path, commit, details, onFile, onClose }: Props) {
+export function CommitInspector({ path, commit, details, onFile, onClose, onError }: Props) {
+  /** Double-click opens the file as it is now in the working tree. */
+  const openFile = (file: string) => {
+    if (inSandbox()) return onError?.('Opening files is available in the desktop app.');
+    void api.fileAction(path, file, 'open').catch((error) => onError?.(errorMessage(error)));
+  };
   const [avatar, setAvatar] = useState<string | null>(null);
   const [failed, setFailed] = useState(false);
   useEffect(() => {
@@ -101,6 +109,7 @@ export function CommitInspector({ path, commit, details, onFile, onClose }: Prop
               className="historical-file"
               key={file.path}
               onClick={() => onFile({ file, source: 'commit', oid: commit.oid })}
+              onDoubleClick={() => openFile(file.path)}
             >
               <FileIcon path={file.path} />
               <span className="historical-file-name">{file.path}</span>

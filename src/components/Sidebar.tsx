@@ -1,3 +1,4 @@
+import { defaultFirst } from '../branches';
 import {
   GitBranch,
   GitPullRequest,
@@ -88,8 +89,15 @@ export function Sidebar({
   onConfirm,
   onGitHub,
 }: Props) {
-  const local = snapshot.references.filter((ref) => ref.name.startsWith('refs/heads/'));
-  const remote = snapshot.references.filter((ref) => ref.name.startsWith('refs/remotes/'));
+  // The default branch leads each list, so it is always easy to find.
+  const local = defaultFirst(
+    snapshot.references.filter((ref) => ref.name.startsWith('refs/heads/')),
+    snapshot,
+  );
+  const remote = defaultFirst(
+    snapshot.references.filter((ref) => ref.name.startsWith('refs/remotes/')),
+    snapshot,
+  );
   const tags = snapshot.references.filter((ref) => ref.name.startsWith('refs/tags/'));
   const [collapsed, setCollapsed] = useState(readCollapsed);
   const toggle = (id: SectionId) =>

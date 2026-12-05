@@ -13,6 +13,8 @@ export type Dialog =
       placeholder: string;
       /** Commit to start a new branch or tag from, instead of HEAD. */
       base?: string;
+      /** For branch_rename: the branch being renamed (the input is its new name). */
+      rename?: string;
     }
   | { kind: 'confirm'; title: string; message: string; request: Mutation }
   | null;
@@ -55,7 +57,7 @@ export function CommandDialog({
     <Modal
       title={
         dialog.kind === 'settings'
-          ? 'Make yourself at home'
+          ? 'Settings'
           : dialog.kind === 'clone'
             ? 'Clone a repository'
             : dialog.title

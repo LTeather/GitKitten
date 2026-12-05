@@ -88,6 +88,14 @@ export function ChangesPanel({
   const checkboxAnchor = useRef<string | null>(null);
   const { selected, isPartial } = selection;
   const selectAll = useRef<HTMLInputElement>(null);
+  /** Double-click opens a changed file in its default program. */
+  const openFile = (file: FileChange) => {
+    if (inSandbox()) return onError('Opening files is available in the desktop app.');
+    if (file.worktree === 'D') return onError(`${file.path} has been deleted.`);
+    void api
+      .fileAction(snapshot.root, file.path, 'open')
+      .catch((error) => onError(errorMessage(error)));
+  };
   const visible = useMemo(
     () => snapshot.files.filter((file) => file.path.toLowerCase().includes(filter.toLowerCase())),
     [snapshot.files, filter],
@@ -388,6 +396,7 @@ export function ChangesPanel({
                 data-tooltip={file.originalPath ? `${file.originalPath} → ${file.path}` : file.path}
                 aria-pressed={highlighted.has(file.path)}
                 onClick={(event) => selectRow(file, event.shiftKey, event.ctrlKey || event.metaKey)}
+                onDoubleClick={() => openFile(file)}
                 onKeyDown={(event) => {
                   if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'a') {
                     event.preventDefault();
