@@ -43,8 +43,11 @@ for (const theme of ['dark', 'light'] as const) {
       const bounds = (await button.boundingBox())!;
       expect(Math.abs(legend.y + legend.height / 2 - bounds.y - bounds.height / 2)).toBeLessThan(1);
     }
-    const header = (await editor.locator('.diff-heading').boundingBox())!;
-    expect(Math.abs(filename.y - header.y - 14)).toBeLessThan(1);
+    expect(Math.abs(filename.y + filename.height / 2 - legend.y - legend.height / 2)).toBeLessThan(
+      1,
+    );
+    const subtitle = (await editor.locator('.conflict-file-heading > span').boundingBox())!;
+    expect(subtitle.y - filename.y - filename.height).toBeCloseTo(2, 0);
     await expect(editor.locator('.code-editor-line-backgrounds .merge-line-conflict')).toHaveCount(
       5,
     );
