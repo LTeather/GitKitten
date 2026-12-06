@@ -504,7 +504,7 @@ summary::-webkit-details-marker {
   overflow: hidden;
 }
 .table-heading {
-  height: 31px;
+  height: 35px;
   flex-shrink: 0;
   display: grid;
   grid-template-columns:
@@ -513,10 +513,10 @@ summary::-webkit-details-marker {
   align-items: center;
   border-top: 1px solid var(--tone-252d3a);
   border-bottom: 1px solid var(--tone-252d3a);
-  color: var(--tone-69778f);
-  padding: 0 15px 0 14px;
-  font-size: 8px;
-  letter-spacing: 1px;
+  color: var(--tone-9dabbf);
+  padding: 0 15px 0 2px;
+  font-size: 9px;
+  letter-spacing: 0.8px;
 }
 .graph-scroll {
   overflow: auto;
@@ -533,21 +533,82 @@ summary::-webkit-details-marker {
   text-align: left;
   gap: 0;
   border-left: 2px solid transparent;
-}
-.commit-row:nth-child(even) {
-  background: var(--hover-01);
+  border-top: 0;
+  border-bottom: 0;
+  box-shadow: inset 0 -1px color-mix(in srgb, var(--tone-252d3a) 55%, transparent);
 }
 .commit-row:hover {
   background: var(--hover-05) !important;
 }
 .commit-row.selected {
-  background: color-mix(in srgb, var(--lane, var(--accent)) 24%, transparent) !important;
+  background: color-mix(in srgb, var(--lane, var(--accent)) 23%, transparent) !important;
   border-left-color: var(--lane, var(--accent));
 }
 .graph-art {
+  display: block;
   flex-shrink: 0;
   /* A column narrower than the graph clips it rather than covering the message. */
   overflow: hidden;
+}
+.graph-lane-band {
+  opacity: 0.075;
+}
+.graph-lane-heads {
+  display: flex;
+  align-items: center;
+  width: 100%;
+  min-width: 0;
+  padding: 0 6px;
+  overflow: hidden;
+  height: 100%;
+}
+.graph-lane-head {
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  height: 26px;
+  flex-shrink: 0;
+  gap: 4px;
+  padding: 0 4px;
+  border: 0;
+  font-size: 10px;
+  letter-spacing: 0;
+  color: var(--tone-c8d0df);
+  > span {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+}
+.graph-branch-dot {
+  display: inline-block;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--lane);
+  flex-shrink: 0;
+}
+.graph-branch-overflow {
+  flex-shrink: 0;
+}
+.history-panel .graph-branch-overflow .appearance-trigger {
+  height: 26px;
+  width: 44px;
+  min-width: 0;
+  padding: 0 3px;
+  gap: 2px;
+  font-size: 10px;
+  border: 0;
+  background: transparent;
+}
+.appearance-menu[aria-label='More history branches'] .choice-label {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.graph-lane-fallback {
+  display: flex;
+  align-items: center;
+  height: 100%;
 }
 /* Sits under the graph column, only when the graph is wider than the column. */
 .graph-hscroll {
@@ -562,9 +623,11 @@ summary::-webkit-details-marker {
   }
 }
 /* Graph and Commit message start 10px after their divider, like Author and Date. */
-.table-heading > span:nth-child(2),
 .table-heading > span:nth-child(3) {
   padding-left: 10px;
+}
+.table-heading > span:first-child {
+  padding-left: 12px;
 }
 .table-heading > span {
   position: relative;
@@ -624,7 +687,7 @@ summary::-webkit-details-marker {
 }
 .ref-connector {
   stroke-width: 1.5;
-  opacity: 0.55;
+  opacity: 0.75;
 }
 /* Branch and tag labels sit in their own column, joined to their commit by a
    line in the lane's colour. */
@@ -642,7 +705,7 @@ summary::-webkit-details-marker {
   flex: 1;
   min-width: 4px;
   border-top: 1.5px solid var(--lane);
-  opacity: 0.55;
+  opacity: 0.75;
 }
 .commit-summary {
   display: flex;
@@ -656,8 +719,8 @@ summary::-webkit-details-marker {
   overflow: hidden;
   white-space: nowrap;
   text-overflow: ellipsis;
-  font-size: 11px;
-  color: var(--tone-c8d0df);
+  font-size: 13px;
+  color: var(--tone-d6dce8);
 }
 .ref-labels {
   display: flex;
@@ -686,6 +749,15 @@ summary::-webkit-details-marker {
   border-color: color-mix(in srgb, var(--lane) 70%, transparent);
   background: color-mix(in srgb, var(--lane) 16%, var(--surface));
   color: var(--tone-c8d0df);
+  font-size: 11px;
+  padding: 4px 6px;
+  border-radius: 5px;
+}
+.commit-row .ref-label.tag {
+  padding: 3px 5px;
+  font-size: 10px;
+  border-color: color-mix(in srgb, var(--lane) 40%, var(--tone-51617c));
+  background: color-mix(in srgb, var(--lane) 6%, var(--surface));
 }
 .commit-row .ref-label svg {
   flex-shrink: 0;
@@ -716,8 +788,8 @@ summary::-webkit-details-marker {
 .commit-author {
   width: var(--author-width, 120px);
   flex-shrink: 0;
-  color: var(--tone-7c8aa1);
-  font-size: 10px;
+  color: var(--tone-9dabbf);
+  font-size: 12px;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -727,8 +799,8 @@ summary::-webkit-details-marker {
   flex-shrink: 0;
   overflow: hidden;
   white-space: nowrap;
-  color: var(--tone-69778f);
-  font-size: 10px;
+  color: var(--tone-9dabbf);
+  font-size: 11px;
 }
 .dimmed {
   opacity: 0.3;
@@ -1924,12 +1996,6 @@ summary::-webkit-details-marker {
   background: transparent;
 }
 @media (max-width: 1200px) {
-  .commit-author {
-    width: 90px;
-  }
-  .table-heading {
-    grid-template-columns: 1fr 90px 62px;
-  }
   .search-input {
     width: 170px;
   }

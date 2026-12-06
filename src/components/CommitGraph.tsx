@@ -1,19 +1,21 @@
 import { startDrag } from '../dragging';
-import { useMemo, useRef, useState, type CSSProperties, type MouseEvent } from 'react';
-import { ArrowUp, Cloud, GitCommitHorizontal, Laptop, Tag } from 'lucide-react';
+import { useEffect, useMemo, useRef, useState, type CSSProperties, type MouseEvent } from 'react';
+import { ArrowUp, Cloud, GitBranch, GitCommitHorizontal, GitMerge, Tag } from 'lucide-react';
 import { laneColors, layoutGraph, type GraphEdge } from '../graph';
 import { shortRef, type Commit, type Reference } from '../types';
 import { graphLanes, indexReferences, matchingCommits } from '../historyIndex';
 import { Spinner } from './Spinner';
+import { ChoicePicker } from './ChoicePicker';
 
-const ROW_HEIGHT = 40;
+const ROW_HEIGHT = 46;
 const MID = ROW_HEIGHT / 2;
-const LANE = 22;
+const LANE = 35;
 /** Radius of the rounded corner where a lane turns into or out of a commit. */
-const CORNER = 8;
-const NODE = 9;
-const x = (lane: number) => 14 + lane * LANE;
-const color = (lane: number) => laneColors[lane % laneColors.length];
+const CORNER = 14;
+const NODE = 10;
+const x = (lane: number) => 20 + lane * LANE;
+const color = (lane: number) =>
+  lane === 0 ? 'var(--accent)' : laneColors[lane % laneColors.length];
 
 function edgePath({ kind, from, to }: GraphEdge) {
   const a = x(from);
@@ -68,16 +70,16 @@ function groupRefs(refs: Reference[]): RefGroup[] {
 
 let measureContext: CanvasRenderingContext2D | null | undefined;
 const textWidths = new Map<string, number>();
-/** Roughly how wide a label's name renders, at the labels' 9px size. */
+/** Roughly how wide a label's name renders, at the labels' 11px size. */
 function textWidth(text: string) {
   let width = textWidths.get(text);
   if (width === undefined) {
     if (measureContext === undefined) {
       measureContext = document.createElement('canvas').getContext('2d');
       if (measureContext)
-        measureContext.font = `600 9px ${getComputedStyle(document.body).fontFamily}`;
+        measureContext.font = `600 11px ${getComputedStyle(document.body).fontFamily}`;
     }
-    width = measureContext ? measureContext.measureText(text).width : text.length * 5.5;
+    width = measureContext ? measureContext.measureText(text).width : text.length * 6.5;
     textWidths.set(text, width);
   }
   return width;
@@ -125,7 +127,7 @@ interface Columns {
 const DEFAULT_COLUMNS: Columns = { refs: 172, graph: null, author: 120, date: 62 };
 const LIMITS: Record<keyof Columns, [number, number]> = {
   refs: [40, 420],
-  graph: [30, 600],
+  graph: [64, 600],
   author: [50, 320],
   date: [44, 180],
 };
@@ -134,7 +136,14 @@ const COLUMNS_KEY = 'gitkitten.historyColumns';
 function loadColumns(): Columns {
   try {
     const saved = JSON.parse(localStorage.getItem(COLUMNS_KEY) ?? '{}') as Partial<Columns>;
-    return { ...DEFAULT_COLUMNS, ...saved };
+    return {
+      ...DEFAULT_COLUMNS,
+      ...saved,
+      graph:
+        typeof saved.graph === 'number' && Number.isFinite(saved.graph)
+          ? Math.max(LIMITS.graph[0], Math.min(LIMITS.graph[1], saved.graph))
+          : null,
+    };
   } catch {
     return DEFAULT_COLUMNS;
   }
@@ -226,20 +235,103 @@ export function CommitGraph({
   const matches = useMemo(() => matchingCommits(commits, query), [commits, query]);
   const local = useMemo(() => new Set(unpushed), [unpushed]);
   const scroll = useRef<HTMLDivElement>(null);
+  const [viewportWidth, setViewportWidth] = useState(0);
+  useEffect(() => {
+    const node = scroll.current;
+    if (!node) return;
+    const measure = () => setViewportWidth(node.clientWidth);
+    const observer = new ResizeObserver(measure);
+    observer.observe(node);
+    measure();
+    return () => observer.disconnect();
+  }, []);
   const [scrollTop, setScrollTop] = useState(0);
   const start = Math.max(0, Math.floor(scrollTop / ROW_HEIGHT) - 8);
   const count = Math.ceil((scroll.current?.clientHeight || 900) / ROW_HEIGHT) + 16;
   const [columns, setColumns] = useState(loadColumns);
   // Avatars that failed to load fall back to initials for the rest of the session.
   const [brokenAvatars, setBrokenAvatars] = useState<Set<string>>(() => new Set());
-  const fullGraph = useMemo(() => graphLanes(rows) * LANE + 8, [rows]);
-  const fittedGraph = Math.max(60, Math.min(340, fullGraph));
+  const laneCount = useMemo(() => graphLanes(rows), [rows]);
+  const fullGraph = laneCount * LANE + 12;
+  const branchHeads = useMemo(() => {
+    const indexByOid = new Map(commits.map((commit, index) => [commit.oid, index]));
+    return groupRefs(references.filter((ref) => !ref.name.startsWith('refs/tags/')))
+      .map((group) => {
+        const ref = (group.local ?? group.remote)!;
+        const index = indexByOid.get(ref.oid);
+        return {
+          name: group.local ? group.name : shortRef(ref.name),
+          ref,
+          index,
+          lane: index === undefined ? null : rows[index].lane,
+        };
+      })
+      .sort(
+        (a, b) =>
+          (a.lane ?? Infinity) - (b.lane ?? Infinity) ||
+          (a.index ?? Infinity) - (b.index ?? Infinity) ||
+          a.name.localeCompare(b.name),
+      );
+  }, [commits, rows, references]);
+  const headWidth = (name: string) => Math.max(48, Math.min(112, Math.ceil(textWidth(name)) + 18));
+  const legendWidth =
+    branchHeads.slice(0, 3).reduce((sum, head) => sum + headWidth(head.name), 12) +
+    (branchHeads.length > 3 ? 46 : 0);
+  // Preserve room for commit subjects when many lanes meet in a narrow panel.
+  const automaticLimit = viewportWidth
+    ? Math.max(72, viewportWidth - columns.refs - columns.author - columns.date - 240)
+    : 340;
+  const fittedGraph = Math.max(72, Math.min(340, automaticLimit, Math.max(fullGraph, legendWidth)));
   const graphWidth = columns.graph ?? fittedGraph;
+  const shownHeads = [] as typeof branchHeads;
+  let headRoom = graphWidth - 12;
+  for (const head of branchHeads) {
+    const width = headWidth(head.name);
+    const reserve = shownHeads.length < branchHeads.length - 1 ? 46 : 0;
+    if (width + reserve > headRoom) break;
+    shownHeads.push(head);
+    headRoom -= width;
+  }
+  const hiddenHeads = branchHeads.length - shownHeads.length;
+  const branchChoices = useMemo(
+    () =>
+      branchHeads.map((head) => ({
+        value: head.ref.name,
+        label: head.name,
+        disabled: head.index === undefined,
+        icon: (
+          <i
+            className="graph-branch-dot"
+            style={
+              { '--lane': head.lane === null ? 'var(--muted)' : color(head.lane) } as CSSProperties
+            }
+          />
+        ),
+      })),
+    [branchHeads],
+  );
   // A graph wider than its column scrolls sideways under its own scrollbar.
   const graphOverflow = Math.max(0, fullGraph - graphWidth);
   const graphBar = useRef<HTMLDivElement>(null);
   const [graphScroll, setGraphScroll] = useState(0);
   const graphShift = Math.min(graphScroll, graphOverflow);
+  const visibleLanes = Array.from(
+    { length: Math.min(laneCount, Math.ceil(graphWidth / LANE) + 2) },
+    (_, i) => Math.max(0, Math.floor(graphShift / LANE) - 1) + i,
+  ).filter((lane) => lane < laneCount);
+
+  function jumpToBranch(name: string) {
+    const head = branchHeads.find((head) => head.ref.name === name);
+    if (head?.index === undefined || head.lane === null) return;
+    onPick?.([]);
+    onSelect(head.ref.oid);
+    scroll.current?.scrollTo({ top: Math.max(0, head.index * ROW_HEIGHT - ROW_HEIGHT) });
+    if (graphBar.current) {
+      const left = Math.max(0, Math.min(graphOverflow, x(head.lane) - graphWidth / 2));
+      graphBar.current.scrollLeft = left;
+      setGraphScroll(left);
+    }
+  }
 
   function saveColumns(next: Columns) {
     setColumns(next);
@@ -353,7 +445,37 @@ export function CommitGraph({
           {handle('refs', 'branch and tag')}
         </span>
         <span>
-          GRAPH
+          <span className="graph-lane-heads" aria-label="History branch names">
+            {shownHeads.map((head) => (
+              <button
+                type="button"
+                key={head.ref.name}
+                className="graph-lane-head"
+                aria-label={`Jump to ${head.name}`}
+                disabled={head.index === undefined}
+                onClick={() => jumpToBranch(head.ref.name)}
+                data-tooltip={`${head.name} · ${head.index === undefined ? 'Tip not in loaded history' : 'Jump to branch tip'}`}
+                style={
+                  {
+                    width: headWidth(head.name),
+                    '--lane': head.lane === null ? 'var(--muted)' : color(head.lane),
+                  } as CSSProperties
+                }
+              >
+                <i className="graph-branch-dot" /> <span>{head.name}</span>
+              </button>
+            ))}
+            {hiddenHeads > 0 && (
+              <ChoicePicker
+                className="graph-branch-overflow"
+                label="More history branches"
+                value={`+${hiddenHeads}`}
+                choices={branchChoices}
+                onChange={jumpToBranch}
+              />
+            )}
+            {!branchHeads.length && <span className="graph-lane-fallback">GRAPH</span>}
+          </span>
           {handle('graph', 'graph')}
         </span>
         <span>COMMIT MESSAGE</span>
@@ -498,7 +620,7 @@ export function CommitGraph({
                   {shown.map((group) => (
                     <span
                       key={group.tag ? `tag:${group.name}` : group.name}
-                      className={`ref-label ${group.local?.current ? 'current' : ''}`}
+                      className={`ref-label ${group.tag ? 'tag' : 'branch'} ${group.local?.current ? 'current' : ''}`}
                       data-tooltip={[group.local, group.remote, group.tag]
                         .filter((ref): ref is Reference => !!ref)
                         .map((ref) => shortRef(ref.name))
@@ -507,8 +629,8 @@ export function CommitGraph({
                         onRefMenu((group.local ?? group.remote ?? group.tag)!, event)
                       }
                     >
-                      {group.tag && <Tag size={10} aria-hidden="true" />}
-                      {group.local && <Laptop size={10} aria-label="Local branch" />}
+                      {group.tag && <Tag size={12} aria-hidden="true" />}
+                      {group.local && <GitBranch size={12} aria-label="Local branch" />}
                       {group.remote && (
                         <span
                           className="ref-remote"
@@ -544,6 +666,17 @@ export function CommitGraph({
                   }}
                 >
                   <g transform={graphShift ? `translate(${-graphShift} 0)` : undefined}>
+                    {visibleLanes.map((lane) => (
+                      <rect
+                        key={`band-${lane}`}
+                        className="graph-lane-band"
+                        x={x(lane) - 9}
+                        y={0}
+                        width={18}
+                        height={ROW_HEIGHT}
+                        fill={color(lane)}
+                      />
+                    ))}
                     {first && (
                       <path
                         className="ref-connector"
@@ -562,19 +695,33 @@ export function CommitGraph({
                       />
                     ))}
                     {isSelected && (
-                      <circle cx={x(row.lane)} cy={MID} r={NODE + 4} fill={lane} opacity="0.25" />
-                    )}
-                    {merge ? (
                       <circle
-                        className="graph-node"
-                        data-tooltip={commit.author}
+                        className="graph-selection-halo"
                         cx={x(row.lane)}
                         cy={MID}
-                        r={4.5}
-                        fill={isUnpushed ? 'var(--surface)' : lane}
-                        stroke={lane}
-                        strokeWidth="2"
+                        r={NODE + 5}
+                        fill={lane}
+                        opacity="0.22"
                       />
+                    )}
+                    {merge ? (
+                      <g className="graph-node" data-tooltip={commit.author}>
+                        <circle
+                          cx={x(row.lane)}
+                          cy={MID}
+                          r={NODE}
+                          fill="var(--surface)"
+                          stroke={lane}
+                          strokeWidth="2"
+                        />
+                        <GitMerge
+                          x={x(row.lane) - 6}
+                          y={MID - 6}
+                          width={12}
+                          height={12}
+                          color={lane}
+                        />
+                      </g>
                     ) : (
                       <g className="graph-node" data-tooltip={commit.author}>
                         <circle cx={x(row.lane)} cy={MID} r={NODE} fill="var(--surface)" />

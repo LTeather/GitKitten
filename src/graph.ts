@@ -1,6 +1,6 @@
 import type { Commit } from './types';
 
-export const laneColors = ['#ad98ff', '#70b6ff', '#f2b66d', '#ee8dac', '#61dbbf', '#b9d981'];
+export const laneColors = ['#ad98ff', '#55bfbd', '#f2b66d', '#ee8dac', '#70b6ff', '#b9d981'];
 
 /**
  * One line segment within a row. `through` crosses the whole row in one lane;

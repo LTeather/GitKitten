@@ -2,7 +2,7 @@
 import { mockIPC } from '@tauri-apps/api/mocks';
 import { emit } from '@tauri-apps/api/event';
 import { demoCommits, demoSnapshot } from '../../src/demo';
-import type { Mutation, Settings } from '../../src/types';
+import type { Commit, Mutation, Reference, Settings } from '../../src/types';
 
 const previewSource = `import React from 'react';
 interface Props { title: string }
@@ -38,6 +38,8 @@ const imageData =
   );
 
 const state = {
+  historyCommits: null as Commit[] | null,
+  historyReferences: null as Reference[] | null,
   largeHistory: false,
   largeDiff: false,
   branchPolicy: {
@@ -176,7 +178,7 @@ mockIPC(
           upstream: state.upstream,
           operation: state.operation,
           largeFiles: state.largeFiles,
-          references: demoSnapshot.references.map((ref) => ({
+          references: (state.historyReferences ?? demoSnapshot.references).map((ref) => ({
             ...ref,
             current: ref.name === `refs/heads/${state.branch}`,
           })),
@@ -313,6 +315,7 @@ mockIPC(
           files: state.mergeConflicts,
         };
       case 'history':
+        if (state.historyCommits) return state.historyCommits;
         if (state.largeHistory)
           return Array.from({ length: 50000 }, (_, i) => ({
             ...demoCommits[0],
