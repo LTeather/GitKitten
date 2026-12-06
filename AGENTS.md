@@ -122,8 +122,19 @@ branch exploration; preserve that direction and GitKitten's own branding.
 - Render GitHub Markdown as React elements only: never inject HTML or load remote
   images. Links outside GitHub need a confirmation showing the address before
   `open_external`, which accepts only http(s) URLs without credentials.
+- Keep Markdown task lists read-only, code blocks syntax-highlighted as text and
+  issue/mention links scoped to the selected GitHub host. HTML comments and unsafe
+  URL schemes must not become executable or navigable content. PR draft changes
+  use only the two fixed GraphQL mutations, never arbitrary queries from the UI.
 - Notification polling follows its Settings switches, starts by recording existing
   items without announcing them, and stops on sign-out. Keep issue search text literal.
+- Keep notification polling separate from the Actions tab's job polling. Preserve
+  the recent-project cap, first-check baseline, deduplication of PR/run failures
+  and grouping of bursts. In-app notices are used while focused; native notices
+  are used otherwise. Do not persist tokens or full notification bodies in seen-state.
+- Reviewer/label/assignee choices load lazily and are bounded to five pages of
+  100 names. Reset their cache and stale-response guards when changing repositories;
+  retain existing choices even when a filtered list does not show them.
 - Workflow job logs keep only a bounded tail and render as text. The Actions
   tab polls only while a run is unfinished and the tab is open; notifications poll
   separately in `useAlerts.ts`.

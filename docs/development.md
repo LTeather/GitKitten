@@ -282,6 +282,32 @@ avoid consuming the same rotating token twice. Revoked or expired refresh tokens
 require signing in again. Enterprise avatars are fetched on the desktop side and
 returned as data URLs rather than expanding the webview policy dynamically.
 
+## GitHub rendering and notifications
+
+`Markdown.tsx` uses `marked` tokens to build React elements for PR/issue text:
+headings, lists, read-only task checkboxes, tables, quotes and highlighted code.
+It does not embed remote images or HTML. Image references become links, HTML
+comments are omitted, and unsafe URL schemes or URLs with credentials are rejected.
+Links on the selected GitHub host or github.com open through the existing GitHub
+opener; other HTTP(S) destinations require a confirmation displaying the address.
+PR and issue content share these rendering and link rules throughout the app.
+
+PR management uses fixed actions for edits, close/reopen, reviewer requests and
+draft changes; the draft action maps to one of two fixed GraphQL mutations.
+`useRepositoryNames.ts` lazily loads at most five 100-item pages of labels or
+assignable people, so those pickers are not an exhaustive list for very large
+repositories. Issue text and label search terms remain literal in the backend.
+
+`useAlerts.ts` starts checking after 15 seconds and polls review requests/failed
+checks every minute. Workflow tracking covers at most ten recent projects, checks
+active runs every 15 seconds, checks other projects every five minutes and schedules
+a check ten seconds after a push. The first observation establishes a baseline;
+it does not announce historical items. Failed PR checks and failed runs are
+deduplicated, and bursts are grouped. Notices appear in-app while focused and use
+the native notification bridge otherwise. Native title/body text is capped at 200
+characters each. Notifications require the app to be running and obey the Settings
+switches; they are separate from the open Actions tab's ten-second refresh loop.
+
 ## Build and validate
 
 ```sh

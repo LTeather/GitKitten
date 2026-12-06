@@ -68,5 +68,9 @@ gallery for diffs, the three-way merge editor and GitHub pull requests. Keep the
 GitHub Desktop/GitKraken blend description concise; put detailed controls and
 operation limits in the user and developer guides.
 
+PR screenshots include the app's Markdown styling, task lists, reviewer controls
+and state actions. Use the rendered sample description rather than compositing
+text into a screenshot; linked remote images stay links in the application.
+
 File lists use theme-aware icons from the pinned `material-icon-theme` dependency;
 interface controls use Lucide. These are separate from GitKitten's brand artwork.

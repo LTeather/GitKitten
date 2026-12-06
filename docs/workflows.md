@@ -169,6 +169,10 @@ Descriptions and comments show their Markdown formatting. `#12` and `@name` link
 GitHub. Links to other sites show their address and ask before opening your browser.
 Images appear as links and are not downloaded.
 
+Markdown tables, read-only task lists, quotes and highlighted code blocks are
+supported. A checked task in a PR description is a display of its Markdown, not a
+control that updates GitHub. HTML and remote images are not embedded.
+
 **View issues** and **View actions** under **Branches** open the panel on those tabs.
 The **Issues** tab lists open or closed issues. Search their text, or filter by label
 or assignee. Open an issue to set its labels and assign people. Create one, comment, close it as
@@ -230,6 +234,13 @@ requests, and workflow runs you started that succeed or fail. They appear in the
 when it is in front and on your desktop otherwise. GitKitten asks GitHub about once a
 minute, every 15 seconds while one of your runs is under way, and every five minutes
 for recent projects that are not open. It must be running to notify you.
+
+The master **Show notifications** switch disables all three kinds. The first check
+records existing items without notifying you about old activity; bursts may be
+grouped, and a failed PR check is not repeated as another failed-run alert. Workflow
+tracking follows up to ten recent projects. These are periodic checks rather than
+instant push delivery; desktop delivery also follows your operating system's
+notification settings.
 
 Choose VS Code, VS Code Insiders, Cursor or an absolute custom editor program.
 Commit signing changes **global Git configuration**, including commits made in a
