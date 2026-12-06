@@ -111,7 +111,7 @@ export function useRepository(reportError: (message: string) => void) {
       setHistoryFile('');
       setLimit(250);
       setPath(next.root);
-      return next.root;
+      return next;
     } finally {
       if (request === navigation.current) {
         opening.current = false;

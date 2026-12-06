@@ -180,3 +180,7 @@ export function mergeBlocker(pr: PullRequest): string | null {
   if (pr.mergeable_state === 'blocked') return 'Required reviews or checks have not passed yet.';
   return null;
 }
+
+/** The address GitHub offers instead of a private email. */
+export const noreplyEmail = (account: { id?: number; login: string }, host: string) =>
+  account.id ? `${account.id}+${account.login}@users.noreply.${host.split(':')[0]}` : null;

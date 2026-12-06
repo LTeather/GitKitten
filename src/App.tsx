@@ -23,6 +23,7 @@ import { repositoryName } from './paths';
 import { normalizeAppearance, useAppearance } from './appearance';
 import { SettingsStore } from './settingsStore';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { listen } from '@tauri-apps/api/event';
 import { open } from '@tauri-apps/plugin-dialog';
 import {
   GitCommitHorizontal,
@@ -99,6 +100,7 @@ import {
   type Settings,
 } from './types';
 import { Spinner } from './components/Spinner';
+import { branchSwitch, findClone, type OpenRequest } from './openRequests';
 import { displayPath } from './paths';
 
 /** How long the browser sandbox shows the launch screen on first load. */
@@ -167,6 +169,10 @@ export default function App() {
   const [githubVisible, setGithubVisible] = useState(false);
   const [githubTab, setGithubTab] = useState<{ tab: GitHubTab }>({ tab: 'pulls' });
   const [pullRequest, setPullRequest] = useState<number | null>(null);
+  // Bumped when a link opens a pull request, so the panel starts from it.
+  const [pullLinks, setPullLinks] = useState(0);
+  // A folder or link GitKitten was asked to open, until it can be followed.
+  const [openRequest, setOpenRequest] = useState<OpenRequest | null>(null);
   // A remembered commit to select once its history has loaded.
   const pendingCommit = useRef<string | null>(null);
   const restored = useRef(false);
@@ -319,9 +325,9 @@ export default function App() {
 
   useEffect(() => {
     if (!desktop) return;
-    void api
-      .environment()
-      .then((next) => {
+    void Promise.all([api.environment(), api.openRequest().catch(() => null)])
+      .then(([next, request]) => {
+        if (request) setOpenRequest(request);
         next.settings = { ...next.settings, ...normalizeAppearance(next.settings) };
         settingsStore.current!.load(next.settings);
         setEnvironment(next);
@@ -398,10 +404,35 @@ export default function App() {
     if (!environmentLoaded) return;
     restored.current = true;
     const last = environment.settings.recentRepositories[0];
-    if (!last) return setLaunching(false);
-    void openRepository(last).finally(() => setLaunching(false));
+    // What the app was started with comes first, then the last repository.
+    const request = openRequest;
+    setOpenRequest(null);
+    void (async () => {
+      const opened = request && (await followRequest(request));
+      if (!opened && last) await openRepository(last);
+    })().finally(() => setLaunching(false));
     // openRepository reads current state; this runs once per session.
   }, [environmentLoaded, auth.checking, auth.account, repo.path]);
+
+  // Later requests come from a second start of the app or a clicked link.
+  useEffect(() => {
+    if (!desktop) return;
+    const unlisten = listen('open-request', () => {
+      void api
+        .openRequest()
+        .then((request) => request && setOpenRequest(request))
+        .catch((error) => reportError(errorMessage(error)));
+    });
+    return () => void unlisten.then((stop) => stop());
+  }, [reportError]);
+  const occupied = launching || auth.checking || !!repo.busy || repo.loading || dialogBusy;
+  useEffect(() => {
+    // Signed out, it waits: signing in continues with it.
+    if (!openRequest || occupied) return;
+    if (openRequest.kind !== 'invalid' && !requireAccount()) return;
+    setOpenRequest(null);
+    void followRequest(openRequest);
+  }, [openRequest, occupied, auth.account]);
 
   useEffect(() => {
     const oid = pendingCommit.current;
@@ -442,7 +473,47 @@ export default function App() {
     }
   }
 
-  async function openRepository(path: string) {
+  /** Open what was asked for from outside; false when no repository was opened. */
+  async function followRequest(request: OpenRequest) {
+    if (request.kind === 'invalid') {
+      reportError(request.message);
+      return false;
+    }
+    if (request.kind === 'folder') return !!(await showRepository(request.path));
+    const projects = [repo.path, ...environment.settings.recentRepositories].filter(Boolean);
+    const path = await findClone(projects, request.owner, request.repo);
+    if (!path) {
+      clone(request.url);
+      return false;
+    }
+    const opened = await showRepository(path);
+    if (!opened) return false;
+    setDialog(null);
+    if (request.pull) {
+      setSelected(null);
+      pendingCommit.current = null;
+      setPullRequestForm(0);
+      setPullRequest(request.pull);
+      setPullLinks((count) => count + 1);
+      setGithubTab({ tab: 'pulls' });
+      setSidebarTab('changes');
+      setGithubVisible(true);
+    } else if (request.branch) {
+      const change = branchSwitch(opened, request.branch);
+      if (change)
+        confirm(
+          `Switch to ${request.branch}?`,
+          `The link you opened is for the branch ${request.branch}. You are on ${opened.branch}.`,
+          change,
+        );
+      else if (change === undefined)
+        toast.info(`Fetch to get the branch ${request.branch}, then switch to it.`);
+    }
+    return true;
+  }
+
+  const openRepository = async (path: string) => void (await showRepository(path));
+  async function showRepository(path: string) {
     if (!requireAccount()) return;
     try {
       setSelected(null);
@@ -455,7 +526,8 @@ export default function App() {
       setComparing(null);
       pendingCommit.current = null;
       const view = loadView(path);
-      const root = await repo.open(path, view?.reference);
+      const opened = await repo.open(path, view?.reference);
+      const root = opened?.root;
       const restore = root && (root === path ? view : loadView(root));
       if (restore) {
         setGithubVisible(restore.panel === 'github');
@@ -470,6 +542,7 @@ export default function App() {
             ...environment.settings.recentRepositories.filter((item) => item !== root),
           ].slice(0, 20),
         });
+      return opened;
     } catch (error) {
       reportError(errorMessage(error));
     }
@@ -1100,6 +1173,7 @@ export default function App() {
                     </div>
                     {desktop ? (
                       <GitHubPanel
+                        key={pullLinks}
                         path={repo.path}
                         snapshot={repo.snapshot}
                         viewer={auth.account?.login ?? null}

@@ -5,6 +5,7 @@ mod git;
 mod github;
 mod history_tools;
 mod image_preview;
+mod open_requests;
 mod paths;
 mod repository_watch;
 mod selected_commit;
@@ -299,6 +300,31 @@ async fn save_signing(state: State<'_, AppState>, signing: git::Signing) -> Resu
     blocking(move || git.set_signing(&["--global"], &signing)).await
 }
 #[tauri::command]
+async fn identity(state: State<'_, AppState>) -> Result<git::Identity> {
+    let git = state.git.clone();
+    blocking(move || Ok(git.identity(&["--global"]))).await
+}
+#[tauri::command]
+async fn save_identity(state: State<'_, AppState>, identity: git::Identity) -> Result<()> {
+    let git = state.git.clone();
+    blocking(move || git.set_identity(&["--global"], &identity)).await
+}
+/// The folder or link GitKitten was last asked to open, handed over once.
+#[tauri::command]
+fn open_request(
+    pending: State<'_, open_requests::Pending>,
+) -> Result<Option<open_requests::OpenRequest>> {
+    Ok(pending.0.lock().map_err(git::io_error)?.take())
+}
+#[tauri::command]
+async fn github_links(app: tauri::AppHandle) -> Result<open_requests::GitHubLinks> {
+    blocking(move || Ok(open_requests::github_links(&app))).await
+}
+#[tauri::command]
+async fn save_github_links(app: tauri::AppHandle, enabled: bool) -> Result<()> {
+    blocking(move || open_requests::set_github_links(&app, enabled)).await
+}
+#[tauri::command]
 async fn create_repository(
     state: State<'_, AppState>,
     destination: String,
@@ -565,6 +591,19 @@ async fn github_run(
     state.github.write_run(&owner, &repo, request).await
 }
 #[tauri::command]
+async fn github_workflow_file(
+    state: State<'_, AppState>,
+    owner: String,
+    repo: String,
+    file: String,
+    branch: String,
+) -> Result<Option<String>> {
+    state
+        .github
+        .workflow_file(&owner, &repo, &file, &branch)
+        .await
+}
+#[tauri::command]
 async fn github_job_log(
     state: State<'_, AppState>,
     owner: String,
@@ -706,7 +745,16 @@ fn updater_configured(app: tauri::AppHandle) -> bool {
 }
 
 pub fn run() {
-    tauri::Builder::default()
+    let mut builder = tauri::Builder::default().manage(open_requests::Pending::default());
+    // A second start hands its folder or link to the running app. Development
+    // builds share the installed app's identifier, so they start regardless.
+    if !cfg!(debug_assertions) {
+        builder = builder.plugin(tauri_plugin_single_instance::init(|app, args, cwd| {
+            open_requests::deliver(app, open_requests::from_args(&args, Path::new(&cwd)));
+        }));
+    }
+    builder
+        .plugin(tauri_plugin_deep_link::init())
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_updater::Builder::new().build())
         .plugin(tauri_plugin_process::init())
@@ -758,6 +806,14 @@ pub fn run() {
                 watcher: Mutex::new(None),
                 prompts,
             });
+            // Links are checked against the GitHub server set above.
+            let args: Vec<String> = std::env::args_os()
+                .map(|argument| argument.to_string_lossy().into_owned())
+                .collect();
+            let cwd = std::env::current_dir().unwrap_or_default();
+            if let Some(request) = open_requests::from_args(&args, &cwd) {
+                open_requests::deliver(app.handle(), Some(request));
+            }
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
@@ -779,6 +835,11 @@ pub fn run() {
             create_repository,
             signing,
             save_signing,
+            identity,
+            save_identity,
+            open_request,
+            github_links,
+            save_github_links,
             compare,
             linked,
             watch_repository,
@@ -791,6 +852,7 @@ pub fn run() {
             github_issue,
             github_run,
             github_job_log,
+            github_workflow_file,
             commit_github,
             github_checks,
             search_history,
@@ -810,8 +872,14 @@ pub fn run() {
             notify,
             credential_answer
         ])
-        .run(tauri::generate_context!())
-        .expect("Unable to start GitKitten");
+        .build(tauri::generate_context!())
+        .expect("Unable to start GitKitten")
+        .run(|_app, _event| {
+            #[cfg(target_os = "macos")]
+            if let tauri::RunEvent::Opened { urls } = _event {
+                open_requests::deliver(_app, urls.first().map(open_requests::from_url));
+            }
+        });
 }
 
 #[cfg(test)]

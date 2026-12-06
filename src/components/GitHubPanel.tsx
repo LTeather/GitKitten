@@ -14,7 +14,7 @@ import { errorMessage, type Snapshot } from '../types';
 import { ActionsPanel } from './ActionsPanel';
 import { IssuesPanel } from './IssuesPanel';
 import { Pagination } from './Pagination';
-import { PullRequestCreate } from './PullRequestCreate';
+import { headBranch, PullRequestCreate, remoteBranches } from './PullRequestCreate';
 import { ChecksBadge } from './ChecksBadge';
 import { PullRequestDetail } from './PullRequestDetail';
 
@@ -258,6 +258,8 @@ export function GitHubPanel({
           key={`${remote.owner}/${remote.repo}`}
           remote={remote}
           generation={generation}
+          branches={snapshot ? remoteBranches(snapshot, remote) : []}
+          branch={snapshot ? headBranch(snapshot, remote) : null}
           onError={onError}
           onSettings={onSettings}
         />

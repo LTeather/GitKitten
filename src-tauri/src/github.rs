@@ -656,8 +656,35 @@ impl GitHub {
     /// Re-run or cancel a workflow run.
     pub async fn write_run(&self, owner: &str, repo: &str, action: RunAction) -> Result<Value> {
         let path = run_path(owner, repo, &action)?;
-        self.send(client().post(format!("{}{path}", api_base(&host()))))
-            .await
+        let mut request = client().post(format!("{}{path}", api_base(&host())));
+        if let Some(body) = run_body(&action)? {
+            request = request.json(&body);
+        }
+        self.send(request).await
+    }
+
+    /// A workflow's file on a branch, which says how it can be started. `None`
+    /// when the branch does not have it.
+    pub async fn workflow_file(
+        &self,
+        owner: &str,
+        repo: &str,
+        file: &str,
+        branch: &str,
+    ) -> Result<Option<String>> {
+        let path = workflow_file_path(owner, repo, file)?;
+        check_branch(branch)?;
+        let response = self
+            .send_raw(
+                client()
+                    .get(format!("{}{path}", api_base(&host())))
+                    .query(&[("ref", format!("refs/heads/{branch}"))]),
+            )
+            .await?;
+        if response.status().as_u16() == 404 {
+            return Ok(None);
+        }
+        Ok(workflow_text(&read_response(response).await?))
     }
 
     /// The end of one job's log, where a failure is reported. GitHub redirects
@@ -853,6 +880,10 @@ fn read_path(
         ),
         "runs" => format!(
             "{}/actions/runs?per_page=50&page={page}",
+            repo_path(owner, repo)?
+        ),
+        "workflows" => format!(
+            "{}/actions/workflows?per_page=100&page={page}",
             repo_path(owner, repo)?
         ),
         "run_jobs" => format!(
@@ -1560,10 +1591,77 @@ fn issue_plan(
 #[derive(Deserialize)]
 #[serde(tag = "action", rename_all = "snake_case")]
 pub enum RunAction {
-    Rerun { run: u64 },
-    RerunFailed { run: u64 },
-    RerunJob { job: u64 },
-    Cancel { run: u64 },
+    Rerun {
+        run: u64,
+    },
+    RerunFailed {
+        run: u64,
+    },
+    RerunJob {
+        job: u64,
+    },
+    Cancel {
+        run: u64,
+    },
+    /// Start a workflow that has a `workflow_dispatch` trigger.
+    Dispatch {
+        workflow: u64,
+        branch: String,
+        inputs: std::collections::BTreeMap<String, String>,
+    },
+}
+
+/// The body a run action sends; only starting a workflow has one.
+fn run_body(action: &RunAction) -> Result<Option<Value>> {
+    let RunAction::Dispatch { branch, inputs, .. } = action else {
+        return Ok(None);
+    };
+    check_branch(branch)?;
+    let size: usize = inputs
+        .iter()
+        .map(|(key, value)| key.len() + value.len())
+        .sum();
+    if inputs.len() > 25 || size > 65_000 || inputs.keys().any(String::is_empty) {
+        return Err(AppError::new(
+            "invalid_request",
+            "GitHub accepts up to 25 workflow inputs, 65,000 characters in all.",
+        ));
+    }
+    Ok(Some(
+        json!({"ref": format!("refs/heads/{branch}"), "inputs": inputs}),
+    ))
+}
+fn check_branch(branch: &str) -> Result<()> {
+    if branch.trim().is_empty() || branch.len() > 255 || branch.chars().any(char::is_control) {
+        return Err(AppError::new("invalid_request", "Choose a branch."));
+    }
+    Ok(())
+}
+
+/// A workflow file's address; only files GitHub reads workflows from are allowed.
+fn workflow_file_path(owner: &str, repo: &str, file: &str) -> Result<String> {
+    let name = file.strip_prefix(".github/workflows/").unwrap_or("");
+    let yaml = name.ends_with(".yml") || name.ends_with(".yaml");
+    if !yaml || name.contains(['/', '\\']) || name.chars().any(char::is_control) {
+        return Err(AppError::new("invalid_request", "Choose a workflow."));
+    }
+    let mut url = url::Url::parse("https://github.invalid").map_err(crate::git::io_error)?;
+    url.path_segments_mut()
+        .map_err(|_| AppError::new("invalid_request", "Choose a workflow."))?
+        .push(name);
+    Ok(format!(
+        "{}/contents/.github/workflows{}",
+        repo_path(Some(owner), Some(repo))?,
+        url.path()
+    ))
+}
+fn workflow_text(value: &Value) -> Option<String> {
+    use base64::Engine;
+    let content: String = value["content"].as_str()?.split_whitespace().collect();
+    let bytes = base64::engine::general_purpose::STANDARD
+        .decode(content)
+        .ok()?;
+    String::from_utf8(bytes).ok()
 }
 
 fn run_path(owner: &str, repo: &str, action: &RunAction) -> Result<String> {
@@ -1579,6 +1677,10 @@ fn run_path(owner: &str, repo: &str, action: &RunAction) -> Result<String> {
             positive(Some(*job), "Choose a job.")?
         ),
         RunAction::Cancel { run } => format!("{actions}/runs/{}/cancel", chosen(run)?),
+        RunAction::Dispatch { workflow, .. } => format!(
+            "{actions}/workflows/{}/dispatches",
+            positive(Some(*workflow), "Choose a workflow.")?
+        ),
     })
 }
 
@@ -2011,6 +2113,10 @@ mod tests {
             ),
             (json!({"action":"rerun_job","job":8}), "jobs/8/rerun"),
             (json!({"action":"cancel","run":7}), "runs/7/cancel"),
+            (
+                json!({"action":"dispatch","workflow":9,"branch":"main","inputs":{}}),
+                "workflows/9/dispatches",
+            ),
         ] {
             assert_eq!(
                 run(request).unwrap(),
@@ -2019,6 +2125,49 @@ mod tests {
         }
         assert!(run(json!({"action":"rerun","run":0})).is_err());
         assert!(serde_json::from_value::<RunAction>(json!({"action":"delete","run":7})).is_err());
+    }
+
+    #[test]
+    fn starting_a_workflow_sends_a_branch_and_bounded_inputs() {
+        let body = |branch: &str, inputs: Value| {
+            run_body(
+                &serde_json::from_value(
+                    json!({"action":"dispatch","workflow":9,"branch":branch,"inputs":inputs}),
+                )
+                .unwrap(),
+            )
+        };
+        assert_eq!(
+            body("feature/board", json!({"gate":"B7"})).unwrap(),
+            Some(json!({"ref":"refs/heads/feature/board","inputs":{"gate":"B7"}}))
+        );
+        assert!(body(" ", json!({})).is_err());
+        assert!(body("a\nb", json!({})).is_err());
+        assert!(body("main", json!({"gate": "x".repeat(70_000)})).is_err());
+        let many: serde_json::Map<_, _> = (0..26).map(|i| (i.to_string(), json!(""))).collect();
+        assert!(body("main", Value::Object(many)).is_err());
+        assert_eq!(run_body(&RunAction::Cancel { run: 7 }).unwrap(), None);
+    }
+
+    #[test]
+    fn only_workflow_files_are_read() {
+        assert_eq!(
+            workflow_file_path("cat", "kitten", ".github/workflows/ci #1?.yml").unwrap(),
+            "/repos/cat/kitten/contents/.github/workflows/ci%20%231%3F.yml"
+        );
+        for file in [
+            "secrets.yml",
+            ".github/workflows/../../secrets.yml",
+            ".github/workflows/notes.md",
+            "dynamic/pages/pages-build-deployment",
+        ] {
+            assert!(workflow_file_path("cat", "kitten", file).is_err(), "{file}");
+        }
+        assert_eq!(
+            workflow_text(&json!({"content":"b246IHdvcmtm\nbG93X2Rpc3BhdGNo\n"})).as_deref(),
+            Some("on: workflow_dispatch")
+        );
+        assert_eq!(workflow_text(&json!({"content":null})), None);
     }
 
     #[test]

@@ -50,6 +50,11 @@
     }
   },
   "plugins": {
+    "deep-link": {
+      "desktop": {
+        "schemes": ["gitkitten"]
+      }
+    },
     "updater": {
       "pubkey": "",
       "endpoints": ["https://github.com/LTeather/GitKitten/releases/latest/download/latest.json"],

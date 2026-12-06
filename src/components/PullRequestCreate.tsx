@@ -23,13 +23,16 @@ export function headBranch(snapshot: Snapshot, remote: GitHubRemote) {
   return snapshot.upstream?.startsWith(prefix) ? snapshot.upstream.slice(prefix.length) : null;
 }
 
-export function PullRequestCreate({ remote, snapshot, defaultBase, onCreated, onCancel }: Props) {
-  const head = headBranch(snapshot, remote);
-  const bases = snapshot.references
+/** The branches of the GitHub remote, as last fetched. */
+export const remoteBranches = (snapshot: Snapshot, remote: GitHubRemote) =>
+  snapshot.references
     .map((ref) => ref.name)
     .filter((name) => name.startsWith(`refs/remotes/${remote.remote}/`) && !name.endsWith('/HEAD'))
-    .map((name) => shortRef(name).slice(remote.remote.length + 1))
-    .filter((name) => name !== head);
+    .map((name) => shortRef(name).slice(remote.remote.length + 1));
+
+export function PullRequestCreate({ remote, snapshot, defaultBase, onCreated, onCancel }: Props) {
+  const head = headBranch(snapshot, remote);
+  const bases = remoteBranches(snapshot, remote).filter((name) => name !== head);
   const [base, setBase] = useState(
     bases.includes(defaultBase) || !bases.length ? defaultBase : bases[0],
   );

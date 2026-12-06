@@ -4,7 +4,7 @@
 import { mockIPC } from '@tauri-apps/api/mocks';
 import type { PullAction } from '../github';
 import type { IssueAction, IssueFilter, RunAction } from '../issues';
-import type { Mutation, Settings, Signing } from '../types';
+import type { Identity, Mutation, Settings, Signing } from '../types';
 import { createSandbox, SAMPLE_PATH, TOOLS_PATH, viewer } from './seed';
 import { fail, SandboxRepo } from './repo';
 
@@ -22,6 +22,7 @@ export function installSandbox() {
     recentRepositories: [SAMPLE_PATH, TOOLS_PATH],
   };
   let signing: Signing = { enabled: false, format: 'openpgp', key: '' };
+  let identity: Identity = { name: viewer.name, email: viewer.email };
   const folders = new Map<string, number>();
   const unique = (base: string): string => {
     const name = base.replace(/[^\w.-]+/g, '-') || 'repository';
@@ -178,6 +179,22 @@ export function installSandbox() {
           signing = { ...next, key: next.key.trim() };
           return;
         }
+        case 'identity':
+          return identity;
+        case 'save_identity': {
+          const next = args.identity as Identity;
+          if (!next.name.trim()) fail('Enter your name.', 'invalid_request');
+          if (!/^[^\s<>]*@[^\s<>]*$/.test(next.email.trim()))
+            fail('Enter an email address.', 'invalid_request');
+          identity = { name: next.name.trim(), email: next.email.trim() };
+          // New commits use it, as they would with real Git.
+          Object.assign(viewer, identity);
+          return;
+        }
+        case 'open_request':
+          return null;
+        case 'github_links':
+          return { supported: false, enabled: false };
         case 'create_repository':
           requireSignIn();
           return create(String(args.destination), (args.remote as string | null) ?? null);
@@ -251,6 +268,14 @@ export function installSandbox() {
         case 'github_run':
           requireSignIn();
           return github.writeRun(String(args.owner), String(args.repo), args.request as RunAction);
+        case 'github_workflow_file':
+          requireSignIn();
+          return github.workflowFile(
+            String(args.owner),
+            String(args.repo),
+            String(args.file),
+            String(args.branch),
+          );
         case 'github_job_log':
           requireSignIn();
           return github.jobLog(String(args.owner), String(args.repo), Number(args.job));

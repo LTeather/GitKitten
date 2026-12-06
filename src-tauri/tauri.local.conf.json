@@ -20,6 +20,11 @@
     "createUpdaterArtifacts": false
   },
   "plugins": {
+    "deep-link": {
+      "desktop": {
+        "schemes": ["gitkitten-local"]
+      }
+    },
     "updater": {
       "pubkey": ""
     }

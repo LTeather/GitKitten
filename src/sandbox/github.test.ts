@@ -17,6 +17,23 @@ const open = () => {
 
 afterEach(() => vi.useRealTimers());
 
+describe('sandbox workflows', () => {
+  it('starts a workflow that allows it, and checks its inputs', () => {
+    vi.useFakeTimers();
+    const { github, runs } = open();
+    const start = (workflow: number, inputs: Record<string, string>, branch = 'main') =>
+      github.writeRun(owner, name, { action: 'dispatch', workflow, branch, inputs });
+    expect(() => start(1, {})).toThrow(/workflow_dispatch/);
+    expect(() => start(2, {})).toThrow(/message/);
+    expect(() => start(2, { message: 'Go', other: '1' })).toThrow(/other/);
+    expect(() => start(2, { message: 'Go' }, 'nowhere')).toThrow(/nowhere/);
+    start(2, { message: 'Go', airport: 'staging' });
+    expect(runs()[0]).toMatchObject({ name: 'Deploy', status: 'in_progress', run_number: 1 });
+    vi.advanceTimersByTime(RERUN_TIME);
+    expect(runs()[0]).toMatchObject({ name: 'Deploy', conclusion: 'success' });
+  });
+});
+
 describe('sandbox issues', () => {
   it('lists pull requests as issues, like GitHub', () => {
     const { github } = open();

@@ -6,7 +6,9 @@ import { open } from '@tauri-apps/plugin-dialog';
 import { Github, Terminal, Code2 } from 'lucide-react';
 import { SettingsSection } from './SettingsSection';
 import { CommitSigning } from './CommitSigning';
+import { GitHubLinks } from './GitHubLinks';
 import { GitHubServer } from './GitHubServer';
+import { GitIdentity } from './GitIdentity';
 import { NotificationSettings, type NotificationChoices } from './NotificationSettings';
 import { EDITORS } from '../editors';
 import type { GitHubAuth } from '../hooks/useGitHubAuth';
@@ -66,7 +68,13 @@ export function SettingsPanel({
           />
         )}
         <small>Tokens stay in your OS credential vault.</small>
+        <GitHubLinks onError={onError} />
       </SettingsSection>
+      <GitIdentity
+        account={auth.account}
+        host={initial.githubHost || 'github.com'}
+        onError={onError}
+      />
       <SettingsSection
         title="Git executable"
         icon={<Terminal size={17} aria-hidden="true" />}

@@ -10,6 +10,7 @@ import type {
   RunAction,
   WorkflowJob,
 } from '../issues';
+import { workflowInputs } from '../workflowInputs';
 import { githubPatch, lineCounts } from './diff';
 import { fail, mergeTrees, type ObjectStore, type Person, type RemoteServer } from './repo';
 
@@ -72,6 +73,8 @@ export interface ServerRepo extends RemoteServer {
   labels?: string[];
   people?: string[];
   runs?: SandboxRun[];
+  /** Workflows and their files, the same on every branch. */
+  workflows?: { id: number; name: string; path: string; text: string }[];
   /** CI results by commit, as check runs and statuses would report them. */
   checks?: Map<string, Check[]>;
 }
@@ -207,7 +210,8 @@ export class GitHubServer {
     name?: string | null,
     number?: number | null,
   ) {
-    if (resource === 'user') return { login: this.viewer.login, avatar_url: null };
+    if (resource === 'user')
+      return { login: this.viewer.login, name: this.viewer.name, id: 2026, avatar_url: null };
     if (resource === 'repos')
       return page > 1
         ? []
@@ -318,6 +322,14 @@ export class GitHubServer {
             }),
         };
       }
+      case 'workflows':
+        return {
+          total_count: repo.workflows?.length ?? 0,
+          workflows: (page > 1 ? [] : (repo.workflows ?? [])).map(({ text: _, ...workflow }) => ({
+            ...workflow,
+            state: 'active',
+          })),
+        };
       case 'run_jobs': {
         const run = this.findRun(repo, number);
         this.settle(run);
@@ -481,6 +493,7 @@ export class GitHubServer {
   }
   writeRun(owner: string, name: string, request: RunAction) {
     const repo = this.repo(owner, name);
+    if (request.action === 'dispatch') return this.dispatch(repo, request);
     const run =
       request.action === 'rerun_job'
         ? (repo.runs?.find((item) => item.jobs.some((job) => job.id === request.job)) ??
@@ -510,6 +523,41 @@ export class GitHubServer {
     }
     run.attempt = (run.attempt ?? 1) + 1;
     run.rerun = { jobs: new Set(again.map((job) => job.id)), until: Date.now() + RERUN_TIME };
+    return null;
+  }
+  workflowFile(owner: string, name: string, file: string, branch: string): string | null {
+    const repo = this.repo(owner, name);
+    if (!repo.refs.has(branch)) return null;
+    return repo.workflows?.find((item) => item.path === file)?.text ?? null;
+  }
+  private dispatch(repo: ServerRepo, request: Extract<RunAction, { action: 'dispatch' }>) {
+    const workflow =
+      repo.workflows?.find((item) => item.id === request.workflow) ?? rejected('Not Found', 404);
+    const sha =
+      repo.refs.get(request.branch) ?? rejected(`No ref found for: ${request.branch}`, 422);
+    const inputs = workflowInputs(workflow.text);
+    if (!inputs) rejected("Workflow does not have 'workflow_dispatch' trigger", 422);
+    const missing = inputs!.find((input) => input.required && !request.inputs[input.name]);
+    if (missing) rejected(`Required input '${missing.name}' not provided`, 422);
+    const unknown = Object.keys(request.inputs).find(
+      (key) => !inputs!.some((input) => input.name === key),
+    );
+    if (unknown) rejected(`Unexpected inputs provided: ["${unknown}"]`, 422);
+    const runs = (repo.runs ??= []);
+    const id = Math.max(20_000_000_000, ...runs.map((run) => run.id)) + 1;
+    const job = Math.max(0, ...runs.flatMap((run) => run.jobs.map((item) => item.id))) + 1;
+    runs.push({
+      id,
+      name: workflow.name,
+      title: workflow.name,
+      number: runs.filter((run) => run.name === workflow.name).length + 1,
+      event: 'workflow_dispatch',
+      branch: request.branch,
+      sha,
+      created: Date.now(),
+      jobs: [{ id: job, name: 'run', status: 'in_progress', conclusion: null, steps: [], log: '' }],
+      rerun: { jobs: new Set([job]), until: Date.now() + RERUN_TIME },
+    });
     return null;
   }
   jobLog(owner: string, name: string, id: number): JobLog {

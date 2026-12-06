@@ -3273,6 +3273,7 @@ span.line-toggle {
 .settings-body section > button,
 .settings-collapsible-body > button,
 .settings-body .input-row > button,
+.settings-save > button:not(.primary),
 .settings-body .github-connection button {
   background: var(--tone-283245);
   border: 1px solid var(--tone-47546b);
@@ -4365,6 +4366,9 @@ button.blame-commit:hover {
   margin: 0;
   padding: 7px 0;
   color: var(--tone-d4ddeb);
+}
+.settings-collapsible-body > small + .notification-row {
+  margin-top: 8px;
 }
 .notification-row small {
   margin-top: 3px;

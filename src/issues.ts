@@ -87,7 +87,8 @@ export interface JobLog {
 }
 export type RunAction =
   | { action: 'rerun' | 'rerun_failed' | 'cancel'; run: number }
-  | { action: 'rerun_job'; job: number };
+  | { action: 'rerun_job'; job: number }
+  | { action: 'dispatch'; workflow: number; branch: string; inputs: Record<string, string> };
 
 export function progressState({ status, conclusion }: Progress): Check['state'] {
   if (status !== 'completed') return 'pending';

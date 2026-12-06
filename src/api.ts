@@ -10,6 +10,7 @@ import type {
   ConflictFile,
   Diff,
   Environment,
+  Identity,
   Linked,
   Mutation,
   RemoteStatus,
@@ -19,6 +20,7 @@ import type {
   StashDetails,
 } from './types';
 import type { Check, CreatedRepository, GitHubRemote, PullAction } from './github';
+import type { OpenRequest } from './openRequests';
 import type { Alerts, StartedRun } from './alerts';
 import type { Issue, IssueAction, IssueFilter, JobLog, RunAction } from './issues';
 
@@ -90,6 +92,14 @@ export const api = {
   /** Commit signing from the global Git configuration. */
   signing: () => invoke<Signing>('signing'),
   saveSigning: (signing: Signing) => invoke<void>('save_signing', { signing }),
+  /** The name and email for new commits, from the global Git configuration. */
+  identity: () => invoke<Identity>('identity'),
+  saveIdentity: (identity: Identity) => invoke<void>('save_identity', { identity }),
+  /** What GitKitten was last asked to open from outside, handed over once. */
+  openRequest: () => invoke<OpenRequest | null>('open_request'),
+  /** Whether "Open with GitHub Desktop" links open GitKitten. */
+  githubLinks: () => invoke<GitHubLinkState>('github_links'),
+  saveGitHubLinks: (enabled: boolean) => invoke<void>('save_github_links', { enabled }),
   create: (destination: string, remote?: string) =>
     invoke<string>('create_repository', { destination, remote: remote || null }),
   github: <T>(resource: string, page = 1, owner?: string, repo?: string, number?: number) =>
@@ -122,6 +132,9 @@ export const api = {
   openExternal: (url: string) => invoke<void>('open_external', { url }),
   githubRun: (owner: string, repo: string, request: RunAction) =>
     invoke<unknown>('github_run', { owner, repo, request }),
+  /** A workflow's file on a branch; null when the branch does not have it. */
+  githubWorkflowFile: (owner: string, repo: string, file: string, branch: string) =>
+    invoke<string | null>('github_workflow_file', { owner, repo, file, branch }),
   /** The end of a finished workflow job's log. */
   githubJobLog: (owner: string, repo: string, job: number) =>
     invoke<JobLog>('github_job_log', { owner, repo, job }),
@@ -162,6 +175,11 @@ export const api = {
   credentialAnswer: (id: string, value: string | null) =>
     invoke<void>('credential_answer', { id, value }),
 };
+
+export interface GitHubLinkState {
+  supported: boolean;
+  enabled: boolean;
+}
 
 export interface DeviceLogin {
   user_code: string;

@@ -205,6 +205,17 @@ builds explicitly minify the generated CSS with Lightning CSS through
   tails up to 512 KB. Re-run all/failed jobs or a failed job, or cancel a running
   workflow, through validated actions. Unfinished runs poll every ten seconds
   while the tab is mounted; background failures retain the last visible results.
+- Starting workflows: `github_workflow_file` reads only `.github/workflows/*.yml|yaml`,
+  `src/workflowInputs.ts` parses the `workflow_dispatch` inputs, and the `dispatch`
+  action of `github_run` sends a branch and at most 25 bounded inputs.
+- Opening from outside: `src-tauri/src/open_requests.rs` turns a folder argument or an
+  `openRepo` link into a request the frontend collects with `open_request`. Links must
+  name a repository on the configured GitHub server. They never clone or switch
+  branches without the user. A second start passes its request to the running app;
+  debug builds skip this because they share the installed app's identifier.
+- `gitkitten://` is declared in `tauri.conf.json` (`gitkitten-local://` for local test
+  builds). `x-github-client://` belongs to GitHub Desktop, so it is registered only
+  from Settings, on Windows and Linux. macOS cannot register schemes at run time.
 - Image comparisons show dimensions, byte sizes and the before/after size delta.
   Non-UTF-8 file paths round-trip through a reversible encoding and display as
   escaped bytes, retaining their original identity for backend calls.
@@ -536,6 +547,9 @@ Linux automatic updates use AppImage; `.deb` users should use package installati
   reviewer, label and assignee editing.
 - `src/alerts.ts`, `src/hooks/useAlerts.ts`, `src/components/NotificationSettings.tsx`:
   what is new since the last check, polling and the notification switches.
+- `src/workflowInputs.ts`, `src/components/RunWorkflow.tsx`: starting workflows by hand.
+- `src/openRequests.ts`, `src-tauri/src/open_requests.rs`: folders and links opened from
+  outside. `src/components/GitIdentity.tsx`: the global name and email.
 - `src/commitDraft.ts`: message loading/restoration and deduplicated issue-closing
   trailers. Draft storage is owned by `App.tsx`, independently of persistent view
   preferences.

@@ -2404,6 +2404,42 @@ impl GitService {
             if signing.enabled { "true" } else { "false" },
         )
     }
+    /// The name and email for new commits, from the global Git configuration and
+    /// files it includes (`scope` as for `signing`).
+    pub fn identity(&self, scope: &[&str]) -> Identity {
+        let get = |key: &str| {
+            let mut args = vec!["config"];
+            args.extend_from_slice(scope);
+            args.extend(["--includes", "--get", key]);
+            self.text(Path::new("."), &args).unwrap_or_default()
+        };
+        Identity {
+            name: get("user.name"),
+            email: get("user.email"),
+        }
+    }
+    pub fn set_identity(&self, scope: &[&str], identity: &Identity) -> Result<()> {
+        let (name, email) = (identity.name.trim(), identity.email.trim());
+        // Git drops these characters, and a name of nothing else is no name.
+        let usable = |text: &str| {
+            text.len() <= 255
+                && !text.chars().any(|c| c.is_control() || "<>".contains(c))
+                && text.chars().any(char::is_alphanumeric)
+        };
+        if !usable(name) {
+            return Err(AppError::new("invalid_request", "Enter your name."));
+        }
+        if !usable(email) || !email.contains('@') || email.contains(char::is_whitespace) {
+            return Err(AppError::new("invalid_request", "Enter an email address."));
+        }
+        for (key, value) in [("user.name", name), ("user.email", email)] {
+            let mut args = vec!["config"];
+            args.extend_from_slice(scope);
+            args.extend([key, value]);
+            self.run(Path::new("."), &args)?;
+        }
+        Ok(())
+    }
     /// A remote name must be usable as `refs/remotes/<name>/...`.
     fn check_remote_name(&self, root: &Path, value: &str) -> Result<()> {
         validate_ref(value)?;
@@ -2905,6 +2941,12 @@ pub struct Lfs {
     pub tracking: String,
 }
 /// How Git signs new commits, from the user's global Git configuration.
+/// Who new commits are by.
+#[derive(Debug, Serialize, Deserialize, PartialEq)]
+pub struct Identity {
+    pub name: String,
+    pub email: String,
+}
 #[derive(Debug, Serialize, Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct Signing {
@@ -4921,6 +4963,40 @@ b
             "invalid_ref"
         );
         assert!(git.compare(path, "main", "--output=x").is_err());
+    }
+    #[test]
+    fn identity_round_trips_through_a_config_file() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("gitconfig");
+        std::fs::write(&path, "").unwrap();
+        let scope = ["--file", path.to_str().unwrap()];
+        let git = GitService::new("git".into());
+        let identity = |name: &str, email: &str| Identity {
+            name: name.into(),
+            email: email.into(),
+        };
+        assert_eq!(git.identity(&scope), identity("", ""));
+        git.set_identity(&scope, &identity(" Ada Kitten ", " ada@example.com "))
+            .unwrap();
+        let saved = identity("Ada Kitten", "ada@example.com");
+        assert_eq!(git.identity(&scope), saved);
+        // Invalid requests change nothing.
+        for (name, email) in [
+            ("", "ada@example.com"),
+            ("...", "ada@example.com"),
+            ("Ada\nKitten", "ada@example.com"),
+            ("Other", ""),
+            ("Other", "ada"),
+            ("Other", "a da@example.com"),
+            ("Other", "<ada@example.com>"),
+        ] {
+            assert!(git.set_identity(&scope, &identity(name, email)).is_err());
+        }
+        assert_eq!(git.identity(&scope), saved);
+        // An identity kept in an included file counts too.
+        let main = dir.path().join("main");
+        std::fs::write(&main, "[include]\n\tpath = gitconfig\n").unwrap();
+        assert_eq!(git.identity(&["--file", main.to_str().unwrap()]), saved);
     }
     #[test]
     fn signing_settings_round_trip_through_a_config_file() {

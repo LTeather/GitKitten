@@ -5,10 +5,14 @@ import { errorMessage, type GitHubAccount } from '../types';
 interface GitHubUser {
   login: string;
   avatar_url?: string;
+  id?: number;
+  name?: string | null;
 }
 function accountFromUser(user: GitHubUser): GitHubAccount {
   return {
     login: user.login,
+    id: user.id,
+    name: user.name,
     // Enterprise Server avatars arrive as data URLs fetched by the desktop side.
     avatarUrl:
       user.avatar_url?.startsWith('https://avatars.githubusercontent.com/') ||

@@ -24,6 +24,8 @@ export interface Settings extends Appearance {
 export interface GitHubAccount {
   login: string;
   avatarUrl: string | null;
+  id?: number;
+  name?: string | null;
 }
 
 export interface Environment {
@@ -222,6 +224,11 @@ export interface Linked {
   lfs: { installed: boolean; used: boolean; tracking?: string };
 }
 /** How Git signs new commits, from the global Git configuration. */
+/** Who new commits are by. */
+export interface Identity {
+  name: string;
+  email: string;
+}
 export interface Signing {
   enabled: boolean;
   format: 'openpgp' | 'ssh' | 'x509';

@@ -101,6 +101,14 @@ const state = {
     },
     { id: 2, name: 'lint', status: 'completed', conclusion: 'success' as string | null, steps: [] },
   ],
+  identity: { name: 'Ada Kitten', email: 'ada@example.com' },
+  openRequest: JSON.parse(sessionStorage.getItem('fixtureOpenRequest') || 'null') as unknown,
+  links: { supported: true, enabled: false },
+  workflowFiles: {
+    '.github/workflows/ci.yml': 'on: push',
+    '.github/workflows/deploy.yml':
+      'on:\n  workflow_dispatch:\n    inputs:\n      gate:\n        description: Gate to open\n        required: true\n      level: { type: choice, options: [low, high], default: high }\n      dry: { description: Dry run, type: boolean, default: true }\n',
+  } as Record<string, string>,
   runWrites: [] as Record<string, unknown>[],
   runError: '',
   jobLog: {
@@ -452,6 +460,23 @@ mockIPC(
         return;
       case 'watch_repository':
         return;
+      case 'identity':
+        return state.identity;
+      case 'save_identity':
+        state.identity = args.identity as typeof state.identity;
+        return;
+      case 'open_request': {
+        const request = state.openRequest;
+        state.openRequest = null;
+        return request;
+      }
+      case 'github_links':
+        return state.links;
+      case 'save_github_links':
+        state.links = { supported: true, enabled: args.enabled as boolean };
+        return;
+      case 'github_workflow_file':
+        return args.branch === 'main' ? (state.workflowFiles[args.file as string] ?? null) : null;
       case 'signing':
         return { enabled: false, format: 'openpgp', key: '' };
       case 'save_settings':
@@ -468,6 +493,7 @@ mockIPC(
           if (!state.connected) throw { code: 'github_signed_out', message: 'Sign in to GitHub.' };
           return {
             login: 'kitten-developer',
+            id: 42,
             avatar_url: 'https://avatars.githubusercontent.com/u/1?v=4',
           };
         }
@@ -549,6 +575,18 @@ mockIPC(
           ];
         if (args.resource === 'runs')
           return { total_count: 1, workflow_runs: [structuredClone(state.run)] };
+        if (args.resource === 'workflows')
+          return {
+            workflows: [
+              ...Object.keys(state.workflowFiles),
+              'dynamic/pages/pages-build-deployment',
+            ].map((path, index) => ({
+              id: index + 1,
+              name: path.replace(/.*\/|\.yml/g, ''),
+              path,
+              state: 'active',
+            })),
+          };
         if (args.resource === 'run_jobs')
           return { total_count: 2, jobs: structuredClone(state.jobs) };
         if (args.resource === 'pull_files')

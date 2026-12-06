@@ -181,6 +181,10 @@ issue, such as `12-gate-b7-is-stuck`. **Close with commit** adds `Closes #12` to
 next commit's description; GitHub closes the issue when that commit reaches the
 default branch.
 
+**Run workflow** in the **Actions** tab starts a workflow by hand. Choose a branch and
+fill in the workflow's inputs. Only workflows with a `workflow_dispatch` trigger are
+offered, and GitHub also needs the workflow on the default branch.
+
 The **Actions** tab lists workflow runs with their jobs and failed steps. Open a
 finished job's log, re-run all jobs, the failed jobs or one failed job, or cancel a
 run in progress. Unfinished runs update by themselves while the tab is open. Long
@@ -222,6 +226,29 @@ memory for the current session. Clear the log from its dialog.
 **Open terminal**, also in the account menu, launches an external terminal in the current repository or worktree.
 In the browser sandbox this action is simulated and never launches a real program.
 
+## Open from a terminal or a link
+
+Start GitKitten with a folder to open that repository. If GitKitten is already
+running, its window comes to the front and opens the folder.
+
+```powershell
+# Windows, from the repository's folder (default install location)
+& "$env:LOCALAPPDATA\GitKitten\gitkitten.exe" .
+```
+
+```sh
+open -a GitKitten .   # macOS
+gitkitten .           # Linux, DEB package
+```
+
+On Windows and Linux, turn on **Open GitHub Desktop links** in Settings under **GitHub
+account** to have GitHub's **Open with GitHub Desktop** open GitKitten. Starting GitHub
+Desktop can take the links back. On every platform, installed packages also open links
+such as `gitkitten://openRepo/https://github.com/OWNER/REPO`.
+
+A link opens your clone if it is among your recent repositories, and otherwise the
+clone dialog. Links to a pull request show it. Links to a branch ask before switching.
+
 ## Settings and shortcuts
 
 Open Settings from the account menu. Appearance follows the system by default;
@@ -241,6 +268,10 @@ grouped, and a failed PR check is not repeated as another failed-run alert. Work
 tracking follows up to ten recent projects. These are periodic checks rather than
 instant push delivery; desktop delivery also follows your operating system's
 notification settings.
+
+**Git identity** sets the name and email on your commits in the **global Git
+configuration**. **Use GitHub details** fills in your GitHub name and no-reply address.
+A repository with its own name or email keeps it.
 
 Choose VS Code, VS Code Insiders, Cursor or an absolute custom editor program.
 Commit signing changes **global Git configuration**, including commits made in a

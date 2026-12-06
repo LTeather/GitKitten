@@ -6,6 +6,7 @@ import {
   CircleX,
   Copy,
   ExternalLink,
+  Play,
   RotateCw,
   ScrollText,
 } from 'lucide-react';
@@ -23,6 +24,7 @@ import {
 import { errorMessage } from '../types';
 import { Modal } from './Modal';
 import { Pagination } from './Pagination';
+import { RunWorkflow } from './RunWorkflow';
 import { Spinner } from './Spinner';
 import { useToast } from './Toasts';
 
@@ -30,10 +32,15 @@ interface Props {
   remote: GitHubRemote;
   /** Changes when the panel's refresh button is used. */
   generation: number;
+  /** Branches on GitHub, and the one to run workflows on first. */
+  branches: string[];
+  branch: string | null;
   onError: (message: string) => void;
   onSettings: () => void;
 }
 
+/** When to look for a run after starting it: GitHub needs a moment to list it. */
+const STARTED = [2_000, 5_000, 10_000];
 /** How often unfinished runs are checked again while this tab is open. */
 const POLL = 10_000;
 
@@ -60,7 +67,11 @@ function StateIcon({
 }
 
 /** Recent workflow runs: their jobs and logs, and re-running or cancelling them. */
-export function ActionsPanel({ remote, generation, onError, onSettings }: Props) {
+export function ActionsPanel({ remote, generation, branches, branch, onError, onSettings }: Props) {
+  const [startOn, setStartOn] = useState<string | null>(null);
+  const [opening, setOpening] = useState(false);
+  const [started, setStarted] = useState(0);
+  const toast = useToast();
   const [page, setPage] = useState(1);
   const [runs, setRuns] = useState<WorkflowRun[]>([]);
   const [more, setMore] = useState(false);
@@ -111,8 +122,52 @@ export function ActionsPanel({ remote, generation, onError, onSettings }: Props)
     return () => clearInterval(timer);
   }, [unfinished]);
 
+  useEffect(() => {
+    if (!started) return;
+    const timers = STARTED.map((delay) => setTimeout(() => setPoll((value) => value + 1), delay));
+    return () => timers.forEach(clearTimeout);
+  }, [started]);
+
+  /** Without a pushed current branch, start from the default one. */
+  async function openForm() {
+    if (branch) return setStartOn(branch);
+    setOpening(true);
+    try {
+      const details = await api.github<{ default_branch: string }>('repo', 1, owner, repo);
+      setStartOn(details.default_branch);
+    } catch (error) {
+      onError(errorMessage(error));
+    } finally {
+      setOpening(false);
+    }
+  }
+
   return (
     <>
+      {startOn ? (
+        <RunWorkflow
+          remote={remote}
+          branches={branches}
+          initialBranch={startOn}
+          onCancel={() => setStartOn(null)}
+          onStarted={(name) => {
+            setStartOn(null);
+            toast.success(`Started ${name}. It appears here in a moment.`);
+            if (page !== 1) {
+              setRuns([]);
+              setSelected(null);
+              setPage(1);
+            }
+            setStarted((value) => value + 1);
+          }}
+        />
+      ) : (
+        <div className="pr-toolbar">
+          <button className="primary" disabled={opening} onClick={() => void openForm()}>
+            {opening ? <Spinner size={14} /> : <Play size={14} />} Run workflow
+          </button>
+        </div>
+      )}
       {error && (
         <div className="notice error" role="alert">
           <p>{error}</p>

@@ -367,6 +367,29 @@ export function createSandbox(): Sandbox {
         comments: [],
       },
     ],
+    workflows: [
+      { id: 1, name: 'CI', path: '.github/workflows/ci.yml', text: 'on: [push, pull_request]\n' },
+      {
+        id: 2,
+        name: 'Deploy',
+        path: '.github/workflows/deploy.yml',
+        text: `on:
+  workflow_dispatch:
+    inputs:
+      airport:
+        description: Airport to deploy to
+        type: choice
+        options: [staging, production]
+      message:
+        description: Release message
+        required: true
+      notify:
+        description: Tell the team
+        type: boolean
+        default: true
+`,
+      },
+    ],
     runs: [
       {
         id: 20_000_000_003,

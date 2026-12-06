@@ -132,7 +132,7 @@ const RULES: { test: RegExp; describe: (text: string) => FriendlyError }[] = [
     test: /Please tell me who you are|unable to auto-detect email address|empty ident name/,
     describe: () => ({
       title: 'Git does not know who you are',
-      message: 'Set your name and email under Configure Git, then try again.',
+      message: 'Set your name and email in Settings under Git identity, then try again.',
     }),
   },
   {

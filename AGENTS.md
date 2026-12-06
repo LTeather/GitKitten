@@ -84,6 +84,9 @@ branch exploration; preserve that direction and GitKitten's own branding.
 | `src/markdown.ts`, `src/components/Markdown.tsx`                                     | GitHub Markdown as React elements, and its link rules                  |
 | `src/alerts.ts`, `src/hooks/useAlerts.ts`                                            | Review, check and workflow-run notifications                           |
 | `src/components/ToggleList.tsx`, `src/hooks/useRepositoryNames.ts`                   | Reviewer, label and assignee editing                                   |
+| `src/workflowInputs.ts`, `src/components/RunWorkflow.tsx`                            | Starting workflows with `workflow_dispatch` inputs                     |
+| `src-tauri/src/open_requests.rs`, `src/openRequests.ts`                              | Folders and links opened from outside, single running copy             |
+| `src/components/GitIdentity.tsx`                                                     | Global Git name and email                                              |
 | `src/components/Pagination.tsx`                                                      | Shared paginated GitHub lists                                          |
 
 ## Implementation conventions
@@ -117,7 +120,7 @@ branch exploration; preserve that direction and GitKitten's own branding.
   the fixed `github_pull` create/review/merge/comment/edit/close/reopen/reviewer/draft
   actions, plus the separate
   `github_create_repository` for publishing, `github_issue`
-  (create/comment/close/reopen/label/assign) and `github_run` (re-run/cancel); merges must send the reviewed
+  (create/comment/close/reopen/label/assign) and `github_run` (re-run/cancel/dispatch); merges must send the reviewed
   head SHA and respect repository permissions and allowed merge methods.
 - Render GitHub Markdown as React elements only: never inject HTML or load remote
   images. Links outside GitHub need a confirmation showing the address before
@@ -126,6 +129,10 @@ branch exploration; preserve that direction and GitKitten's own branding.
   issue/mention links scoped to the selected GitHub host. HTML comments and unsafe
   URL schemes must not become executable or navigable content. PR draft changes
   use only the two fixed GraphQL mutations, never arbitrary queries from the UI.
+- Requests from the command line or links are untrusted: accept only a folder or an
+  `openRepo` link to the configured GitHub server, and never clone, fetch or switch
+  branches without the user's confirmation. Register `x-github-client` only from its
+  Settings switch, and remove only GitKitten's own registration.
 - Notification polling follows its Settings switches, starts by recording existing
   items without announcing them, and stops on sign-out. Keep issue search text literal.
 - Keep notification polling separate from the Actions tab's job polling. Preserve
