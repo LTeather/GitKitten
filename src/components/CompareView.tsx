@@ -5,6 +5,7 @@ import { errorMessage, shortRef, type Comparison, type FileSelection } from '../
 import { FileIcon } from './FileIcon';
 import { FileStatusIcon } from './FileStatusIcon';
 import { LineCounts, totalLines } from './LineCounts';
+import { displayPath } from '../paths';
 
 interface Props {
   path: string;
@@ -112,7 +113,7 @@ export function CompareView({
                 onClick={() => range && onFile({ file, source: 'compare', oid: range })}
               >
                 <FileIcon path={file.path} />
-                <span className="historical-file-name">{file.path}</span>
+                <span className="historical-file-name">{displayPath(file.path)}</span>
                 <LineCounts additions={file.additions} deletions={file.deletions} />
                 <FileStatusIcon file={file} />
               </button>

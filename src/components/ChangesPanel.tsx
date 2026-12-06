@@ -22,6 +22,8 @@ import {
   type Mutation,
   type Snapshot,
 } from '../types';
+import { emptyDraft, type CommitDraft } from '../commitDraft';
+import { displayPath } from '../paths';
 
 interface Props {
   snapshot: Snapshot;
@@ -40,14 +42,14 @@ interface Props {
   /** The chosen external editor's name, for "Open in …". */
   editorName?: string;
   onBlame?: (path: string) => void;
-  /** A message to put back in the composer, such as an undone commit's. */
-  restoredMessage?: string | null;
-  onRestored?: () => void;
+  /** The message being written, kept by the app while other panels are open. */
+  draft: CommitDraft;
+  onDraft: (change: Partial<CommitDraft>) => void;
   /** The latest commit, when it can still be undone (unpushed, single parent). */
   lastCommit?: Commit | null;
   onUndo?: () => void;
   /** The commit being amended: the box replaces it rather than adding one. */
-  amending?: { oid: string; subject: string; message: string } | null;
+  amending?: { oid: string; subject: string } | null;
   onAmend?: () => void;
   onCancelAmend?: () => void;
 }
@@ -76,8 +78,8 @@ export function ChangesPanel({
   onFile,
   onMutate,
   onConfirm,
-  restoredMessage,
-  onRestored,
+  draft,
+  onDraft,
   lastCommit,
   onUndo,
   amending,
@@ -89,19 +91,7 @@ export function ChangesPanel({
   editorName = 'Visual Studio Code',
 }: Props) {
   const menus = useContextMenu();
-  const [summary, setSummary] = useState('');
-  const [description, setDescription] = useState('');
-  // Fill an empty composer only; never overwrite a message being written.
-  useEffect(() => {
-    if (restoredMessage == null) return;
-    if (!summary.trim() && !description.trim()) {
-      const [first, ...rest] = restoredMessage.split('\n');
-      setSummary(first);
-      setDescription(rest.join('\n').trim());
-    }
-    onRestored?.();
-    // Runs only when a new message arrives, not as the draft changes.
-  }, [restoredMessage]);
+  const { summary, description, coAuthors, showCoAuthors } = draft;
   const [failedAvatar, setFailedAvatar] = useState<string | null>(null);
   const [filter, setFilter] = useState('');
   const [highlighted, setHighlighted] = useState<Set<string>>(
@@ -114,7 +104,7 @@ export function ChangesPanel({
   /** Double-click opens a changed file in its default program. */
   const openFile = (file: FileChange) => {
     if (inSandbox()) return onError('Opening files is available in the desktop app.');
-    if (file.worktree === 'D') return onError(`${file.path} has been deleted.`);
+    if (file.worktree === 'D') return onError(`${displayPath(file.path)} has been deleted.`);
     void api
       .fileAction(snapshot.root, file.path, 'open')
       .catch((error) => onError(errorMessage(error)));
@@ -132,8 +122,6 @@ export function ChangesPanel({
   const conflicts = snapshot.files.some(isConflicted);
   const resumable = isResumable(snapshot.operation);
   // Co-authors become Co-authored-by trailers; invalid entries block the commit.
-  const [showCoAuthors, setShowCoAuthors] = useState(false);
-  const [coAuthors, setCoAuthors] = useState('');
   const coAuthorList = parseCoAuthors(showCoAuthors ? coAuthors : '');
   // Amending can change just the message, so it needs no files.
   const [largeWarning, setLargeWarning] = useState<{ path: string; size: number }[] | null>(null);
@@ -167,10 +155,7 @@ ${description.trimEnd()}`
       ...(amending ? { amend: true, base: amending.oid } : {}),
     }).then((success) => {
       if (success) {
-        setSummary('');
-        setDescription('');
-        setCoAuthors('');
-        setShowCoAuthors(false);
+        onDraft(emptyDraft);
         if (amending) onCancelAmend?.();
       }
     });
@@ -182,15 +167,6 @@ ${description.trimEnd()}`
     !conflicts &&
     (selectedCount > 0 || !!amending) &&
     !!summary.trim();
-  // Starting to amend loads that commit's message, replacing any draft.
-  useEffect(() => {
-    if (!amending) return;
-    const [first, ...rest] = amending.message.split('\n');
-    setSummary(first);
-    setDescription(rest.join('\n').trim());
-    // Keyed by the commit: its message is fixed, and edits after loading stay.
-  }, [amending?.oid]);
-
   useEffect(() => {
     if (selectAll.current) selectAll.current.indeterminate = someVisible && !allVisible;
   }, [someVisible, allVisible]);
@@ -410,7 +386,7 @@ ${description.trimEnd()}`
                     onSelect: () =>
                       onConfirm(
                         'Discard file changes?',
-                        `Discard all staged and unstaged changes to ${multiple ? `${paths.length} selected files` : file.path}? Your current versions, untracked files included, are moved to the ${trashName()} so you can recover them.`,
+                        `Discard all staged and unstaged changes to ${multiple ? `${paths.length} selected files` : displayPath(file.path)}? Your current versions, untracked files included, are moved to the ${trashName()} so you can recover them.`,
                         { action: 'discard_file', paths },
                       ),
                   },
@@ -460,7 +436,9 @@ ${description.trimEnd()}`
                     onSelect: () =>
                       copy(
                         paths
-                          .map((path) => `${snapshot.root.replace(/[\\/]$/, '')}/${path}`)
+                          .map(
+                            (path) => `${snapshot.root.replace(/[\\/]$/, '')}/${displayPath(path)}`,
+                          )
                           .join('\n'),
                       ),
                   },
@@ -468,7 +446,7 @@ ${description.trimEnd()}`
                     label: multiple
                       ? 'Copy selected relative file paths'
                       : 'Copy relative file path',
-                    onSelect: () => copy(paths.join('\n')),
+                    onSelect: () => copy(paths.map(displayPath).join('\n')),
                   },
                   'separator',
                   {
@@ -510,12 +488,12 @@ ${description.trimEnd()}`
                     onSelect: () => external('open'),
                   },
                 ];
-                menus.open(event, `Actions for ${file.path}`, items);
+                menus.open(event, `Actions for ${displayPath(file.path)}`, items);
               }}
             >
               <input
                 type="checkbox"
-                aria-label={`Include ${file.path} in commit`}
+                aria-label={`Include ${displayPath(file.path)} in commit`}
                 ref={(element) => {
                   if (element) element.indeterminate = isPartial(file.path);
                 }}
@@ -537,7 +515,9 @@ ${description.trimEnd()}`
               />
               <button
                 className="change-file"
-                data-tooltip={file.originalPath ? `${file.originalPath} → ${file.path}` : file.path}
+                data-tooltip={displayPath(
+                  file.originalPath ? `${file.originalPath} → ${file.path}` : file.path,
+                )}
                 aria-pressed={highlighted.has(file.path)}
                 onClick={(event) => selectRow(file, event.shiftKey, event.ctrlKey || event.metaKey)}
                 onDoubleClick={() => openFile(file)}
@@ -571,7 +551,7 @@ ${description.trimEnd()}`
                 }}
               >
                 <FileIcon path={file.path} />
-                <span className="change-file-name">{file.path}</span>
+                <span className="change-file-name">{displayPath(file.path)}</span>
               </button>
               <LineCounts additions={file.additions} deletions={file.deletions} />
               {conflict && (
@@ -663,7 +643,7 @@ ${description.trimEnd()}`
             <ul>
               {largeWarning.map((file) => (
                 <li key={file.path}>
-                  <code>{file.path}</code> {formatSize(file.size)}
+                  <code>{displayPath(file.path)}</code> {formatSize(file.size)}
                 </li>
               ))}
             </ul>
@@ -695,7 +675,7 @@ ${description.trimEnd()}`
             aria-label="Commit summary"
             placeholder="Summary (required)"
             value={summary}
-            onChange={(event) => setSummary(event.target.value)}
+            onChange={(event) => onDraft({ summary: event.target.value })}
             onKeyDown={(event) => {
               if (event.key === 'Enter' && !event.metaKey && !event.ctrlKey) event.preventDefault();
             }}
@@ -710,7 +690,7 @@ ${description.trimEnd()}`
             aria-label="Commit description"
             placeholder="Description"
             value={description}
-            onChange={(event) => setDescription(event.target.value)}
+            onChange={(event) => onDraft({ description: event.target.value })}
             rows={4}
             disabled={busy || !!snapshot.operation}
           />
@@ -721,7 +701,7 @@ ${description.trimEnd()}`
               aria-pressed={showCoAuthors}
               aria-label="Add co-authors"
               data-tooltip="Add co-authors"
-              onClick={() => setShowCoAuthors(!showCoAuthors)}
+              onClick={() => onDraft({ showCoAuthors: !showCoAuthors })}
             >
               <UserPlus size={15} />
             </button>
@@ -734,7 +714,7 @@ ${description.trimEnd()}`
               aria-label="Co-authors"
               placeholder="Name <email>, Name <email>"
               value={coAuthors}
-              onChange={(event) => setCoAuthors(event.target.value)}
+              onChange={(event) => onDraft({ coAuthors: event.target.value })}
               disabled={busy || !!snapshot.operation}
             />
             {coAuthorList.invalid.length > 0 && (

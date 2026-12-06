@@ -63,7 +63,15 @@ import { DiffViewer } from './components/DiffViewer';
 import { ActivityDialog } from './components/ActivityDialog';
 import { useWorkspaces, WorkspaceDialog } from './components/WorkspaceDialog';
 import { ConflictEditor } from './components/ConflictEditor';
-import { GitHubPanel } from './components/GitHubPanel';
+import { GitHubPanel, type GitHubTab } from './components/GitHubPanel';
+import { issueBranch } from './issues';
+import {
+  closeIssue,
+  emptyDraft,
+  loadMessage,
+  restoreMessage,
+  type CommitDraft,
+} from './commitDraft';
 import { inSandbox } from './sandbox/flag';
 import { ContextMenu, useContextMenu } from './components/ContextMenu';
 import {
@@ -90,6 +98,7 @@ import {
   type Settings,
 } from './types';
 import { Spinner } from './components/Spinner';
+import { displayPath } from './paths';
 
 /** How long the browser sandbox shows the launch screen on first load. */
 const SANDBOX_LAUNCH_MS = 1000;
@@ -155,6 +164,7 @@ export default function App() {
   const [dialogValue, setDialogValue] = useState('');
   const [dialogBusy, setDialogBusy] = useState(false);
   const [githubVisible, setGithubVisible] = useState(false);
+  const [githubTab, setGithubTab] = useState<{ tab: GitHubTab }>({ tab: 'pulls' });
   const [pullRequest, setPullRequest] = useState<number | null>(null);
   // A remembered commit to select once its history has loaded.
   const pendingCommit = useRef<string | null>(null);
@@ -204,13 +214,15 @@ export default function App() {
     setBlameFile(path);
   };
   const avatarFor = useAuthorAvatars(repo.path, !!auth.account);
-  // An undone commit's message, waiting to be put back in the commit box.
-  const [restoredMessage, setRestoredMessage] = useState<string | null>(null);
-  // The commit the commit box is amending, with its full message.
-  const [amending, setAmending] = useState<{
+  // Unfinished commit messages by repository, kept while other panels are open.
+  const [drafts, setDrafts] = useState<Record<string, CommitDraft>>({});
+  const updateDraft = (root: string, change: (draft: CommitDraft) => CommitDraft) =>
+    setDrafts((all) => ({ ...all, [root]: change(all[root] ?? emptyDraft) }));
+  // The commit the commit box is amending, and its repository.
+  const [amendment, setAmending] = useState<{
+    root: string;
     oid: string;
     subject: string;
-    message: string;
   } | null>(null);
   const [switchRequest, setSwitchRequest] = useState<Mutation | null>(null);
   const [switchMode, setSwitchMode] = useState<'stash' | 'move'>('stash');
@@ -223,6 +235,7 @@ export default function App() {
   const diffRequest = useRef(0);
   const diffTarget = useRef<string | null>(null);
   const snapshot = auth.account ? repo.snapshot : null;
+  const amending = amendment?.root === snapshot?.root ? amendment : null;
   const branchPolicy = useBranchPolicy(snapshot);
   const [protectedAction, setProtectedAction] = useState<Mutation | null>(null);
   const protectedResolve = useRef<((approved: boolean) => void) | null>(null);
@@ -315,6 +328,8 @@ export default function App() {
     if (!auth.account && !auth.checking) {
       repo.close();
       setGithubVisible(false);
+      setDrafts({});
+      setAmending(null);
       setDialog((current) => (current?.kind === 'settings' ? current : null));
     }
   }, [auth.account, auth.checking, repo.close]);
@@ -435,6 +450,7 @@ export default function App() {
       const restore = root && (root === path ? view : loadView(root));
       if (restore) {
         setGithubVisible(restore.panel === 'github');
+        setGithubTab({ tab: 'pulls' });
         setPullRequest(restore.pullRequest);
         pendingCommit.current = restore.commit;
       }
@@ -531,6 +547,7 @@ export default function App() {
     setComparing(null);
     setSidebarTab('changes');
     setGithubVisible(true);
+    setGithubTab({ tab: 'pulls' });
     setPullRequestForm((count) => count + 1);
   }
   /** Replace the diverged upstream, leased on the commit the user last fetched. */
@@ -609,7 +626,8 @@ export default function App() {
         rename: branch,
       });
     },
-    amendCommit: (commit) =>
+    amendCommit: (commit) => {
+      const root = snapshot!.root;
       void api
         .details(repo.path, commit.oid)
         .then((details) => details.message)
@@ -617,8 +635,10 @@ export default function App() {
         .then((message) => {
           setSelected(null);
           setSidebarTab('changes');
-          setAmending({ oid: commit.oid, subject: commit.subject, message });
-        }),
+          updateDraft(root, (draft) => loadMessage(draft, message));
+          setAmending({ root, oid: commit.oid, subject: commit.subject });
+        });
+    },
     rewordCommit: setRewording,
     rewriteCommits: (commit) => {
       if (snapshot) setRewriting(rewriteRange(commit, snapshot, commits));
@@ -633,6 +653,7 @@ export default function App() {
     },
     undoCommit: (commit) =>
       void (async () => {
+        const root = snapshot!.root;
         const message = await api
           .details(repo.path, commit.oid)
           .then((details) => details.message)
@@ -640,7 +661,7 @@ export default function App() {
         if (!(await mutate({ action: 'commit_undo', value: commit.oid }))) return;
         setSelected(null);
         setSidebarTab('changes');
-        setRestoredMessage(message);
+        updateDraft(root, (draft) => restoreMessage(draft, message));
       })(),
     copyPatch: (commit) =>
       void api
@@ -1038,7 +1059,10 @@ export default function App() {
                   onStash={setSelectedStash}
                   onInput={input}
                   onConfirm={confirm}
-                  onGitHub={() => {
+                  onGitHub={(tab) => {
+                    // An earlier request for the new pull request form is over.
+                    setPullRequestForm(0);
+                    setGithubTab({ tab });
                     setGithubVisible(true);
                     setSidebarTab('changes');
                   }}
@@ -1073,6 +1097,23 @@ export default function App() {
                         pullRequest={pullRequest}
                         onPullRequest={setPullRequest}
                         createRequest={pullRequestForm}
+                        openTab={githubTab}
+                        onIssueBranch={(issue) => {
+                          input('branch_create', `Branch for #${issue.number}`, 'Branch name');
+                          setDialogValue(issueBranch(issue));
+                        }}
+                        onCloseWithCommit={
+                          amending
+                            ? undefined
+                            : (issue) => {
+                                setGithubVisible(false);
+                                setSelected(null);
+                                setComparing(null);
+                                updateDraft(snapshot.root, (draft) =>
+                                  closeIssue(draft, issue.number),
+                                );
+                              }
+                        }
                         onClone={clone}
                         onRefresh={repo.refresh}
                         onError={reportError}
@@ -1141,8 +1182,10 @@ export default function App() {
                     onFile={setFile}
                     onMutate={mutate}
                     onConfirm={confirm}
-                    restoredMessage={restoredMessage}
-                    onRestored={() => setRestoredMessage(null)}
+                    draft={drafts[snapshot.root] ?? emptyDraft}
+                    onDraft={(change) =>
+                      updateDraft(snapshot.root, (draft) => ({ ...draft, ...change }))
+                    }
                     lastCommit={undoable}
                     onUndo={() => undoable && menuActions.undoCommit(undoable)}
                     onAmend={() => undoable && menuActions.amendCommit(undoable)}
@@ -1165,7 +1208,7 @@ export default function App() {
                     <GitCommitHorizontal size={18} />
                     <h2>
                       {repo.historyFile
-                        ? `History of ${repo.historyFile}`
+                        ? `History of ${displayPath(repo.historyFile)}`
                         : repo.reference
                           ? repo.reference.replace(/^refs\/(heads|remotes|tags)\//, '')
                           : 'Commit history'}
@@ -1303,7 +1346,7 @@ export default function App() {
                     onDiscardLines={(lines, what) =>
                       confirm(
                         'Discard changes?',
-                        `Discard ${what} of ${file.file.path}? The file goes back to its committed version for those lines. This cannot be undone.`,
+                        `Discard ${what} of ${displayPath(file.file.path)}? The file goes back to its committed version for those lines. This cannot be undone.`,
                         {
                           action: 'discard_lines',
                           value: file.file.path,

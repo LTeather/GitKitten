@@ -49,6 +49,16 @@ test('added and changed images render while unsupported binary files stay readab
   await page.getByRole('button', { name: 'modified.png', exact: true }).click();
   await expect(page.getByRole('img', { name: 'Before: modified.png' })).toBeVisible();
   await expect(page.getByRole('img', { name: 'After: modified.png' })).toBeVisible();
+  // Dimensions and file size under each side, and the difference below both.
+  const preview = page.getByLabel('Image preview');
+  await expect(preview.locator('.image-side.removed small')).toHaveText(
+    /W: 96px\s*H: 96px\s*Size: \d+ B/,
+  );
+  await expect(preview.locator('.image-side.added small')).toHaveText(
+    /W: 128px\s*H: 96px\s*Size: 2\.\d+ KB/,
+  );
+  await expect(preview.locator('.image-difference')).toHaveText(/^Diff: \+1\.\d+ KB \(\+\d+%\)$/);
+  await page.screenshot({ path: 'test-results/image-sizes.png' });
   await page.getByRole('button', { name: 'unknown.dat', exact: true }).click();
   await expect(page.getByText('Binary file — no text preview available.')).toBeVisible();
 });

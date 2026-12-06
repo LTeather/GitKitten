@@ -1,0 +1,436 @@
+import { useEffect, useRef, useState, type FormEvent } from 'react';
+import {
+  CircleCheck,
+  CircleDot,
+  CirclePlus,
+  ExternalLink,
+  GitBranchPlus,
+  GitCommitHorizontal,
+  MessageSquare,
+} from 'lucide-react';
+import { api } from '../api';
+import type { GitHubRemote } from '../github';
+import { labelNames, onlyIssues, type Issue, type IssueAction, type IssueComment } from '../issues';
+import { errorMessage } from '../types';
+import { ChoicePicker } from './ChoicePicker';
+import { Pagination } from './Pagination';
+import { Spinner } from './Spinner';
+import { useToast } from './Toasts';
+
+interface Props {
+  remote: GitHubRemote;
+  /** Changes when the panel's refresh button is used. */
+  generation: number;
+  onError: (message: string) => void;
+  onSettings: () => void;
+  /** Start a local branch for an issue; absent while no branch can be made. */
+  onBranch?: (issue: Issue) => void;
+  /** Put `Closes #12` in the message of the next commit. */
+  onCloseWithCommit?: (issue: Issue) => void;
+}
+
+const author = (item: { user: { login: string } | null }) => item.user?.login ?? 'ghost';
+
+export function IssuesPanel({
+  remote,
+  generation,
+  onError,
+  onSettings,
+  onBranch,
+  onCloseWithCommit,
+}: Props) {
+  const [filter, setFilter] = useState<'issues' | 'issues_closed'>('issues');
+  const [page, setPage] = useState(1);
+  const [issues, setIssues] = useState<Issue[]>([]);
+  const [more, setMore] = useState(false);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState('');
+  const [selected, setSelected] = useState<number | null>(null);
+  const [creating, setCreating] = useState(false);
+  const { owner, repo } = remote;
+
+  useEffect(() => {
+    let current = true;
+    setLoading(true);
+    setError('');
+    void api
+      .github<Issue[]>(filter, page, owner, repo)
+      .then((result) => {
+        if (!current) return;
+        // A full page can be all pull requests, so count before leaving them out.
+        setMore(result.length >= 50);
+        setIssues(onlyIssues(result));
+      })
+      .catch((error) => {
+        if (!current) return;
+        setIssues([]);
+        setMore(false);
+        setError(errorMessage(error));
+      })
+      .finally(() => current && setLoading(false));
+    return () => {
+      current = false;
+    };
+  }, [owner, repo, filter, page, generation]);
+
+  return (
+    <>
+      <div className="pr-toolbar issue-toolbar">
+        <ChoicePicker
+          label="Show issues"
+          value={filter}
+          choices={[
+            { value: 'issues', label: 'Open' },
+            { value: 'issues_closed', label: 'Closed' },
+          ]}
+          onChange={(value) => {
+            setFilter(value as typeof filter);
+            setPage(1);
+            setSelected(null);
+            setIssues([]);
+          }}
+        />
+        {!creating && (
+          <button className="primary" onClick={() => setCreating(true)}>
+            <CirclePlus size={14} /> New issue
+          </button>
+        )}
+      </div>
+      {creating && (
+        <IssueCreate
+          remote={remote}
+          onCancel={() => setCreating(false)}
+          onCreated={(issue) => {
+            setCreating(false);
+            setSelected(issue.number);
+            // GitHub's list can lag behind, so show the new issue straight away.
+            if (filter === 'issues' && page === 1) setIssues((list) => [issue, ...list]);
+            else {
+              setFilter('issues');
+              setPage(1);
+            }
+          }}
+        />
+      )}
+      {error && (
+        <div className="notice error" role="alert">
+          <p>{error}</p>
+          <button onClick={onSettings}>GitHub settings</button>
+        </div>
+      )}
+      {loading && !issues.length && <p className="subtle-empty">Loading issues…</p>}
+      {issues.map((issue) => {
+        const open = selected === issue.number;
+        return (
+          <article className={`github-card ${open ? 'expanded' : ''}`} key={issue.number}>
+            <button
+              className="pr-title"
+              aria-expanded={open}
+              onClick={() => setSelected(open ? null : issue.number)}
+            >
+              {issue.state === 'open' ? <CircleDot size={16} /> : <CircleCheck size={16} />}
+              <strong>{issue.title}</strong>
+            </button>
+            <p>
+              #{issue.number} · {author(issue)} · {new Date(issue.updated_at).toLocaleDateString()}
+              {issue.comments > 0 && (
+                <span
+                  className="issue-comments"
+                  aria-label={`${issue.comments} ${issue.comments === 1 ? 'comment' : 'comments'}`}
+                >
+                  <MessageSquare size={11} aria-hidden="true" /> {issue.comments}
+                </span>
+              )}
+            </p>
+            {labelNames(issue).length > 0 && (
+              <ul className="issue-labels" aria-label="Labels">
+                {labelNames(issue).map((name) => (
+                  <li key={name}>{name}</li>
+                ))}
+              </ul>
+            )}
+            {open && (
+              <IssueDetail
+                remote={remote}
+                issue={issue}
+                generation={generation}
+                onError={onError}
+                onBranch={onBranch}
+                onCloseWithCommit={onCloseWithCommit}
+                onChanged={(next) =>
+                  setIssues((list) =>
+                    list.map((item) => (item.number === next.number ? next : item)),
+                  )
+                }
+              />
+            )}
+          </article>
+        );
+      })}
+      {!loading && !error && !issues.length && (
+        <p className="subtle-empty">
+          {more
+            ? 'This page has only pull requests. Issues continue on the next page.'
+            : filter === 'issues'
+              ? 'No open issues.'
+              : 'No closed issues.'}
+        </p>
+      )}
+      <Pagination page={page} more={more} loading={loading} onPage={setPage} />
+    </>
+  );
+}
+
+function IssueDetail({
+  remote,
+  issue,
+  generation,
+  onError,
+  onBranch,
+  onCloseWithCommit,
+  onChanged,
+}: {
+  remote: GitHubRemote;
+  issue: Issue;
+  generation: number;
+  onError: (message: string) => void;
+  onBranch?: (issue: Issue) => void;
+  onCloseWithCommit?: (issue: Issue) => void;
+  onChanged: (issue: Issue) => void;
+}) {
+  const [comments, setComments] = useState<IssueComment[] | null>(null);
+  const [commentError, setCommentError] = useState('');
+  const [body, setBody] = useState('');
+  const [busy, setBusy] = useState<IssueAction['action'] | ''>('');
+  const toast = useToast();
+  const { owner, repo } = remote;
+  const open = issue.state === 'open';
+  useEffect(() => {
+    let current = true;
+    setCommentError('');
+    void api
+      .github<IssueComment[]>('issue_comments', 1, owner, repo, issue.number)
+      .then((result) => current && setComments(result))
+      .catch((error) => current && setCommentError(errorMessage(error)));
+    return () => {
+      current = false;
+    };
+  }, [owner, repo, issue.number, generation]);
+
+  async function send<T>(request: IssueAction, done: (result: T) => void, message: string) {
+    setBusy(request.action);
+    try {
+      done(await api.githubIssue<T>(owner, repo, request));
+      toast.success(message);
+    } catch (error) {
+      onError(errorMessage(error));
+    } finally {
+      setBusy('');
+    }
+  }
+  const update = (request: IssueAction, message: string) =>
+    void send<Issue>(request, onChanged, message);
+
+  return (
+    <div className="pr-detail" aria-label={`Issue #${issue.number}`}>
+      <div className="pr-meta">
+        <span className={`pr-state ${open ? 'open' : 'closed'}`}>
+          {open ? 'Open' : issue.state_reason === 'not_planned' ? 'Not planned' : 'Closed'}
+        </span>
+      </div>
+      <p className="pr-body">{issue.body || 'No description provided.'}</p>
+      <div className="section-heading">
+        COMMENTS <b>{issue.comments}</b>
+      </div>
+      {commentError && <div className="notice error">{commentError}</div>}
+      {!comments && !commentError && issue.comments > 0 && (
+        <p className="subtle-empty">Loading comments…</p>
+      )}
+      {comments?.map((comment) => (
+        <div className="issue-comment" key={comment.id}>
+          <small>
+            <strong>{author(comment)}</strong> · {new Date(comment.created_at).toLocaleDateString()}
+          </small>
+          <p>{comment.body}</p>
+        </div>
+      ))}
+      {comments && issue.comments > comments.length && (
+        <p className="subtle-empty">
+          Showing the first {comments.length} comments. Open the issue on GitHub for the rest.
+        </p>
+      )}
+      <div className="pr-section">
+        <textarea
+          aria-label="Issue comment"
+          rows={3}
+          placeholder="Leave a comment"
+          value={body}
+          disabled={!!busy}
+          onChange={(event) => setBody(event.target.value)}
+        />
+        <div className="button-row">
+          <button
+            disabled={!!busy || !body.trim()}
+            onClick={() =>
+              void send<IssueComment>(
+                { action: 'comment', number: issue.number, body: body.trim() },
+                (comment) => {
+                  setBody('');
+                  setComments((list) => [...(list ?? []), comment]);
+                  onChanged({ ...issue, comments: issue.comments + 1 });
+                },
+                'Comment posted.',
+              )
+            }
+          >
+            {busy === 'comment' && <Spinner />}
+            {busy === 'comment' ? 'Posting…' : 'Comment'}
+          </button>
+          {open ? (
+            <>
+              <button
+                disabled={!!busy}
+                onClick={() =>
+                  update(
+                    { action: 'close', number: issue.number, reason: 'completed' },
+                    `Closed #${issue.number}.`,
+                  )
+                }
+              >
+                {busy === 'close' && <Spinner />}
+                Close issue
+              </button>
+              <button
+                disabled={!!busy}
+                onClick={() =>
+                  update(
+                    { action: 'close', number: issue.number, reason: 'not_planned' },
+                    `Closed #${issue.number} as not planned.`,
+                  )
+                }
+              >
+                Not planned
+              </button>
+            </>
+          ) : (
+            <button
+              disabled={!!busy}
+              onClick={() =>
+                update({ action: 'reopen', number: issue.number }, `Reopened #${issue.number}.`)
+              }
+            >
+              {busy === 'reopen' && <Spinner />}
+              Reopen issue
+            </button>
+          )}
+        </div>
+      </div>
+      <div className="button-row pr-actions">
+        {open && onBranch && (
+          <button onClick={() => onBranch(issue)}>
+            <GitBranchPlus size={13} /> Create branch…
+          </button>
+        )}
+        {open && onCloseWithCommit && (
+          <button
+            data-tooltip={`Adds “Closes #${issue.number}” to your next commit message. GitHub closes the issue when that commit reaches the default branch.`}
+            onClick={() => onCloseWithCommit(issue)}
+          >
+            <GitCommitHorizontal size={13} /> Close with commit
+          </button>
+        )}
+        <button
+          onClick={() =>
+            void api.openUrl(issue.html_url).catch((error) => onError(errorMessage(error)))
+          }
+        >
+          <ExternalLink size={13} /> Open on GitHub
+        </button>
+      </div>
+    </div>
+  );
+}
+
+function IssueCreate({
+  remote,
+  onCreated,
+  onCancel,
+}: {
+  remote: GitHubRemote;
+  onCreated: (issue: Issue) => void;
+  onCancel: () => void;
+}) {
+  const [title, setTitle] = useState('');
+  const [body, setBody] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const field = useRef<HTMLInputElement>(null);
+  useEffect(() => field.current?.focus(), []);
+
+  async function submit(event: FormEvent) {
+    event.preventDefault();
+    if (!title.trim()) return;
+    setBusy(true);
+    setError('');
+    try {
+      onCreated(
+        await api.githubIssue<Issue>(remote.owner, remote.repo, {
+          action: 'create',
+          title: title.trim(),
+          body,
+        }),
+      );
+    } catch (error) {
+      setError(errorMessage(error));
+      setBusy(false);
+    }
+  }
+
+  return (
+    <form
+      className="github-card pr-form"
+      aria-label="New issue"
+      onSubmit={(event) => void submit(event)}
+    >
+      <strong>
+        <CirclePlus size={15} /> New issue
+      </strong>
+      {error && (
+        <div className="notice error" role="alert">
+          {error}
+        </div>
+      )}
+      <label>
+        Title
+        <input
+          ref={field}
+          required
+          maxLength={256}
+          value={title}
+          disabled={busy}
+          onChange={(event) => setTitle(event.target.value)}
+          placeholder="What needs doing?"
+        />
+      </label>
+      <label>
+        Description
+        <textarea
+          rows={5}
+          value={body}
+          disabled={busy}
+          onChange={(event) => setBody(event.target.value)}
+          placeholder="What happens, and what should happen instead"
+        />
+      </label>
+      <div className="button-row">
+        <button type="button" disabled={busy} onClick={onCancel}>
+          Cancel
+        </button>
+        <button className="primary" disabled={busy || !title.trim()}>
+          {busy && <Spinner />}
+          {busy ? 'Creating…' : 'Create issue'}
+        </button>
+      </div>
+    </form>
+  );
+}

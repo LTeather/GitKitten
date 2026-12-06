@@ -237,6 +237,9 @@ pub fn discard(
     let bytes = git.run(
         root,
         &[
+            // ASCII headers, so a file name that is not UTF-8 cannot garble the patch.
+            "-c",
+            "core.quotePath=true",
             "diff",
             "--no-color",
             "--no-ext-diff",
@@ -356,6 +359,9 @@ fn partial_patch(
     let bytes = git.run(
         root,
         &[
+            // ASCII headers, so a file name that is not UTF-8 cannot garble the patch.
+            "-c",
+            "core.quotePath=true",
             "diff",
             "--no-color",
             "--no-ext-diff",

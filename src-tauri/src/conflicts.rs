@@ -1,6 +1,7 @@
 //! Read and resolve conflicted files. Writes stay inside the repository and are
 //! refused if the file changed on disk after the editor loaded it.
 use crate::git::{io_error, validate_file_path, AppError, GitService, Mutation, Result, Snapshot};
+use crate::paths;
 use serde::Serialize;
 use std::{
     fs,
@@ -52,7 +53,7 @@ fn stages(git: &GitService, root: &Path, file: &str) -> Result<Vec<u8>> {
     Ok(output
         .split(|b| *b == 0)
         .filter_map(|entry| {
-            let entry = std::str::from_utf8(entry).ok()?;
+            let entry = paths::from_bytes(entry);
             let (meta, path) = entry.split_once('\t')?;
             (path == file).then(|| meta.rsplit(' ').next()?.parse().ok())?
         })
@@ -63,7 +64,7 @@ fn stages(git: &GitService, root: &Path, file: &str) -> Result<Vec<u8>> {
 /// and which is not itself a symbolic link.
 fn worktree_path(root: &Path, file: &str) -> Result<PathBuf> {
     validate_file_path(file)?;
-    let target = root.join(file);
+    let target = paths::join(root, file);
     let parent = target
         .parent()
         .and_then(|parent| fs::canonicalize(parent).ok())

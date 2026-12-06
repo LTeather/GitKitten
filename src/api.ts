@@ -19,6 +19,7 @@ import type {
   StashDetails,
 } from './types';
 import type { Check, CreatedRepository, GitHubRemote, PullAction } from './github';
+import type { IssueAction, JobLog, RunAction } from './issues';
 
 export const desktop = isTauri();
 
@@ -100,6 +101,13 @@ export const api = {
     }),
   githubPull: <T>(owner: string, repo: string, request: PullAction) =>
     invoke<T>('github_pull', { owner, repo, request }),
+  githubIssue: <T>(owner: string, repo: string, request: IssueAction) =>
+    invoke<T>('github_issue', { owner, repo, request }),
+  githubRun: (owner: string, repo: string, request: RunAction) =>
+    invoke<unknown>('github_run', { owner, repo, request }),
+  /** The end of a finished workflow job's log. */
+  githubJobLog: (owner: string, repo: string, job: number) =>
+    invoke<JobLog>('github_job_log', { owner, repo, job }),
   githubRemote: (path: string) => invoke<GitHubRemote | null>('github_remote', { path }),
   beginLogin: () => invoke<DeviceLogin>('github_begin'),
   pollLogin: () => invoke<{ status: string }>('github_poll'),

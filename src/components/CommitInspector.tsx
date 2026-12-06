@@ -8,6 +8,7 @@ import { errorMessage, type Commit, type CommitDetails, type FileSelection } fro
 import { inSandbox } from '../sandbox/flag';
 import { FileIcon } from './FileIcon';
 import { CommitDescription } from './CommitDescription';
+import { displayPath } from '../paths';
 /** GitHub's view of each commit, cached per repository and commit. */
 const lookups = new Map<string, Promise<CommitGitHub | null>>();
 
@@ -141,7 +142,7 @@ export function CommitInspector({ path, commit, details, onFile, onClose, onErro
               onDoubleClick={() => openFile(file.path)}
             >
               <FileIcon path={file.path} />
-              <span className="historical-file-name">{file.path}</span>
+              <span className="historical-file-name">{displayPath(file.path)}</span>
               <LineCounts additions={file.additions} deletions={file.deletions} />
               <FileStatusIcon file={file} />
             </button>

@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { X } from 'lucide-react';
 import { api } from '../api';
+import { displayPath } from '../paths';
 import { highlightSource, type SyntaxToken } from '../syntax';
 import { timeAgo } from '../time';
 import { errorMessage, type Blame } from '../types';
@@ -46,7 +47,7 @@ export function BlameView({ path, file, onSelectCommit, onClose }: Props) {
     <section className="diff-viewer blame-view" aria-label="Blame">
       <div className="diff-heading">
         <div>
-          <strong>{file}</strong>
+          <strong>{displayPath(file)}</strong>
           <span className="diff-subtitle">Blame · who last changed each line</span>
         </div>
         <button aria-label="Close blame" onClick={onClose}>

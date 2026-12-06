@@ -28,7 +28,7 @@ _Sample data in Dark mode with the Default accent._
 - **Commit precisely:** select files, hunks or individual lines; review split diffs, syntax-highlighted source and image previews.
 - **Manage branches:** merge, rebase, cherry-pick, amend, squash and reorder commits, with guarded undo and force push with lease.
 - **Resolve conflicts:** compare base, current and incoming versions alongside an editable result, with synchronized scrolling and word highlights.
-- **Work with GitHub:** clone and publish repositories, create and review pull requests, inspect CI checks, comment inline and merge. GitHub Enterprise Server is supported.
+- **Work with GitHub:** clone and publish repositories, create and review pull requests, comment inline and merge, manage issues, and read or re-run Actions workflows. GitHub Enterprise Server is supported.
 - **Keep projects organized:** workspaces, background fetches, stashes, tags, remotes, worktrees, submodules and Git LFS tools.
 - **Investigate and recover:** bisect, patch import/export, an activity log and whole-file discards backed by the system Trash.
 

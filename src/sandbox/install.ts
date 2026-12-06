@@ -3,6 +3,7 @@
 // never reach a real repository, the filesystem or the network.
 import { mockIPC } from '@tauri-apps/api/mocks';
 import type { PullAction } from '../github';
+import type { IssueAction, RunAction } from '../issues';
 import type { Mutation, Settings, Signing } from '../types';
 import { createSandbox, SAMPLE_PATH, TOOLS_PATH, viewer } from './seed';
 import { fail, SandboxRepo } from './repo';
@@ -222,6 +223,19 @@ export function installSandbox() {
         case 'github_pull':
           requireSignIn();
           return github.write(String(args.owner), String(args.repo), args.request as PullAction);
+        case 'github_issue':
+          requireSignIn();
+          return github.writeIssue(
+            String(args.owner),
+            String(args.repo),
+            args.request as IssueAction,
+          );
+        case 'github_run':
+          requireSignIn();
+          return github.writeRun(String(args.owner), String(args.repo), args.request as RunAction);
+        case 'github_job_log':
+          requireSignIn();
+          return github.jobLog(String(args.owner), String(args.repo), Number(args.job));
         case 'github_remote': {
           const remote = repoAt(args.path).remote;
           if (!remote) return null;

@@ -26,6 +26,8 @@ export function TooltipLayer() {
     let activeText = '';
     let previousDescription: string | null = null;
     let timer = 0;
+    /** What the pointer is on, until a click, key or scroll dismisses its tooltip. */
+    let hovered: Element | null = null;
 
     const release = () => {
       window.clearTimeout(timer);
@@ -64,8 +66,14 @@ export function TooltipLayer() {
     const tooltipTarget = (target: EventTarget | null) =>
       target instanceof Element ? target.closest<HTMLElement>('[data-tooltip]') : null;
 
+    const dismiss = () => {
+      hovered = null;
+      release();
+    };
+
     const onPointerOver = (event: PointerEvent) => {
       if (event.pointerType === 'touch') return;
+      hovered = event.target instanceof Element ? event.target : null;
       const element = tooltipTarget(event.target);
       if (element) capture(element, SHOW_DELAY);
       else if (active && !(event.target instanceof Node && active.contains(event.target)))
@@ -79,15 +87,20 @@ export function TooltipLayer() {
       if (active && event.target === active) release();
     };
     const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') release();
+      if (event.key === 'Escape') dismiss();
     };
 
     const onPointerOut = (event: PointerEvent) => {
+      hovered = null;
       if (active && !(event.relatedTarget instanceof Node && active.contains(event.relatedTarget)))
         release();
     };
     const observer = new MutationObserver(() => {
-      if (active) capture(active, 0);
+      // A control can gain its tooltip while the pointer is already on it, as
+      // file icons do once their icon map has loaded.
+      const target = hovered?.isConnected ? tooltipTarget(hovered) : null;
+      if (target && target !== active) capture(target, SHOW_DELAY);
+      else if (active) capture(active, 0);
     });
     observer.observe(document.body, {
       subtree: true,
@@ -97,23 +110,23 @@ export function TooltipLayer() {
 
     document.addEventListener('pointerover', onPointerOver);
     document.addEventListener('pointerout', onPointerOut);
-    document.addEventListener('pointerdown', release, true);
+    document.addEventListener('pointerdown', dismiss, true);
     document.addEventListener('focusin', onFocusIn);
     document.addEventListener('focusout', onFocusOut);
     document.addEventListener('keydown', onKeyDown);
-    document.addEventListener('scroll', release, true);
-    window.addEventListener('blur', release);
+    document.addEventListener('scroll', dismiss, true);
+    window.addEventListener('blur', dismiss);
     return () => {
       release();
       observer.disconnect();
       document.removeEventListener('pointerover', onPointerOver);
       document.removeEventListener('pointerout', onPointerOut);
-      document.removeEventListener('pointerdown', release, true);
+      document.removeEventListener('pointerdown', dismiss, true);
       document.removeEventListener('focusin', onFocusIn);
       document.removeEventListener('focusout', onFocusOut);
       document.removeEventListener('keydown', onKeyDown);
-      document.removeEventListener('scroll', release, true);
-      window.removeEventListener('blur', release);
+      document.removeEventListener('scroll', dismiss, true);
+      window.removeEventListener('blur', dismiss);
     };
   }, []);
 

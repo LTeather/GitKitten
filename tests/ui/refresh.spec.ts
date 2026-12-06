@@ -10,15 +10,18 @@ test('watcher bursts coalesce behind a slow refresh and then settle without netw
   await page.evaluate(() => {
     const state = (window as any).__gitkittenTest;
     state.commands = [];
-    state.refreshDelay = 1000;
+    state.refreshHold = new Promise((resolve) => (state.releaseRefresh = resolve));
   });
   await refresh.click();
-  // Let one debounced event arrive during the slow read, then queue a second.
+  // Two events, each past its 400 ms debounce, arrive while the first read is held.
+  // Page timers run in order, so this holds however busy the machine is.
   await page.evaluate(async () => {
     const state = (window as any).__gitkittenTest;
     await state.emitRepositoryChange();
     await new Promise((resolve) => setTimeout(resolve, 500));
     await state.emitRepositoryChange();
+    await new Promise((resolve) => setTimeout(resolve, 500));
+    state.releaseRefresh();
   });
   await expect(refresh).toBeEnabled({ timeout: 6000 });
   const state = await page.evaluate(() => {

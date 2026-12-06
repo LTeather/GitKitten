@@ -1,3 +1,4 @@
+import { displayPath } from './paths';
 export type ThemeMode = 'system' | 'light' | 'dark';
 export interface Appearance {
   theme: ThemeMode;
@@ -243,8 +244,9 @@ export const isResumable = (operation: string | null) =>
   operation === 'revert';
 
 export function errorMessage(error: unknown): string {
-  if (typeof error === 'object' && error && 'message' in error) return String(error.message);
-  return String(error);
+  if (typeof error === 'object' && error && 'message' in error)
+    return displayPath(String(error.message));
+  return displayPath(String(error));
 }
 
 /** Text with its first letter capitalised, for words that start a heading. */

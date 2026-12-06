@@ -1,7 +1,7 @@
 // Sample data for the browser sandbox: a small project with history, branches,
 // a stash, uncommitted work and pull requests, arranged so that every feature
 // has something to act on. Everything here is invented example content.
-import { GitHubServer, type ServerRepo } from './github';
+import { failingLog, GitHubServer, passingLog, type SandboxRun, type ServerRepo } from './github';
 import { ObjectStore, SandboxRepo, type Person, type Tree } from './repo';
 
 export const viewer = {
@@ -234,6 +234,25 @@ export function createSandbox(): Sandbox {
     tabby,
   );
 
+  const job = (
+    id: number,
+    name: string,
+    conclusion: 'success' | 'failure' | null = 'success',
+    output: string[] = [],
+  ): SandboxRun['jobs'][number] => {
+    const status = conclusion ? 'completed' : 'in_progress';
+    return {
+      id,
+      name,
+      status,
+      conclusion,
+      steps: [
+        { name: 'Check out', number: 1, status: 'completed', conclusion: 'success' },
+        { name: `Run npm run ${name}`, number: 2, status, conclusion },
+      ],
+      log: conclusion === 'failure' ? failingLog(name, output) : passingLog(name),
+    };
+  };
   const server: ServerRepo = {
     key: 'kitten/idle-airways',
     url: 'https://github.com/kitten/idle-airways.git',
@@ -302,6 +321,90 @@ export function createSandbox(): Sandbox {
       },
     ],
     nextNumber: 16,
+    issues: [
+      {
+        number: 12,
+        title: 'Departure board flickers at midnight',
+        body: 'The board redraws twice when the date changes, so every row flashes.\n\nTry **Create branch** here, or **Close with commit**.',
+        user: 'tabby-reviewer',
+        labels: ['bug', 'board'],
+        state: 'open',
+        reason: null,
+        updated: ago(0, 9),
+        comments: [
+          {
+            id: 1,
+            body: 'I see this too, but only while a flight is boarding.',
+            user: { login: viewer.login },
+            created_at: new Date(ago(0, 8)).toISOString(),
+          },
+        ],
+      },
+      {
+        number: 11,
+        title: 'Announce gate changes',
+        body: 'Passengers miss a gate change unless they look at the board again.',
+        user: viewer.login,
+        labels: ['enhancement'],
+        state: 'open',
+        reason: null,
+        updated: ago(3),
+        comments: [],
+      },
+      {
+        number: 9,
+        title: 'Passengers queue at closed gates',
+        body: 'Fixed by the new routing.',
+        user: 'tabby-reviewer',
+        labels: ['bug'],
+        state: 'closed',
+        reason: 'completed',
+        updated: ago(12),
+        comments: [],
+      },
+    ],
+    runs: [
+      {
+        id: 20_000_000_003,
+        name: 'CI',
+        title: 'Light up the gates',
+        number: 42,
+        event: 'pull_request',
+        branch: 'feature/gate-lights',
+        sha: gateLights,
+        created: ago(0, 20),
+        jobs: [job(303, 'build'), job(302, 'lint'), job(301, 'e2e', null)],
+      },
+      {
+        id: 20_000_000_002,
+        name: 'CI',
+        title: 'Live departure board',
+        number: 41,
+        event: 'pull_request',
+        branch: 'feature/flight-board',
+        sha: badge,
+        created: ago(4, 20),
+        jobs: [
+          job(202, 'build', 'failure', [
+            'src/components/StatusBadge.tsx:4:10',
+            "\u001b[31merror\u001b[0m TS2322: Type 'string' is not assignable to type 'Status'.",
+            "##[error]Type 'string' is not assignable to type 'Status'.",
+          ]),
+          job(201, 'lint'),
+        ],
+      },
+      {
+        id: 20_000_000_001,
+        name: 'CI',
+        title: 'Rename the departure board',
+        number: 40,
+        event: 'push',
+        branch: 'main',
+        sha: rename,
+        created: ago(5),
+        jobs: [job(102, 'build'), job(101, 'lint')],
+      },
+    ],
     checks: new Map([
       [
         gateLights,

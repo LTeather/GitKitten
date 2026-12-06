@@ -9,7 +9,11 @@ import {
 } from 'lucide-react';
 import { api } from '../api';
 import type { GitHubRemote, GitHubRepository, PullRequest } from '../github';
+import type { Issue } from '../issues';
 import { errorMessage, type Snapshot } from '../types';
+import { ActionsPanel } from './ActionsPanel';
+import { IssuesPanel } from './IssuesPanel';
+import { Pagination } from './Pagination';
 import { PullRequestCreate } from './PullRequestCreate';
 import { ChecksBadge } from './ChecksBadge';
 import { PullRequestDetail } from './PullRequestDetail';
@@ -22,6 +26,7 @@ interface Repository {
   ssh_url: string;
   description: string | null;
 }
+export type GitHubTab = 'repos' | 'pulls' | 'issues' | 'actions';
 interface Props {
   path: string;
   /** The open repository, used to create pull requests from its current branch. */
@@ -37,6 +42,12 @@ interface Props {
   onSettings: () => void;
   /** Changes to open the new pull request form. */
   createRequest?: number;
+  /** The tab to show; a new object asks for it again. */
+  openTab?: { tab: GitHubTab };
+  /** Start a local branch for an issue. */
+  onIssueBranch?: (issue: Issue) => void;
+  /** Close an issue with the next commit; absent while amending. */
+  onCloseWithCommit?: (issue: Issue) => void;
 }
 
 export function GitHubPanel({
@@ -50,8 +61,11 @@ export function GitHubPanel({
   onError,
   onSettings,
   createRequest = 0,
+  openTab,
+  onIssueBranch,
+  onCloseWithCommit,
 }: Props) {
-  const [tab, setTab] = useState<'repos' | 'pulls'>(path ? 'pulls' : 'repos');
+  const [tab, setTab] = useState<GitHubTab>(path ? (openTab?.tab ?? 'pulls') : 'repos');
   const [repos, setRepos] = useState<Repository[]>([]);
   const [pulls, setPulls] = useState<PullRequest[]>([]);
   const [remote, setRemote] = useState<GitHubRemote | null>(null);
@@ -71,6 +85,11 @@ export function GitHubPanel({
     if (tab === 'pulls') reportPull.current?.(selected);
   }, [tab, selected]);
   const lastCount = useRef(0);
+  useEffect(() => {
+    // Asking for the tab already shown keeps what is open in it.
+    if (openTab && path && openTab.tab !== tab) changeTab(openTab.tab);
+    // Runs only when a tab is asked for, not when the user switches.
+  }, [openTab]);
   useEffect(() => {
     if (!createRequest || !path) return;
     setTab('pulls');
@@ -93,6 +112,8 @@ export function GitHubPanel({
           const nextRemote = await api.githubRemote(path);
           if (request !== requestId.current) return;
           setRemote(nextRemote);
+          // Issues and Actions load their own lists.
+          if (tab !== 'pulls') return;
           if (nextRemote) {
             const [result, details] = await Promise.all([
               api.github<PullRequest[]>('pulls', page, nextRemote.owner, nextRemote.repo),
@@ -121,7 +142,7 @@ export function GitHubPanel({
     };
   }, [path, tab, page, generation]);
 
-  const changeTab = (tab: 'repos' | 'pulls') => {
+  const changeTab = (tab: GitHubTab) => {
     setTab(tab);
     setPage(1);
     setSelected(null);
@@ -152,6 +173,22 @@ export function GitHubPanel({
         >
           Pull requests
         </button>
+        {path && (
+          <>
+            <button
+              className={tab === 'issues' ? 'active' : ''}
+              onClick={() => changeTab('issues')}
+            >
+              Issues
+            </button>
+            <button
+              className={tab === 'actions' ? 'active' : ''}
+              onClick={() => changeTab('actions')}
+            >
+              Actions
+            </button>
+          </>
+        )}
         <button data-tooltip="Refresh GitHub" aria-label="Refresh GitHub" onClick={reloadList}>
           <RefreshCw size={14} />
         </button>
@@ -162,7 +199,7 @@ export function GitHubPanel({
           <button onClick={onSettings}>GitHub settings</button>
         </div>
       )}
-      {loading && !(tab === 'pulls' && pulls.length) ? (
+      {loading && !(tab === 'pulls' ? pulls.length : tab !== 'repos' && remote) ? (
         <p className="subtle-empty">Loading from GitHub…</p>
       ) : tab === 'repos' ? (
         <>
@@ -197,19 +234,36 @@ export function GitHubPanel({
             <p className="subtle-empty">No accessible repositories found.</p>
           )}
         </>
+      ) : !remote ? (
+        !error && <div className="notice">This repository has no supported GitHub remote.</div>
+      ) : tab === 'issues' ? (
+        <IssuesPanel
+          key={`${remote.owner}/${remote.repo}`}
+          remote={remote}
+          generation={generation}
+          onError={onError}
+          onSettings={onSettings}
+          onBranch={onIssueBranch}
+          onCloseWithCommit={onCloseWithCommit}
+        />
+      ) : tab === 'actions' ? (
+        <ActionsPanel
+          key={`${remote.owner}/${remote.repo}`}
+          remote={remote}
+          generation={generation}
+          onError={onError}
+          onSettings={onSettings}
+        />
       ) : (
         <>
-          {!remote && !error && (
-            <div className="notice">This repository has no supported GitHub.com remote.</div>
-          )}
-          {remote && snapshot && !creating && (
+          {snapshot && !creating && (
             <div className="pr-toolbar">
               <button className="primary" onClick={() => setCreating(true)}>
                 <GitPullRequestCreate size={14} /> New pull request
               </button>
             </div>
           )}
-          {remote && snapshot && creating && (
+          {snapshot && creating && (
             <PullRequestCreate
               remote={remote}
               snapshot={snapshot}
@@ -241,7 +295,7 @@ export function GitHubPanel({
                 {new Date(pr.updated_at).toLocaleDateString()}{' '}
                 <ChecksBadge remote={remote} sha={pr.head.sha} />
               </p>
-              {selected === pr.number && remote && (
+              {selected === pr.number && (
                 <>
                   <PullRequestDetail
                     remote={remote}
@@ -261,20 +315,14 @@ export function GitHubPanel({
               )}
             </article>
           ))}
-          {remote && !pulls.length && !error && !loading && (
+          {!pulls.length && !error && !loading && (
             <p className="subtle-empty">No open pull requests.</p>
           )}
         </>
       )}
-      <div className="pagination">
-        <button disabled={page === 1 || loading} onClick={() => setPage(page - 1)}>
-          Previous
-        </button>
-        <span>Page {page}</span>
-        <button disabled={loading || lastCount.current < 50} onClick={() => setPage(page + 1)}>
-          Next
-        </button>
-      </div>
+      {(tab === 'repos' || tab === 'pulls') && (
+        <Pagination page={page} more={lastCount.current >= 50} loading={loading} onPage={setPage} />
+      )}
     </div>
   );
 }

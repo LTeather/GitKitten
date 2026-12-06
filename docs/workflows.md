@@ -24,7 +24,11 @@ These checkboxes select working-tree content, independently of what another Git
 tool has staged. Unchecked files' staged content is preserved. New, deleted,
 renamed and binary files are committed whole. Enter a summary and optional
 description/co-authors, then commit. GitKitten warns before committing large files
-not stored in Git LFS.
+not stored in Git LFS. An unfinished message is kept for each repository until you
+sign out or quit.
+
+An image diff shows both versions with their dimensions and file size, and the size
+difference in bytes and percent.
 
 Right-click files to include/exclude, stash, discard, add ignore rules, inspect
 history or blame, copy paths, reveal in the file manager or open in an editor.
@@ -131,6 +135,18 @@ pushed branch, inspect CI checks and file patches, add inline comments/replies,
 approve, comment or request changes, and merge using an allowed method. Merge
 requests include the reviewed head SHA so a moved branch must be reviewed again.
 Checking out a PR preserves an existing local `pr/NUMBER` branch.
+
+**View issues** and **View actions** under **Branches** open the panel on those tabs.
+The **Issues** tab lists open or closed issues. Create one, comment, close it as
+completed or not planned, or reopen it. **Create branch…** suggests a name from the
+issue, such as `12-gate-b7-is-stuck`. **Close with commit** adds `Closes #12` to the
+next commit's description; GitHub closes the issue when that commit reaches the
+default branch.
+
+The **Actions** tab lists workflow runs with their jobs and failed steps. Open a
+finished job's log, re-run all jobs, the failed jobs or one failed job, or cancel a
+run in progress. Unfinished runs update by themselves while the tab is open. Long
+logs show their last 512 KB; open the run on GitHub for the rest.
 
 The linked-repository dialog lists worktrees, supports adding/opening/removing
 them, shows submodule status and opens, initializes or updates individual submodules

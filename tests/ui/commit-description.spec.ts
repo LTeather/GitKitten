@@ -36,6 +36,8 @@ for (const colorScheme of ['dark', 'light'] as const) {
   }) => {
     await page.emulateMedia({ colorScheme });
     await openWorkspace(page);
+    // The colour is read once, so the theme must already be in place.
+    await expect(page.locator('html')).toHaveAttribute('data-theme', colorScheme);
     const background = await page
       .locator('.changes-files')
       .evaluate((element) => getComputedStyle(element).backgroundColor);

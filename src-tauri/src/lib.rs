@@ -5,6 +5,7 @@ mod git;
 mod github;
 mod history_tools;
 mod image_preview;
+mod paths;
 mod repository_watch;
 mod selected_commit;
 
@@ -397,7 +398,7 @@ async fn github_get(
     page: u32,
     owner: Option<String>,
     repo: Option<String>,
-    number: Option<u32>,
+    number: Option<u64>,
 ) -> Result<Value> {
     state
         .github
@@ -494,6 +495,33 @@ async fn github_pull(
     request: github::PullAction,
 ) -> Result<Value> {
     state.github.write(&owner, &repo, request).await
+}
+#[tauri::command]
+async fn github_issue(
+    state: State<'_, AppState>,
+    owner: String,
+    repo: String,
+    request: github::IssueAction,
+) -> Result<Value> {
+    state.github.write_issue(&owner, &repo, request).await
+}
+#[tauri::command]
+async fn github_run(
+    state: State<'_, AppState>,
+    owner: String,
+    repo: String,
+    request: github::RunAction,
+) -> Result<Value> {
+    state.github.write_run(&owner, &repo, request).await
+}
+#[tauri::command]
+async fn github_job_log(
+    state: State<'_, AppState>,
+    owner: String,
+    repo: String,
+    job: u64,
+) -> Result<github::JobLog> {
+    state.github.job_log(&owner, &repo, job).await
 }
 #[tauri::command]
 async fn github_remote(state: State<'_, AppState>, path: String) -> Result<Value> {
@@ -689,6 +717,9 @@ pub fn run() {
             github_sign_out,
             github_get,
             github_pull,
+            github_issue,
+            github_run,
+            github_job_log,
             commit_github,
             github_checks,
             search_history,

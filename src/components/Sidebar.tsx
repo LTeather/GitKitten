@@ -3,6 +3,8 @@ import { defaultFirst } from '../branches';
 import {
   GitBranch,
   GitPullRequest,
+  CircleDot,
+  CirclePlay,
   Tag,
   Archive,
   ChevronDown,
@@ -26,7 +28,7 @@ interface Props {
   onStash: (name: string) => void;
   onInput: (action: string, title: string, placeholder: string) => void;
   onConfirm: (title: string, message: string, request: Mutation) => void;
-  onGitHub: () => void;
+  onGitHub: (tab: 'pulls' | 'issues' | 'actions') => void;
   onRemotes?: () => void;
   onLinked?: () => void;
   onApplyPatch?: () => void;
@@ -160,9 +162,19 @@ export function Sidebar({
         <FolderGit2 size={16} />
         All history<span className="badge">{local.length}</span>
       </button>
-      <button className="nav-item" onClick={onGitHub}>
+      <button className="nav-item" onClick={() => onGitHub('pulls')}>
         <GitPullRequest size={16} />
         Pull requests
+        <Github size={13} className="muted" />
+      </button>
+      <button className="nav-item" onClick={() => onGitHub('issues')}>
+        <CircleDot size={16} />
+        View issues
+        <Github size={13} className="muted" />
+      </button>
+      <button className="nav-item" onClick={() => onGitHub('actions')}>
+        <CirclePlay size={16} />
+        View actions
         <Github size={13} className="muted" />
       </button>
       {onLinked && (

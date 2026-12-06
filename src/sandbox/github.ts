@@ -1,6 +1,7 @@
 // A simulated GitHub for the browser sandbox: repositories, pull requests,
 // reviews and merges, answering with the REST shapes the app reads.
 import type { Check, CreatedRepository, PullAction, PullRequestComment } from '../github';
+import type { IssueAction, IssueComment, JobLog, RunAction, WorkflowJob } from '../issues';
 import { githubPatch, lineCounts } from './diff';
 import { fail, mergeTrees, type ObjectStore, type Person, type RemoteServer } from './repo';
 
@@ -19,6 +20,34 @@ export interface SandboxPull {
   /** Line comments, in GitHub's REST shape. */
   comments?: PullRequestComment[];
 }
+export interface SandboxIssue {
+  number: number;
+  title: string;
+  body: string;
+  user: string;
+  labels: string[];
+  state: 'open' | 'closed';
+  reason: 'completed' | 'not_planned' | null;
+  updated: number;
+  comments: IssueComment[];
+  /** Commits whose `Closes #n` has already been applied, so reopening sticks. */
+  closedBy?: Set<string>;
+}
+export interface SandboxRun {
+  id: number;
+  name: string;
+  title: string;
+  number: number;
+  event: string;
+  branch: string;
+  sha: string;
+  created: number;
+  jobs: (WorkflowJob & { log: string })[];
+  /** Jobs running again, which pass when their time is up. */
+  rerun?: { jobs: Set<number>; until: number };
+}
+/** How long a simulated re-run takes. */
+export const RERUN_TIME = 8000;
 export interface ServerRepo extends RemoteServer {
   key: string;
   private: boolean;
@@ -26,12 +55,60 @@ export interface ServerRepo extends RemoteServer {
   defaultBranch: string;
   pulls: SandboxPull[];
   nextNumber: number;
+  issues?: SandboxIssue[];
+  runs?: SandboxRun[];
   /** CI results by commit, as check runs and statuses would report them. */
   checks?: Map<string, Check[]>;
 }
 
 const rejected = (message: string, status: number, code = 'github_request') =>
   fail(`${message} (HTTP ${status}). Check account access or try again later.`, code);
+
+/** A run is finished when all its jobs are, and failed when any of them is. */
+function runState(run: SandboxRun) {
+  if (run.jobs.some((job) => job.status !== 'completed'))
+    return { status: 'in_progress', conclusion: null };
+  const results = run.jobs.map((job) => job.conclusion);
+  return {
+    status: 'completed',
+    conclusion: results.includes('failure')
+      ? 'failure'
+      : results.includes('cancelled')
+        ? 'cancelled'
+        : 'success',
+  };
+}
+function finish(job: WorkflowJob, conclusion: string) {
+  job.status = 'completed';
+  job.conclusion = conclusion;
+  for (const step of job.steps ?? [])
+    if (step.status !== 'completed') Object.assign(step, { status: 'completed', conclusion });
+}
+const stamp = (lines: string[]) =>
+  lines
+    .map(
+      (line, index) => `2026-12-05T09:30:${String(index % 60).padStart(2, '0')}.0000000Z ${line}`,
+    )
+    .join('\n');
+export const passingLog = (job: string) =>
+  stamp([
+    `##[group]Run npm run ${job}`,
+    `npm run ${job}`,
+    '##[endgroup]',
+    `> idle-airways@0.8.0 ${job}`,
+    '\u001b[32m✓\u001b[0m Finished without problems',
+    'Cleaning up orphan processes',
+  ]);
+export const failingLog = (job: string, output: string[]) =>
+  stamp([
+    `##[group]Run npm run ${job}`,
+    `npm run ${job}`,
+    '##[endgroup]',
+    `> idle-airways@0.8.0 ${job}`,
+    ...output,
+    '##[error]Process completed with exit code 1.',
+    'Cleaning up orphan processes',
+  ]);
 
 export class GitHubServer {
   repos = new Map<string, ServerRepo>();
@@ -163,9 +240,196 @@ export class GitHubServer {
         return page > 1
           ? []
           : (this.pull(repo, number).comments ?? []).map((item) => ({ ...item }));
+      case 'issues':
+      case 'issues_closed': {
+        this.closeFromCommits(repo);
+        const state = resource === 'issues' ? 'open' : 'closed';
+        // Like GitHub, pull requests are listed as issues too.
+        const pulls = repo.pulls
+          .filter((pull) => pull.state === state)
+          .map((pull) => ({
+            updated: pull.updated,
+            item: {
+              ...this.summary(repo, pull),
+              state,
+              labels: [],
+              comments: pull.comments?.length ?? 0,
+              pull_request: {},
+            },
+          }));
+        const issues = (repo.issues ?? [])
+          .filter((issue) => issue.state === state)
+          .map((issue) => ({ updated: issue.updated, item: this.issue(repo, issue) }));
+        return page > 1
+          ? []
+          : [...issues, ...pulls].sort((a, b) => b.updated - a.updated).map(({ item }) => item);
+      }
+      case 'issue':
+        this.closeFromCommits(repo);
+        return this.issue(repo, this.findIssue(repo, number));
+      case 'issue_comments':
+        return page > 1
+          ? []
+          : this.findIssue(repo, number).comments.map((comment) => ({ ...comment }));
+      case 'runs': {
+        const runs = page > 1 ? [] : (repo.runs ?? []);
+        return {
+          total_count: repo.runs?.length ?? 0,
+          workflow_runs: [...runs]
+            .sort((a, b) => b.created - a.created)
+            .map((run) => {
+              this.settle(run);
+              return {
+                id: run.id,
+                name: run.name,
+                display_title: run.title,
+                run_number: run.number,
+                event: run.event,
+                head_branch: run.branch,
+                head_sha: run.sha,
+                html_url: `https://github.com/${repo.key}/actions/runs/${run.id}`,
+                created_at: new Date(run.created).toISOString(),
+                ...runState(run),
+              };
+            }),
+        };
+      }
+      case 'run_jobs': {
+        const run = this.findRun(repo, number);
+        this.settle(run);
+        return {
+          total_count: run.jobs.length,
+          jobs: page > 1 ? [] : run.jobs.map(({ log: _, ...job }) => structuredClone(job)),
+        };
+      }
       default:
         return fail('Unsupported GitHub resource', 'invalid_request');
     }
+  }
+
+  private issue(repo: ServerRepo, issue: SandboxIssue) {
+    return {
+      number: issue.number,
+      title: issue.title,
+      html_url: `https://github.com/${repo.key}/issues/${issue.number}`,
+      body: issue.body,
+      state: issue.state,
+      state_reason: issue.reason,
+      user: { login: issue.user },
+      labels: issue.labels.map((label) => ({ name: label })),
+      comments: issue.comments.length,
+      updated_at: new Date(issue.updated).toISOString(),
+    };
+  }
+  private findIssue(repo: ServerRepo, number?: number | null) {
+    return repo.issues?.find((issue) => issue.number === number) ?? rejected('Not Found', 404);
+  }
+  /** `Closes #12` takes effect when the commit reaches the default branch. */
+  private closeFromCommits(repo: ServerRepo) {
+    const tip = repo.refs.get(repo.defaultBranch);
+    if (!tip || !repo.issues?.length) return;
+    for (const oid of this.store.ancestors(tip)) {
+      const { message } = this.store.get(oid);
+      for (const match of message.matchAll(
+        /\b(?:close[sd]?|fix(?:e[sd])?|resolve[sd]?):? #(\d+)\b/gi,
+      )) {
+        const issue = repo.issues.find((item) => item.number === Number(match[1]));
+        if (!issue || issue.closedBy?.has(oid)) continue;
+        (issue.closedBy ??= new Set()).add(oid);
+        if (issue.state === 'closed') continue;
+        Object.assign(issue, { state: 'closed', reason: 'completed', updated: Date.now() });
+      }
+    }
+  }
+  writeIssue(owner: string, name: string, request: IssueAction) {
+    const repo = this.repo(owner, name);
+    const now = Date.now();
+    if (request.action === 'create') {
+      if (!request.title.trim()) rejected('Validation Failed: title is missing', 422);
+      const issue: SandboxIssue = {
+        number: repo.nextNumber++,
+        title: request.title.trim(),
+        body: request.body,
+        user: this.viewer.login,
+        labels: [],
+        state: 'open',
+        reason: null,
+        updated: now,
+        comments: [],
+      };
+      (repo.issues ??= []).push(issue);
+      return this.issue(repo, issue);
+    }
+    const issue = this.findIssue(repo, request.number);
+    issue.updated = now;
+    if (request.action === 'comment') {
+      if (!request.body.trim()) rejected('Validation Failed: body is missing', 422);
+      const comment: IssueComment = {
+        id: now + issue.comments.length,
+        body: request.body,
+        user: { login: this.viewer.login },
+        created_at: new Date(now).toISOString(),
+      };
+      issue.comments.push(comment);
+      return { ...comment };
+    }
+    issue.state = request.action === 'close' ? 'closed' : 'open';
+    issue.reason = request.action === 'close' ? request.reason : null;
+    return this.issue(repo, issue);
+  }
+
+  private findRun(repo: ServerRepo, id?: number | null) {
+    return repo.runs?.find((run) => run.id === id) ?? rejected('Not Found', 404);
+  }
+  /** Finish a re-run whose time is up: the second attempt passes. */
+  private settle(run: SandboxRun) {
+    if (!run.rerun || Date.now() < run.rerun.until) return;
+    for (const job of run.jobs)
+      if (run.rerun.jobs.has(job.id)) {
+        finish(job, 'success');
+        job.log = passingLog(job.name);
+      }
+    run.rerun = undefined;
+  }
+  writeRun(owner: string, name: string, request: RunAction) {
+    const repo = this.repo(owner, name);
+    const run =
+      request.action === 'rerun_job'
+        ? (repo.runs?.find((item) => item.jobs.some((job) => job.id === request.job)) ??
+          rejected('Not Found', 404))
+        : this.findRun(repo, request.run);
+    this.settle(run);
+    const running = runState(run).status !== 'completed';
+    if (request.action === 'cancel') {
+      if (!running) rejected('Cannot cancel a workflow run that is completed', 409);
+      for (const job of run.jobs) if (job.status !== 'completed') finish(job, 'cancelled');
+      run.rerun = undefined;
+      return null;
+    }
+    if (running) rejected('The workflow run is already running', 403);
+    const again = run.jobs.filter((job) =>
+      request.action === 'rerun'
+        ? true
+        : request.action === 'rerun_job'
+          ? job.id === request.job
+          : job.conclusion === 'failure',
+    );
+    for (const job of again) {
+      job.status = 'in_progress';
+      job.conclusion = null;
+      for (const step of job.steps ?? [])
+        Object.assign(step, { status: 'queued', conclusion: null });
+    }
+    run.rerun = { jobs: new Set(again.map((job) => job.id)), until: Date.now() + RERUN_TIME };
+    return null;
+  }
+  jobLog(owner: string, name: string, id: number): JobLog {
+    const job = this.repo(owner, name)
+      .runs?.flatMap((run) => run.jobs)
+      .find((item) => item.id === id);
+    if (!job || job.status !== 'completed')
+      return fail('This job has no log yet. Try again when it has finished.', 'github_log');
+    return { text: job.log, truncated: false };
   }
 
   checks(owner: string, name: string, sha: string): Check[] {

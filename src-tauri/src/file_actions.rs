@@ -1,4 +1,5 @@
 use crate::git::{io_error, validate_file_path, AppError, GitService, Result, Snapshot};
+use crate::paths;
 use std::{
     fs,
     path::{Path, PathBuf},
@@ -13,7 +14,7 @@ fn target(root: &Path, file: &str) -> Result<PathBuf> {
     }) {
         return Err(AppError::new("invalid_path", "Choose a working file."));
     }
-    let path = root.join(file);
+    let path = paths::join(root, file);
     let parent = path
         .parent()
         .and_then(|p| fs::canonicalize(p).ok())
@@ -280,8 +281,8 @@ pub fn mutate(
         _ => return Err(AppError::new("invalid_request", "Unsupported file action.")),
     };
     let ignore = target(root, ".gitignore")?;
-    let mut content = match fs::read_to_string(&ignore) {
-        Ok(content) => content,
+    let mut content = match fs::read(&ignore) {
+        Ok(content) => paths::from_bytes(&content),
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => String::new(),
         Err(e) => return Err(io_error(e)),
     };
@@ -291,7 +292,7 @@ pub fn mutate(
         }
         content.push_str(&pattern);
         content.push('\n');
-        fs::write(ignore, content).map_err(io_error)?;
+        fs::write(ignore, paths::bytes(&content)).map_err(io_error)?;
     }
     Ok(String::new())
 }

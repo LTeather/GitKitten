@@ -1916,6 +1916,15 @@ summary::-webkit-details-marker {
 .tab-bar button:last-child {
   margin-left: auto;
 }
+/* Four tabs and Refresh fit the sidebar's default width. */
+.github-panel .tab-bar {
+  flex-wrap: wrap;
+  gap: 2px;
+}
+.github-panel .tab-bar button {
+  padding-inline: 7px;
+  white-space: nowrap;
+}
 .github-card {
   margin: 12px;
   padding: 14px;
@@ -2593,8 +2602,39 @@ input[type='checkbox']:disabled {
   font-size: 11px;
 }
 .image-side small {
-  color: var(--tone-6e7f98);
-  font-size: 10px;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  color: var(--tone-8d9db6);
+  font-size: 11px;
+  span + span {
+    margin-left: 8px;
+    padding-left: 8px;
+    border-left: 1px solid var(--line);
+  }
+  b {
+    font-weight: 600;
+    color: var(--tone-bdc8da);
+  }
+}
+.image-side.removed figcaption {
+  color: var(--tone-d6909d);
+}
+.image-side.added figcaption {
+  color: var(--tone-8cc6a9);
+}
+.image-side.removed .image-checkerboard {
+  border-color: var(--tone-d6909d);
+}
+.image-side.added .image-checkerboard {
+  border-color: var(--tone-8cc6a9);
+}
+.image-difference {
+  grid-column: 1 / -1;
+  margin: 0;
+  text-align: center;
+  font-size: 11px;
+  color: var(--tone-a7b4c9);
 }
 .image-checkerboard {
   max-width: 100%;
@@ -4284,6 +4324,136 @@ button.blame-commit:hover {
 }
 .check-link {
   padding: 2px 4px;
+}
+
+/* GitHub issues and workflow runs, in the pull request cards' style. */
+.issue-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.issue-comments {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  margin-left: 8px;
+  vertical-align: middle;
+}
+.issue-labels {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: 9px;
+}
+.issue-labels li {
+  padding: 1px 7px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  color: var(--tone-9aa7bb);
+}
+.issue-comment {
+  padding: 0 14px 4px;
+}
+.issue-comment small {
+  margin-top: 4px;
+  color: var(--tone-8d9db6);
+}
+.issue-comment p {
+  margin: 4px 0 8px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.pr-detail .button-row {
+  flex-wrap: wrap;
+}
+.pr-detail .button-row button {
+  font-size: 11px;
+}
+.run-state {
+  display: inline-flex;
+  flex-shrink: 0;
+  color: var(--tone-7c8aa1);
+}
+.pr-title > .run-state {
+  margin-top: 2px;
+}
+.run-state.success {
+  color: var(--tone-8cc6a9);
+}
+.run-state.failure {
+  color: var(--tone-d6909d);
+}
+.run-state.pending {
+  color: var(--tone-d4b481);
+}
+.run-commit {
+  margin-left: auto;
+  letter-spacing: 0;
+}
+.run-jobs {
+  margin: 0;
+  padding: 0 10px 10px 14px;
+  list-style: none;
+  font-size: 11px;
+}
+.run-job {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-height: 26px;
+}
+.run-job button {
+  padding: 5px;
+}
+.run-jobs small {
+  margin: 0 0 6px 20px;
+  color: var(--tone-d6909d);
+  overflow-wrap: anywhere;
+}
+.modal.log-dialog {
+  width: min(1000px, calc(100vw - 48px));
+  max-width: none;
+}
+.log-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 8px 16px;
+  font-size: 11px;
+  color: var(--tone-8d9db6);
+}
+.log-lines {
+  height: min(620px, calc(100vh - 200px));
+  overflow: auto;
+  padding: 8px 0;
+  border-top: 1px solid var(--line);
+  background: var(--tone-131923);
+  font:
+    11px/18px 'Cascadia Code',
+    'SFMono-Regular',
+    Consolas,
+    monospace;
+}
+.log-lines > div {
+  padding: 0 16px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.log-lines .log-group {
+  font-weight: 600;
+  color: var(--accent);
+}
+.log-lines .log-error {
+  background: color-mix(in srgb, var(--tone-d6909d) 14%, transparent);
+  color: var(--tone-d6909d);
+}
+.log-lines .log-warning {
+  color: var(--tone-d4b481);
 }
 
 /* The current branch accepts dropped commits (cherry-pick) and branches (merge). */

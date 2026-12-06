@@ -36,6 +36,11 @@ const imageData =
   btoa(
     '<svg xmlns="http://www.w3.org/2000/svg" width="96" height="96"><rect x="8" y="8" width="80" height="80" rx="18" fill="#ad98ff"/></svg>',
   );
+const largerImageData =
+  'data:image/svg+xml;base64,' +
+  btoa(
+    `<svg xmlns="http://www.w3.org/2000/svg" width="128" height="96"><circle cx="64" cy="48" r="40" fill="#8cc6a9"/><!--${'x'.repeat(2000)}--></svg>`,
+  );
 
 const state = {
   historyCommits: null as Commit[] | null,
@@ -52,6 +57,52 @@ const state = {
   settings: JSON.parse(sessionStorage.getItem('fixtureSettings') || 'null') as Settings | null,
   saveSettingsError: false,
   saveSettingsDelay: 0,
+  issues: [
+    {
+      number: 12,
+      title: 'Gate B7 is stuck',
+      html_url: 'https://github.com/kitten/cat/issues/12',
+      body: 'The gate never opens.',
+      state: 'open',
+      state_reason: null as string | null,
+      user: { login: 'tabby-reviewer' },
+      labels: [{ name: 'bug' }],
+      comments: 1,
+      updated_at: '2026-12-04T12:00:00Z',
+    },
+  ],
+  issueWrites: [] as Record<string, unknown>[],
+  run: {
+    id: 20_000_000_001,
+    name: 'CI',
+    display_title: 'Open gate B7',
+    run_number: 41,
+    event: 'push',
+    head_branch: 'main',
+    head_sha: 'c'.repeat(40),
+    html_url: 'https://github.com/kitten/cat/actions/runs/20000000001',
+    created_at: '2026-12-04T12:00:00Z',
+    status: 'completed',
+    conclusion: 'failure' as string | null,
+  },
+  jobs: [
+    {
+      id: 1,
+      name: 'test',
+      status: 'completed',
+      conclusion: 'failure' as string | null,
+      steps: [{ name: 'Run npm test', number: 1, status: 'completed', conclusion: 'failure' }],
+    },
+    { id: 2, name: 'lint', status: 'completed', conclusion: 'success' as string | null, steps: [] },
+  ],
+  runWrites: [] as Record<string, unknown>[],
+  runError: '',
+  jobLog: {
+    text: '2026-12-04T12:00:00.0000000Z ##[group]Run npm test\n2026-12-04T12:00:01.0000000Z \u001b[31m1 failed\u001b[0m\n2026-12-04T12:00:02.0000000Z ##[error]Process completed with exit code 1.\n',
+    truncated: true,
+  },
+  /** Repository reads wait for this, so a test decides when a slow one ends. */
+  refreshHold: null as Promise<void> | null,
   refreshDelay: 0,
   activeRefreshReads: 0,
   maxRefreshReads: 0,
@@ -123,10 +174,11 @@ Object.assign(window, { __gitkittenTest: state, isTauri: true });
 mockIPC(
   async (command, args: Record<string, unknown> = {}) => {
     state.commands.push(command);
-    if (['repository', 'history'].includes(command) && state.refreshDelay) {
+    if (['repository', 'history'].includes(command) && (state.refreshDelay || state.refreshHold)) {
       state.activeRefreshReads++;
       state.maxRefreshReads = Math.max(state.maxRefreshReads, state.activeRefreshReads);
       await new Promise((resolve) => setTimeout(resolve, state.refreshDelay));
+      await state.refreshHold;
       state.activeRefreshReads--;
     }
     switch (command) {
@@ -252,7 +304,11 @@ mockIPC(
             text: '',
             binary: true,
             truncated: false,
-            image: { before: args.source === 'untracked' ? null : imageData, after: imageData },
+            image: {
+              before: args.source === 'untracked' ? null : imageData,
+              // The changed image is bigger, so its size difference can be checked.
+              after: args.source === 'untracked' ? imageData : largerImageData,
+            },
           };
         if (state.mode === 'hunks' && args.source === 'working')
           return { text: twoHunkPatch, binary: false, truncated: false };
@@ -450,6 +506,26 @@ mockIPC(
             updated_at: '2026-12-04T12:00:00Z',
             ...state.pull,
           };
+        if (args.resource === 'issues' || args.resource === 'issues_closed')
+          return [
+            ...state.issues.filter(
+              (issue) => issue.state === (args.resource === 'issues' ? 'open' : 'closed'),
+            ),
+            { ...state.issues[0], number: 7, title: 'A better flight board', pull_request: {} },
+          ];
+        if (args.resource === 'issue_comments')
+          return [
+            {
+              id: 1,
+              body: 'Only at gate B7.',
+              user: { login: 'tabby-reviewer' },
+              created_at: '2026-12-04T12:00:00Z',
+            },
+          ];
+        if (args.resource === 'runs')
+          return { total_count: 1, workflow_runs: [structuredClone(state.run)] };
+        if (args.resource === 'run_jobs')
+          return { total_count: 2, jobs: structuredClone(state.jobs) };
         if (args.resource === 'pull_files')
           return [
             {
@@ -473,6 +549,32 @@ mockIPC(
             updated_at: '2026-12-04T12:00:00Z',
           },
         ];
+      case 'github_issue': {
+        const request = args.request as Record<string, any>;
+        state.issueWrites.push(request);
+        if (request.action === 'comment')
+          return {
+            id: 2,
+            body: request.body,
+            user: { login: 'kitten-developer' },
+            created_at: '2026-12-05T12:00:00Z',
+          };
+        const existing = state.issues.find((issue) => issue.number === request.number);
+        const issue = {
+          ...(existing ?? { ...state.issues[0], number: 13, comments: 0, labels: [] }),
+          ...(request.action === 'create' ? { title: request.title, body: request.body } : {}),
+          state: request.action === 'close' ? 'closed' : 'open',
+          state_reason: request.reason ?? null,
+        };
+        state.issues = [issue, ...state.issues.filter((item) => item.number !== issue.number)];
+        return issue;
+      }
+      case 'github_run':
+        state.runWrites.push(args.request as Record<string, unknown>);
+        if (state.runError) throw { code: 'github_request', message: state.runError };
+        return null;
+      case 'github_job_log':
+        return state.jobLog;
       case 'github_pull': {
         const request = args.request as Record<string, unknown>;
         state.pullWrites.push({

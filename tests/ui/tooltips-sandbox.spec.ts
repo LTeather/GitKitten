@@ -10,6 +10,8 @@ test('tooltips across the app have no native title source', async ({ page }) => 
   await expect(page.getByRole('heading', { name: 'Commit history' })).toBeVisible();
   await noNativeTooltips(page);
   const row = page.locator('.change-item', { hasText: 'src/components/FlightBoard.tsx' });
+  // The icon map is a separate chunk, so the icon can arrive after the row.
+  await expect(row.locator('.file-icon img')).toBeVisible({ timeout: 20_000 });
   await checkTooltip(page, row.locator('.file-icon'), 'React TypeScript file');
   await page.screenshot({ path: 'test-results/tooltips-sandbox.png' });
   await checkTooltip(page, row.locator('.change-file'), 'src/components/FlightBoard.tsx');

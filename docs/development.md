@@ -553,8 +553,13 @@ package and run the frontend checks/build; the build includes its MIT licence in
 History loads in batches of 250, up to 50,000 commits. Search highlights the loaded
 prefix; Search all history makes a separate bounded query across repository history.
 Text diff previews are limited to 2 MB. Supported image previews are limited to
-10 MB per image; other binary content is not rendered. Non-UTF-8
-filenames on Unix are not supported; use Git directly for those paths.
+10 MB per image; other binary content is not rendered.
+
+File names that are not valid UTF-8 work on Linux, and are shown with escapes such as
+`café.txt`. `src-tauri/src/paths.rs` maps each invalid byte to a private-use
+character and back, so names survive the trip through the frontend. The path of the
+repository folder itself must be UTF-8. Windows cannot represent such names: they
+are listed in history there, but their diffs cannot be opened.
 
 File history uses a literal pathspec and follows renames from HEAD or the selected
 branch, subject to Git's rename detection. Blame is bounded

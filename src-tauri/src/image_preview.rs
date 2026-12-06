@@ -1,4 +1,5 @@
 use crate::git::{io_error, validate_oid, AppError, Diff, GitService, Result};
+use crate::paths;
 use base64::{engine::general_purpose::STANDARD, Engine};
 use serde::Serialize;
 use std::path::Path;
@@ -41,7 +42,7 @@ fn check_size(size: u64) -> Result<()> {
 }
 
 fn working(root: &Path, file: &str) -> Result<Option<Vec<u8>>> {
-    let path = root.join(file);
+    let path = paths::join(root, file);
     if !path.exists() {
         return Ok(None);
     }

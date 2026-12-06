@@ -1,4 +1,5 @@
 //! Git is invoked directly, never through a shell. All paths are literal pathspecs.
+use crate::paths;
 use serde::{Deserialize, Serialize};
 use std::{
     collections::HashMap,
@@ -96,10 +97,20 @@ impl GitService {
     ) -> Result<Vec<u8>> {
         let executable = self.executable.lock().map_err(io_error)?.clone();
         let mut command = Command::new(executable);
+        let arguments = args
+            .iter()
+            .map(|arg| paths::os(arg))
+            .collect::<Option<Vec<_>>>()
+            .ok_or_else(|| {
+                AppError::new(
+                    "unsupported_filename",
+                    "This file's name is not valid Unicode, which Windows does not support. Its changes can be viewed on Linux or macOS.",
+                )
+            })?;
         command
             .current_dir(cwd)
             .arg("--no-pager")
-            .args(args)
+            .args(arguments)
             .env("GIT_TERMINAL_PROMPT", "0")
             .env("GCM_INTERACTIVE", "never")
             .env("LC_ALL", "C")
@@ -401,7 +412,7 @@ impl GitService {
             root: root.to_string_lossy().into(),
             branch,
             files: {
-                let mut files = parse_status(&status)?;
+                let mut files = parse_status(&status);
                 self.add_working_line_stats(&root, &mut files);
                 large_files = self.large_files(&root, &files);
                 files
@@ -440,7 +451,7 @@ impl GitService {
                 continue;
             }
             counted += 1;
-            if let Some(lines) = count_lines(&root.join(&file.path)) {
+            if let Some(lines) = count_lines(&paths::join(root, &file.path)) {
                 file.additions = Some(lines);
                 file.deletions = Some(0);
             }
@@ -495,8 +506,8 @@ impl GitService {
             .iter()
             .skip(2)
             .take_while(|path| !path.is_empty())
-            .map(|path| decode_path(path))
-            .collect::<Result<Vec<_>>>()?;
+            .map(|path| paths::from_bytes(path))
+            .collect::<Vec<_>>();
         let count = paths.len();
         Ok(MergePreflight {
             head,
@@ -730,7 +741,7 @@ impl GitService {
                 .filter(|pair| pair.len() == 2 && !pair[1].is_empty())
             {
                 files.push(FileChange {
-                    path: decode_path(pair[1])?,
+                    path: paths::from_bytes(pair[1]),
                     original_path: None,
                     index: String::from_utf8_lossy(pair[0]).into(),
                     worktree: " ".into(),
@@ -898,7 +909,9 @@ impl GitService {
     pub fn blame(&self, path: &str, file: &str) -> Result<Blame> {
         validate_file_path(file)?;
         let root = self.root(path)?;
-        let size = std::fs::metadata(root.join(file)).map_err(io_error)?.len();
+        let size = std::fs::metadata(paths::join(&root, file))
+            .map_err(io_error)?
+            .len();
         if size > 2 * 1024 * 1024 {
             return Err(AppError::new(
                 "too_large",
@@ -934,7 +947,7 @@ impl GitService {
             .chunks(2)
             .filter(|f| f.len() == 2 && !f[1].is_empty())
             .map(|f| FileChange {
-                path: String::from_utf8_lossy(f[1]).into(),
+                path: paths::from_bytes(f[1]),
                 original_path: None,
                 index: String::from_utf8_lossy(f[0]).into(),
                 worktree: " ".into(),
@@ -998,7 +1011,7 @@ impl GitService {
             .filter(|pair| pair.len() == 2 && !pair[1].is_empty())
         {
             files.push(FileChange {
-                path: decode_path(pair[1])?,
+                path: paths::from_bytes(pair[1]),
                 original_path: None,
                 index: String::from_utf8_lossy(pair[0]).into(),
                 worktree: " ".into(),
@@ -1109,7 +1122,7 @@ impl GitService {
         let literal_file = format!(":(literal){file}");
         let bytes = match source {
             "untracked" => {
-                let target = std::fs::canonicalize(root.join(file)).map_err(io_error)?;
+                let target = std::fs::canonicalize(paths::join(&root, file)).map_err(io_error)?;
                 if !target.starts_with(&root) {
                     return Err(AppError::new(
                         "invalid_path",
@@ -1914,7 +1927,7 @@ impl GitService {
             .iter()
             .filter(|file| file.worktree != "D" && file.index != "D")
             .filter_map(|file| {
-                let size = std::fs::metadata(root.join(&file.path)).ok()?.len();
+                let size = std::fs::metadata(paths::join(root, &file.path)).ok()?.len();
                 (size > LARGE_FILE_WARNING).then(|| LargeFile {
                     path: file.path.clone(),
                     size,
@@ -2750,12 +2763,6 @@ pub struct Mutation {
     pub oids: Vec<String>,
 }
 
-fn decode_path(bytes: &[u8]) -> Result<String> {
-    std::str::from_utf8(bytes).map(str::to_owned).map_err(|_| {
-        AppError::new("unsupported_filename", "This repository contains a non-UTF-8 filename. Use Git directly for that file; GitKitten cannot safely address it.")
-    })
-}
-
 /// Untracked files counted per refresh, and the largest one read, keep refreshes cheap.
 const NEW_FILE_COUNT_LIMIT: usize = 500;
 const NEW_FILE_SIZE_LIMIT: u64 = 1024 * 1024;
@@ -2795,10 +2802,7 @@ fn parse_numstat(bytes: &[u8]) -> HashMap<String, Option<(u32, u32)>> {
             path
         };
         let count = |value: &[u8]| std::str::from_utf8(value).ok()?.parse::<u32>().ok();
-        stats.insert(
-            String::from_utf8_lossy(path).into_owned(),
-            count(added).zip(count(removed)),
-        );
+        stats.insert(paths::from_bytes(path), count(added).zip(count(removed)));
     }
     stats
 }
@@ -2812,7 +2816,7 @@ fn apply_line_stats(files: &mut [FileChange], stats: &HashMap<String, Option<(u3
     }
 }
 
-fn parse_status(bytes: &[u8]) -> Result<Vec<FileChange>> {
+fn parse_status(bytes: &[u8]) -> Vec<FileChange> {
     let mut entries = bytes.split(|b| *b == 0);
     let mut result = vec![];
     while let Some(entry) = entries.next() {
@@ -2821,12 +2825,12 @@ fn parse_status(bytes: &[u8]) -> Result<Vec<FileChange>> {
         }
         let rename = matches!(entry[0], b'R' | b'C') || matches!(entry[1], b'R' | b'C');
         let original_path = if rename {
-            entries.next().map(decode_path).transpose()?
+            entries.next().map(paths::from_bytes)
         } else {
             None
         };
         result.push(FileChange {
-            path: decode_path(&entry[3..])?,
+            path: paths::from_bytes(&entry[3..]),
             original_path,
             index: (entry[0] as char).to_string(),
             worktree: (entry[1] as char).to_string(),
@@ -2834,7 +2838,7 @@ fn parse_status(bytes: &[u8]) -> Result<Vec<FileChange>> {
             deletions: None,
         });
     }
-    Ok(result)
+    result
 }
 #[derive(Debug, Serialize)]
 pub struct BlameCommit {
@@ -3546,13 +3550,14 @@ mod tests {
     #[test]
     fn nul_status_preserves_names_and_renames() {
         let files =
-            parse_status(b"R  new\nname\0old name\0?? kitten \xf0\x9f\x90\x88\0UU conflict\0")
-                .unwrap();
+            parse_status(b"R  new\nname\0old name\0?? kitten \xf0\x9f\x90\x88\0UU conflict\0");
         assert_eq!(files.len(), 3);
         assert_eq!(files[0].path, "new\nname");
         assert_eq!(files[0].original_path.as_deref(), Some("old name"));
         assert!(files[2].conflicted());
-        assert!(parse_status(b"?? invalid-\xff\0").is_err());
+        let odd = parse_status(b"?? invalid-\xff\0?? plain\0");
+        assert_eq!(paths::bytes(&odd[0].path), b"invalid-\xff");
+        assert_eq!(odd[1].path, "plain");
     }
     #[test]
     fn numstat_parses_counts_renames_and_binary_files() {
@@ -4259,7 +4264,7 @@ b
         git.mutate(path, request("revert", Some(&head), &[]))
             .unwrap();
         assert!(!dir.path().join("dog").exists());
-        assert!(git.history(path, 1, None, None).unwrap()[0]
+        assert!(git.history(path, 1, Some("HEAD"), None).unwrap()[0]
             .subject
             .starts_with("Revert"));
 
@@ -5908,6 +5913,89 @@ b
         assert!(snapshot.bisect.is_none());
         assert_eq!(snapshot.branch, "main");
     }
+    /// History holding such a name opens on every system, including Windows.
+    #[test]
+    fn lists_commits_with_file_names_that_are_not_utf8() {
+        let (dir, git) = repo();
+        let input = |args: &[&str], data: &[u8]| {
+            let output = git.run_with_input(dir.path(), args, data).unwrap();
+            String::from_utf8(output).unwrap().trim().to_owned()
+        };
+        let blob = input(&["hash-object", "-w", "--stdin"], b"meow\n");
+        let mut entry = format!("100644 blob {blob}\tcaf").into_bytes();
+        entry.extend(b"\xE9.txt\0");
+        let tree = input(&["mktree", "-z"], &entry);
+        let commit = git
+            .text(dir.path(), &["commit-tree", "-m", "odd name", &tree])
+            .unwrap();
+        let path = dir.path().to_str().unwrap();
+        let details = git.details(path, &commit).unwrap();
+        assert_eq!(paths::bytes(&details.files[0].path), b"caf\xE9.txt");
+        assert_eq!(details.files[0].additions, Some(1));
+        let diff = git.diff(path, &details.files[0].path, "commit", Some(&commit));
+        if cfg!(unix) {
+            assert!(diff.unwrap().text.contains("+meow"));
+        } else {
+            assert_eq!(diff.err().unwrap().code, "unsupported_filename");
+        }
+    }
+
+    /// Linux file names are bytes: every working-file action must address them.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn works_with_files_whose_names_are_not_utf8() {
+        let (dir, git) = repo();
+        git.run(dir.path(), &["config", "core.quotePath", "false"])
+            .unwrap();
+        let root = git.root(dir.path().to_str().unwrap()).unwrap();
+        let path = root.to_str().unwrap();
+        let file = paths::from_bytes(b"d\xFFr/caf\xE9.txt");
+        let disk = paths::join(&root, &file);
+        std::fs::create_dir(disk.parent().unwrap()).unwrap();
+        let lines = |first: &str, last: &str| format!("{first}\n{}{last}\n", "same\n".repeat(20));
+        std::fs::write(&disk, lines("one", "two")).unwrap();
+
+        let names = || -> Vec<String> {
+            let files = git.snapshot(path).unwrap().files;
+            files.into_iter().map(|file| file.path).collect()
+        };
+        assert_eq!(names(), [file.clone()]);
+        assert_eq!(git.snapshot(path).unwrap().files[0].additions, Some(22));
+        let preview = git.diff(path, &file, "untracked", None).unwrap();
+        assert!(preview.text.contains("one"));
+        git.mutate(path, request("commit_selected", Some("add"), &[&file]))
+            .unwrap();
+        assert!(names().is_empty());
+
+        // Commit the first hunk only, then discard the second.
+        std::fs::write(&disk, lines("ONE", "TWO")).unwrap();
+        let diff = git.diff(path, &file, "working", None).unwrap().text;
+        let (_, hunks) = crate::selected_commit::split_hunks(&diff);
+        assert_eq!(hunks.len(), 2);
+        let mut partial = request("commit_selected", Some("part"), &[&file]);
+        partial.hunks = vec![crate::selected_commit::HunkExclusion {
+            path: file.clone(),
+            exclude: vec![hunks[1].clone()],
+            lines: vec![],
+        }];
+        git.mutate(path, partial).unwrap();
+        assert_eq!(names(), [file.clone()]);
+        git.mutate(path, request("discard_file", None, &[&file]))
+            .unwrap();
+        assert_eq!(std::fs::read_to_string(&disk).unwrap(), lines("ONE", "two"));
+        assert_eq!(git.blame(path, &file).unwrap().lines.len(), 22);
+        assert_eq!(git.history(path, 10, None, Some(&file)).unwrap().len(), 2);
+
+        // Ignoring writes the name's real bytes.
+        let other = paths::from_bytes(b"log\xE9");
+        std::fs::write(paths::join(&root, &other), "x").unwrap();
+        git.mutate(path, request("ignore_file", None, &[&other]))
+            .unwrap();
+        assert_eq!(names(), [".gitignore"]);
+        let ignored = std::fs::read(root.join(".gitignore")).unwrap();
+        assert_eq!(ignored, b"/log\xE9\n");
+    }
+
     #[test]
     fn discarded_files_go_to_the_trash() {
         let (dir, git) = repo();

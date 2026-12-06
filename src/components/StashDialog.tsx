@@ -7,6 +7,7 @@ import { FileIcon } from './FileIcon';
 import { FileStatusIcon } from './FileStatusIcon';
 import { LineCounts, totalLines } from './LineCounts';
 import { DiffViewer } from './DiffViewer';
+import { displayPath } from '../paths';
 
 interface Props {
   path: string;
@@ -159,7 +160,7 @@ export function StashDialog({
               onClick={() => setFilePath(change.path)}
             >
               <FileIcon path={change.path} />
-              <span>{change.path}</span>
+              <span>{displayPath(change.path)}</span>
               <LineCounts additions={change.additions} deletions={change.deletions} />
               <FileStatusIcon file={change} />
             </button>

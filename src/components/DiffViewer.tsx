@@ -9,6 +9,7 @@ import { highlightDiff, highlightSource } from '../syntax';
 import { SyntaxTokens } from './SyntaxTokens';
 import { ImageComparison } from './ImageComparison';
 import { SourcePreview } from './SourcePreview';
+import { displayPath } from '../paths';
 
 /** Hunk and line commit choices, offered for working changes that can be split. */
 export interface HunkChoice {
@@ -315,7 +316,7 @@ export function DiffViewer({
     <section className="diff-viewer" aria-label="File diff">
       <div className="diff-heading">
         <div>
-          <strong>{selection.file.path}</strong>
+          <strong>{displayPath(selection.file.path)}</strong>
           <span className="diff-subtitle">
             {selection.source === 'commit'
               ? 'Committed changes'

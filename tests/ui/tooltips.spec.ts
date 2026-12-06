@@ -38,6 +38,7 @@ async function tooltipArea(page: import('@playwright/test').Page) {
 test('file type and status icons explain themselves on hover', async ({ page }) => {
   await openWorkspace(page);
   const row = page.locator('.change-item', { hasText: 'README.md' });
+  await expect(row.locator('.file-icon img')).toBeVisible({ timeout: 20_000 });
   await row.locator('.file-icon').hover();
   await expect(page.getByRole('tooltip')).toHaveText('Readme file');
   await row.locator('.change-status').hover();
@@ -58,6 +59,7 @@ test('nested icon tooltips never inherit a native filename tooltip, including af
   await openWorkspace(page);
   const row = page.locator('.change-item', { hasText: 'src/components/FlightBoard.tsx' });
   const icon = row.locator('.file-icon');
+  await expect(icon.locator('img')).toBeVisible({ timeout: 20_000 });
   await icon.hover();
   await expect(page.getByRole('tooltip')).toHaveText('React TypeScript file');
   await expect(page.locator('[title], svg title')).toHaveCount(0);
@@ -92,4 +94,19 @@ test('diff controls and disabled menu explanations use only custom tooltips', as
     .hover();
   await expect(page.getByRole('tooltip')).toHaveText('This file is in the repository root.');
   await expect(page.locator('[title], svg title')).toHaveCount(0);
+});
+
+test('an icon hovered before its type is known explains itself once it is', async ({ page }) => {
+  let load = () => {};
+  const ready = new Promise<void>((resolve) => (load = resolve));
+  await page.route(/gitkitten-file-icons/, async (route) => {
+    await ready;
+    await route.continue();
+  });
+  await openWorkspace(page);
+  const icon = page.locator('.change-item', { hasText: 'README.md' }).locator('.file-icon');
+  await icon.hover();
+  await expect(icon).not.toHaveAttribute('data-tooltip');
+  load();
+  await expect(page.getByRole('tooltip')).toHaveText('Readme file');
 });

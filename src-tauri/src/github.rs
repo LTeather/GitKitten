@@ -250,10 +250,16 @@ async fn read_response(response: reqwest::Response) -> Result<Value> {
     ) {
         return Err(AppError::new("github_rate_limit", message));
     }
-    let value: Value = response
-        .json()
+    let body = response
+        .bytes()
         .await
         .map_err(|e| AppError::new("github_response", e))?;
+    // Some writes, such as re-running a workflow, can answer without a body.
+    if status.is_success() && body.is_empty() {
+        return Ok(Value::Null);
+    }
+    let value: Value =
+        serde_json::from_slice(&body).map_err(|e| AppError::new("github_response", e))?;
     if !status.is_success() {
         let message = value["message"].as_str().unwrap_or("GitHub request failed");
         let code = match status.as_u16() {
@@ -367,7 +373,7 @@ impl GitHub {
         page: u32,
         owner: Option<&str>,
         repo: Option<&str>,
-        number: Option<u32>,
+        number: Option<u64>,
     ) -> Result<Value> {
         let path = read_path(resource, page, owner, repo, number)?;
         let mut value = self
@@ -570,10 +576,74 @@ impl GitHub {
         .await
     }
 
+    /// Create, comment on, close or reopen an issue.
+    pub async fn write_issue(&self, owner: &str, repo: &str, action: IssueAction) -> Result<Value> {
+        let (method, path, body) = issue_plan(owner, repo, &action)?;
+        self.send(
+            client()
+                .request(method, format!("{}{path}", api_base(&host())))
+                .json(&body),
+        )
+        .await
+    }
+
+    /// Re-run or cancel a workflow run.
+    pub async fn write_run(&self, owner: &str, repo: &str, action: RunAction) -> Result<Value> {
+        let path = run_path(owner, repo, &action)?;
+        self.send(client().post(format!("{}{path}", api_base(&host()))))
+            .await
+    }
+
+    /// The end of one job's log, where a failure is reported. GitHub redirects
+    /// to a short-lived download on another host; the HTTP client drops the
+    /// account's token when it follows a redirect to a different host.
+    pub async fn job_log(&self, owner: &str, repo: &str, job: u64) -> Result<JobLog> {
+        let path = job_log_path(owner, repo, job)?;
+        let request = client()
+            .get(format!("{}{path}", api_base(&host())))
+            .timeout(std::time::Duration::from_secs(120));
+        let mut response = self.send_raw(request).await?;
+        match response.status().as_u16() {
+            200 => {}
+            404 => {
+                return Err(AppError::new(
+                    "github_log",
+                    "This job has no log yet. Try again when it has finished.",
+                ))
+            }
+            410 => {
+                return Err(AppError::new(
+                    "github_log",
+                    "GitHub no longer keeps this job's log.",
+                ))
+            }
+            _ => {
+                read_response(response).await?;
+                return Err(AppError::new(
+                    "github_log",
+                    "GitHub did not return this job's log.",
+                ));
+            }
+        }
+        let mut tail = LogTail::default();
+        while let Some(chunk) = response
+            .chunk()
+            .await
+            .map_err(|e| AppError::new("network", e))?
+        {
+            tail.push(&chunk)?;
+        }
+        Ok(tail.finish())
+    }
+
+    async fn send(&self, request: reqwest::RequestBuilder) -> Result<Value> {
+        read_response(self.send_raw(request).await?).await
+    }
+
     /// Send an API request, renewing the access token first when it is about
     /// to expire. A 401 means GitHub did not act on the request, so it is
     /// retried once after renewing, which also covers a wrong system clock.
-    async fn send(&self, request: reqwest::RequestBuilder) -> Result<Value> {
+    async fn send_raw(&self, request: reqwest::RequestBuilder) -> Result<reqwest::Response> {
         let mut credential = load()?;
         if credential.due(now()) {
             credential = self.renew(&credential).await?;
@@ -583,10 +653,10 @@ impl GitHub {
         if response.status() == reqwest::StatusCode::UNAUTHORIZED && credential.renewable() {
             if let Some(retry) = retry {
                 let renewed = self.renew(&credential).await?;
-                return read_response(authorized(retry, &renewed.access_token).await?).await;
+                return authorized(retry, &renewed.access_token).await;
             }
         }
-        read_response(response).await
+        Ok(response)
     }
 
     /// Exchange `stale`'s refresh token for a new token pair. Runs one at a
@@ -649,10 +719,13 @@ fn repo_path(owner: Option<&str>, repo: Option<&str>) -> Result<String> {
     }
     Ok(format!("/repos/{owner}/{repo}"))
 }
-fn pull_number(number: Option<u32>) -> Result<u32> {
+fn pull_number(number: Option<u64>) -> Result<u64> {
+    positive(number, "Choose a pull request.")
+}
+fn positive(number: Option<u64>, message: &str) -> Result<u64> {
     number
         .filter(|number| *number > 0)
-        .ok_or_else(|| AppError::new("invalid_request", "Choose a pull request."))
+        .ok_or_else(|| AppError::new("invalid_request", message))
 }
 
 fn read_path(
@@ -660,7 +733,8 @@ fn read_path(
     page: u32,
     owner: Option<&str>,
     repo: Option<&str>,
-    number: Option<u32>,
+    // Workflow run IDs do not fit in 32 bits.
+    number: Option<u64>,
 ) -> Result<String> {
     let page = page.clamp(1, 10000);
     Ok(match resource {
@@ -681,6 +755,35 @@ fn read_path(
             "{}/pulls/{}/comments?per_page=100&page={page}",
             repo_path(owner, repo)?,
             pull_number(number)?
+        ),
+        // GitHub lists pull requests as issues too; the frontend leaves them out.
+        "issues" | "issues_closed" => format!(
+            "{}/issues?state={}&sort=updated&per_page=50&page={page}",
+            repo_path(owner, repo)?,
+            if resource == "issues" {
+                "open"
+            } else {
+                "closed"
+            }
+        ),
+        "issue" => format!(
+            "{}/issues/{}",
+            repo_path(owner, repo)?,
+            positive(number, "Choose an issue.")?
+        ),
+        "issue_comments" => format!(
+            "{}/issues/{}/comments?per_page=100&page={page}",
+            repo_path(owner, repo)?,
+            positive(number, "Choose an issue.")?
+        ),
+        "runs" => format!(
+            "{}/actions/runs?per_page=50&page={page}",
+            repo_path(owner, repo)?
+        ),
+        "run_jobs" => format!(
+            "{}/actions/runs/{}/jobs?filter=latest&per_page=100&page={page}",
+            repo_path(owner, repo)?,
+            positive(number, "Choose a workflow run.")?
         ),
         _ => {
             return Err(AppError::new(
@@ -921,7 +1024,7 @@ fn write_plan(
             event,
             body,
         } => {
-            let number = pull_number(Some(*number))?;
+            let number = pull_number(Some(u64::from(*number)))?;
             if !matches!(event.as_str(), "APPROVE" | "COMMENT" | "REQUEST_CHANGES") {
                 return invalid("Choose approve, comment or request changes.");
             }
@@ -942,7 +1045,7 @@ fn write_plan(
             method,
             sha,
         } => {
-            let number = pull_number(Some(*number))?;
+            let number = pull_number(Some(u64::from(*number)))?;
             if !matches!(method.as_str(), "merge" | "squash" | "rebase") {
                 return invalid("Choose merge, squash or rebase.");
             }
@@ -964,7 +1067,7 @@ fn write_plan(
             line,
             side,
         } => {
-            let number = pull_number(Some(*number))?;
+            let number = pull_number(Some(u64::from(*number)))?;
             if body.trim().is_empty() {
                 return invalid("Write a comment first.");
             }
@@ -996,6 +1099,156 @@ fn write_plan(
                 format!("{base_path}/pulls/{number}/comments"),
                 json!({"body":body,"commit_id":sha,"path":path,"line":line,"side":side}),
             ))
+        }
+    }
+}
+
+/// The issue writes GitKitten can send; never a general API proxy.
+#[derive(Deserialize)]
+#[serde(tag = "action", rename_all = "snake_case")]
+pub enum IssueAction {
+    Create { title: String, body: String },
+    Comment { number: u64, body: String },
+    Close { number: u64, reason: String },
+    Reopen { number: u64 },
+}
+
+fn issue_plan(
+    owner: &str,
+    repo: &str,
+    action: &IssueAction,
+) -> Result<(reqwest::Method, String, Value)> {
+    let issues = format!("{}/issues", repo_path(Some(owner), Some(repo))?);
+    let invalid = |message: &str| Err(AppError::new("invalid_request", message));
+    let chosen = |number: &u64| positive(Some(*number), "Choose an issue.");
+    match action {
+        IssueAction::Create { title, body } => {
+            let title = title.trim();
+            if title.is_empty() || title.chars().count() > 256 {
+                return invalid("Enter a title of up to 256 characters.");
+            }
+            if body.chars().count() > BODY_LIMIT {
+                return invalid("The description is too long for GitHub.");
+            }
+            Ok((
+                reqwest::Method::POST,
+                issues,
+                json!({"title":title,"body":body}),
+            ))
+        }
+        IssueAction::Comment { number, body } => {
+            let number = chosen(number)?;
+            if body.trim().is_empty() {
+                return invalid("Write a comment first.");
+            }
+            if body.chars().count() > BODY_LIMIT {
+                return invalid("The comment is too long for GitHub.");
+            }
+            Ok((
+                reqwest::Method::POST,
+                format!("{issues}/{number}/comments"),
+                json!({"body":body}),
+            ))
+        }
+        IssueAction::Close { number, reason } => {
+            let number = chosen(number)?;
+            if !matches!(reason.as_str(), "completed" | "not_planned") {
+                return invalid("Choose why the issue is closed.");
+            }
+            Ok((
+                reqwest::Method::PATCH,
+                format!("{issues}/{number}"),
+                json!({"state":"closed","state_reason":reason}),
+            ))
+        }
+        IssueAction::Reopen { number } => Ok((
+            reqwest::Method::PATCH,
+            format!("{issues}/{}", chosen(number)?),
+            json!({"state":"open"}),
+        )),
+    }
+}
+
+/// The GitHub Actions writes GitKitten can send.
+#[derive(Deserialize)]
+#[serde(tag = "action", rename_all = "snake_case")]
+pub enum RunAction {
+    Rerun { run: u64 },
+    RerunFailed { run: u64 },
+    RerunJob { job: u64 },
+    Cancel { run: u64 },
+}
+
+fn run_path(owner: &str, repo: &str, action: &RunAction) -> Result<String> {
+    let actions = format!("{}/actions", repo_path(Some(owner), Some(repo))?);
+    let chosen = |run: &u64| positive(Some(*run), "Choose a workflow run.");
+    Ok(match action {
+        RunAction::Rerun { run } => format!("{actions}/runs/{}/rerun", chosen(run)?),
+        RunAction::RerunFailed { run } => {
+            format!("{actions}/runs/{}/rerun-failed-jobs", chosen(run)?)
+        }
+        RunAction::RerunJob { job } => format!(
+            "{actions}/jobs/{}/rerun",
+            positive(Some(*job), "Choose a job.")?
+        ),
+        RunAction::Cancel { run } => format!("{actions}/runs/{}/cancel", chosen(run)?),
+    })
+}
+
+fn job_log_path(owner: &str, repo: &str, job: u64) -> Result<String> {
+    Ok(format!(
+        "{}/actions/jobs/{}/logs",
+        repo_path(Some(owner), Some(repo))?,
+        positive(Some(job), "Choose a job.")?
+    ))
+}
+
+/// The end of a job's log; `truncated` when earlier lines were left out.
+#[derive(Debug, Serialize, PartialEq)]
+pub struct JobLog {
+    text: String,
+    truncated: bool,
+}
+
+const LOG_LIMIT: usize = 512 * 1024;
+const LOG_DOWNLOAD_LIMIT: usize = 64 * 1024 * 1024;
+
+/// Keeps only the last [`LOG_LIMIT`] bytes while a log of any length streams by.
+#[derive(Default)]
+struct LogTail {
+    bytes: Vec<u8>,
+    total: usize,
+}
+impl LogTail {
+    fn push(&mut self, chunk: &[u8]) -> Result<()> {
+        self.total += chunk.len();
+        if self.total > LOG_DOWNLOAD_LIMIT {
+            return Err(AppError::new(
+                "github_log",
+                "This log is too large to show here. Open the run on GitHub instead.",
+            ));
+        }
+        self.bytes.extend_from_slice(chunk);
+        // Trim in batches, so a long log is not shifted on every chunk.
+        if self.bytes.len() > LOG_LIMIT * 2 {
+            self.bytes.drain(..self.bytes.len() - LOG_LIMIT);
+        }
+        Ok(())
+    }
+    fn finish(mut self) -> JobLog {
+        let truncated = self.total > LOG_LIMIT;
+        if truncated {
+            self.bytes
+                .drain(..self.bytes.len().saturating_sub(LOG_LIMIT));
+            // Start at a whole line.
+            if let Some(end) = self.bytes.iter().position(|byte| *byte == b'\n') {
+                self.bytes.drain(..=end);
+            }
+        }
+        let text = String::from_utf8_lossy(&self.bytes);
+        JobLog {
+            text: text.trim_start_matches('\u{feff}').to_owned(),
+            truncated,
         }
     }
 }
@@ -1137,7 +1390,134 @@ mod tests {
         assert!(read_path("pull", 1, Some("cat"), Some("kitten"), None).is_err());
         assert!(read_path("pull", 1, Some("cat"), Some("kitten"), Some(0)).is_err());
         assert!(read_path("pull", 1, Some("../x"), Some("kitten"), Some(1)).is_err());
-        assert!(read_path("issues", 1, Some("cat"), Some("kitten"), None).is_err());
+        assert!(read_path("secrets", 1, Some("cat"), Some("kitten"), None).is_err());
+    }
+
+    #[test]
+    fn issue_and_workflow_reads_are_scoped() {
+        let read = |resource: &str, number| {
+            read_path(resource, 2, Some("cat"), Some("kitten"), number).map_err(|error| error.code)
+        };
+        assert_eq!(
+            read("issues", None).unwrap(),
+            "/repos/cat/kitten/issues?state=open&sort=updated&per_page=50&page=2"
+        );
+        assert!(read("issues_closed", None)
+            .unwrap()
+            .contains("state=closed"));
+        assert_eq!(
+            read("issue", Some(9)).unwrap(),
+            "/repos/cat/kitten/issues/9"
+        );
+        assert_eq!(
+            read("issue_comments", Some(9)).unwrap(),
+            "/repos/cat/kitten/issues/9/comments?per_page=100&page=2"
+        );
+        assert_eq!(
+            read("runs", None).unwrap(),
+            "/repos/cat/kitten/actions/runs?per_page=50&page=2"
+        );
+        // Run IDs are larger than 32 bits.
+        assert!(read("run_jobs", Some(17_000_000_000))
+            .unwrap()
+            .starts_with("/repos/cat/kitten/actions/runs/17000000000/jobs?"));
+        for resource in ["issue", "issue_comments", "run_jobs"] {
+            assert!(read(resource, None).is_err());
+            assert!(read(resource, Some(0)).is_err());
+        }
+        assert_eq!(
+            job_log_path("cat", "kitten", 5).unwrap(),
+            "/repos/cat/kitten/actions/jobs/5/logs"
+        );
+        assert!(job_log_path("cat", "..", 5).is_err());
+        assert!(job_log_path("cat", "kitten", 0).is_err());
+    }
+
+    #[test]
+    fn issue_and_workflow_writes_build_exact_requests() {
+        let issue = |value: Value| {
+            issue_plan(
+                "cat",
+                "kitten",
+                &serde_json::from_value::<IssueAction>(value).unwrap(),
+            )
+        };
+        let (method, path, body) =
+            issue(json!({"action":"create","title":" Gate B7 ","body":"Stuck"})).unwrap();
+        assert_eq!(method, reqwest::Method::POST);
+        assert_eq!(path, "/repos/cat/kitten/issues");
+        assert_eq!(body, json!({"title":"Gate B7","body":"Stuck"}));
+        let (_, path, body) =
+            issue(json!({"action":"comment","number":9,"body":"Same here"})).unwrap();
+        assert_eq!(path, "/repos/cat/kitten/issues/9/comments");
+        assert_eq!(body, json!({"body":"Same here"}));
+        let (method, path, body) =
+            issue(json!({"action":"close","number":9,"reason":"not_planned"})).unwrap();
+        assert_eq!(method, reqwest::Method::PATCH);
+        assert_eq!(path, "/repos/cat/kitten/issues/9");
+        assert_eq!(body, json!({"state":"closed","state_reason":"not_planned"}));
+        let (_, _, body) = issue(json!({"action":"reopen","number":9})).unwrap();
+        assert_eq!(body, json!({"state":"open"}));
+        for invalid in [
+            json!({"action":"create","title":" ","body":""}),
+            json!({"action":"create","title":"x".repeat(257),"body":""}),
+            json!({"action":"comment","number":9,"body":"  "}),
+            json!({"action":"comment","number":0,"body":"Hi"}),
+            json!({"action":"close","number":9,"reason":"bored"}),
+            json!({"action":"reopen","number":0}),
+        ] {
+            assert!(issue(invalid).is_err());
+        }
+
+        let run = |value: Value| {
+            run_path(
+                "cat",
+                "kitten",
+                &serde_json::from_value::<RunAction>(value).unwrap(),
+            )
+        };
+        for (request, path) in [
+            (json!({"action":"rerun","run":7}), "runs/7/rerun"),
+            (
+                json!({"action":"rerun_failed","run":7}),
+                "runs/7/rerun-failed-jobs",
+            ),
+            (json!({"action":"rerun_job","job":8}), "jobs/8/rerun"),
+            (json!({"action":"cancel","run":7}), "runs/7/cancel"),
+        ] {
+            assert_eq!(
+                run(request).unwrap(),
+                format!("/repos/cat/kitten/actions/{path}")
+            );
+        }
+        assert!(run(json!({"action":"rerun","run":0})).is_err());
+        assert!(serde_json::from_value::<RunAction>(json!({"action":"delete","run":7})).is_err());
+    }
+
+    #[test]
+    fn job_logs_keep_whole_lines_from_the_end() {
+        let mut small = LogTail::default();
+        small.push("\u{feff}one\n".as_bytes()).unwrap();
+        small.push(b"two\n").unwrap();
+        assert_eq!(
+            small.finish(),
+            JobLog {
+                text: "one\ntwo\n".into(),
+                truncated: false
+            }
+        );
+        let mut long = LogTail::default();
+        for number in 0..200_000 {
+            long.push(format!("line {number}\n").as_bytes()).unwrap();
+        }
+        let log = long.finish();
+        assert!(log.truncated);
+        assert!(log.text.len() <= LOG_LIMIT);
+        assert!(log.text.starts_with("line "));
+        assert!(log.text.ends_with("line 199999\n"));
+        let mut huge = LogTail::default();
+        let block = vec![b'x'; 1024 * 1024];
+        assert!((0..65).any(|_| huge.push(&block).is_err()));
     }
 
     #[test]

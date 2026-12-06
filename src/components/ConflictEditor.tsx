@@ -16,6 +16,7 @@ import { LineCounts } from './LineCounts';
 import { correspondingLine, rangeStarts, type CodeScroll } from '../mergeNavigation';
 import { mergeTextRanges, type TextRange } from '../wordDiff';
 import { Spinner } from './Spinner';
+import { displayPath } from '../paths';
 
 interface Props {
   path: string;
@@ -205,10 +206,10 @@ export function ConflictEditor({ path, busy, load, onMutate, onConfirm, onClose 
     const exists = side === 'ours' ? file?.ours : file?.theirs;
     const name = side === 'ours' ? 'current' : 'incoming';
     onConfirm(
-      exists ? `Keep the ${name} version?` : `Delete ${path}?`,
+      exists ? `Keep the ${name} version?` : `Delete ${displayPath(path)}?`,
       exists
-        ? `Replace ${path} with the whole ${name} version and mark it resolved? Edits made to the file during this conflict are discarded.`
-        : `The ${name} side deleted ${path}. Remove it and mark the conflict resolved?`,
+        ? `Replace ${displayPath(path)} with the whole ${name} version and mark it resolved? Edits made to the file during this conflict are discarded.`
+        : `The ${name} side deleted ${displayPath(path)}. Remove it and mark the conflict resolved?`,
       { action: 'conflict_take', value: side, paths: [path] },
     );
   }
@@ -218,7 +219,7 @@ export function ConflictEditor({ path, busy, load, onMutate, onConfirm, onClose 
       <div className="diff-heading">
         <div className="conflict-file-heading">
           <div className="conflict-file-topline">
-            <strong className="conflict-file-name">{path}</strong>
+            <strong className="conflict-file-name">{displayPath(path)}</strong>
           </div>
           <span>
             {!file
@@ -371,7 +372,7 @@ export function ConflictEditor({ path, busy, load, onMutate, onConfirm, onClose 
             <CodeEditor
               id="merge-result"
               path={path}
-              label={`Resolved contents of ${path}`}
+              label={`Resolved contents of ${displayPath(path)}`}
               value={result ?? ''}
               disabled={disabled}
               lineMarks={resultMarks}
@@ -397,7 +398,7 @@ export function ConflictEditor({ path, busy, load, onMutate, onConfirm, onClose 
             )}
             <CodeEditor
               path={path}
-              label={`Resolved contents of ${path}`}
+              label={`Resolved contents of ${displayPath(path)}`}
               value={manual}
               disabled={disabled}
               lineMarks={resultMarks}

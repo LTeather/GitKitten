@@ -1,0 +1,411 @@
+import { useEffect, useMemo, useRef, useState } from 'react';
+import {
+  CircleCheck,
+  CircleDashed,
+  CircleMinus,
+  CircleX,
+  Copy,
+  ExternalLink,
+  RotateCw,
+  ScrollText,
+} from 'lucide-react';
+import { api } from '../api';
+import type { GitHubRemote } from '../github';
+import {
+  logLines,
+  progressLabel,
+  progressState,
+  type JobLog,
+  type RunAction,
+  type WorkflowJob,
+  type WorkflowRun,
+} from '../issues';
+import { errorMessage } from '../types';
+import { Modal } from './Modal';
+import { Pagination } from './Pagination';
+import { Spinner } from './Spinner';
+import { useToast } from './Toasts';
+
+interface Props {
+  remote: GitHubRemote;
+  /** Changes when the panel's refresh button is used. */
+  generation: number;
+  onError: (message: string) => void;
+  onSettings: () => void;
+}
+
+/** How often unfinished runs are checked again while this tab is open. */
+const POLL = 10_000;
+
+function StateIcon({
+  item,
+  size = 13,
+}: {
+  item: { status: string | null; conclusion: string | null };
+  size?: number;
+}) {
+  const state = progressState(item);
+  const Icon = {
+    success: CircleCheck,
+    failure: CircleX,
+    pending: CircleDashed,
+    neutral: CircleMinus,
+    skipped: CircleMinus,
+  }[state];
+  return (
+    <span className={`run-state ${state}`} role="img" aria-label={progressLabel(item)}>
+      <Icon size={size} aria-hidden="true" />
+    </span>
+  );
+}
+
+/** Recent workflow runs: their jobs and logs, and re-running or cancelling them. */
+export function ActionsPanel({ remote, generation, onError, onSettings }: Props) {
+  const [page, setPage] = useState(1);
+  const [runs, setRuns] = useState<WorkflowRun[]>([]);
+  const [more, setMore] = useState(false);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState('');
+  const [selected, setSelected] = useState<number | null>(null);
+  // Counts background checks, so an open run reloads its jobs too.
+  const [poll, setPoll] = useState(0);
+  const { owner, repo } = remote;
+  const shown = useRef('');
+
+  useEffect(() => {
+    let current = true;
+    const view = `${owner}/${repo}/${page}/${generation}`;
+    const background = shown.current === view;
+    shown.current = view;
+    if (!background) {
+      setLoading(true);
+      setError('');
+    }
+    void api
+      .github<{ workflow_runs: WorkflowRun[] }>('runs', page, owner, repo)
+      .then(({ workflow_runs }) => {
+        if (!current) return;
+        setRuns(workflow_runs);
+        setMore(workflow_runs.length >= 50);
+        setError('');
+      })
+      .catch((error) => {
+        // A failed background check keeps the runs already shown.
+        if (!current || background) return;
+        setRuns([]);
+        setMore(false);
+        setError(errorMessage(error));
+      })
+      .finally(() => current && setLoading(false));
+    return () => {
+      current = false;
+    };
+  }, [owner, repo, page, generation, poll]);
+
+  const unfinished = runs.some((run) => run.status !== 'completed');
+  useEffect(() => {
+    if (!unfinished) return;
+    const timer = setInterval(() => {
+      if (!document.hidden) setPoll((value) => value + 1);
+    }, POLL);
+    return () => clearInterval(timer);
+  }, [unfinished]);
+
+  return (
+    <>
+      {error && (
+        <div className="notice error" role="alert">
+          <p>{error}</p>
+          <button onClick={onSettings}>GitHub settings</button>
+        </div>
+      )}
+      {loading && !runs.length && <p className="subtle-empty">Loading workflow runs…</p>}
+      {runs.map((run) => {
+        const open = selected === run.id;
+        return (
+          <article className={`github-card ${open ? 'expanded' : ''}`} key={run.id}>
+            <button
+              className="pr-title"
+              aria-expanded={open}
+              onClick={() => setSelected(open ? null : run.id)}
+            >
+              <StateIcon item={run} size={16} />
+              <strong>{run.display_title}</strong>
+            </button>
+            <p>
+              {run.name ?? 'Workflow'} #{run.run_number} · {run.head_branch ?? run.event} ·{' '}
+              {new Date(run.created_at).toLocaleDateString()} · {progressLabel(run)}
+            </p>
+            {open && (
+              <RunDetail
+                remote={remote}
+                run={run}
+                generation={generation + poll}
+                onError={onError}
+                // GitHub takes a moment to report the new state; polling then follows it.
+                onStarted={() =>
+                  setRuns((list) =>
+                    list.map((item) =>
+                      item.id === run.id ? { ...item, status: 'queued', conclusion: null } : item,
+                    ),
+                  )
+                }
+              />
+            )}
+          </article>
+        );
+      })}
+      {!loading && !error && !runs.length && <p className="subtle-empty">No workflow runs.</p>}
+      <Pagination
+        page={page}
+        more={more}
+        loading={loading}
+        onPage={(next) => {
+          setRuns([]);
+          setSelected(null);
+          setPage(next);
+        }}
+      />
+    </>
+  );
+}
+
+function RunDetail({
+  remote,
+  run,
+  generation,
+  onError,
+  onStarted,
+}: {
+  remote: GitHubRemote;
+  run: WorkflowRun;
+  generation: number;
+  onError: (message: string) => void;
+  onStarted: () => void;
+}) {
+  const [jobs, setJobs] = useState<WorkflowJob[] | null>(null);
+  const [total, setTotal] = useState(0);
+  const [error, setError] = useState('');
+  const [busy, setBusy] = useState('');
+  const [log, setLog] = useState<WorkflowJob | null>(null);
+  const toast = useToast();
+  const { owner, repo } = remote;
+  useEffect(() => {
+    let current = true;
+    void api
+      .github<{ total_count: number; jobs: WorkflowJob[] }>('run_jobs', 1, owner, repo, run.id)
+      .then((result) => {
+        if (!current) return;
+        setJobs(result.jobs);
+        setTotal(result.total_count);
+        setError('');
+      })
+      .catch((error) => current && setError(errorMessage(error)));
+    return () => {
+      current = false;
+    };
+  }, [owner, repo, run.id, generation]);
+
+  async function send(key: string, request: RunAction, message: string) {
+    setBusy(key);
+    try {
+      await api.githubRun(owner, repo, request);
+      toast.success(message);
+      if (request.action !== 'cancel') onStarted();
+    } catch (error) {
+      onError(errorMessage(error));
+    } finally {
+      setBusy('');
+    }
+  }
+
+  const finished = run.status === 'completed';
+  const failed = progressState(run) === 'failure';
+  return (
+    <div className="pr-detail" aria-label={`Workflow run ${run.run_number}`}>
+      <div className="section-heading">
+        JOBS {jobs && <b>{total}</b>}
+        <code className="run-commit">{run.head_sha.slice(0, 8)}</code>
+      </div>
+      {error && <div className="notice error">{error}</div>}
+      {!jobs && !error && <p className="subtle-empty">Loading jobs…</p>}
+      <ul className="run-jobs" aria-label="Jobs">
+        {jobs?.map((job) => {
+          const problems = (job.steps ?? []).filter((step) => progressState(step) === 'failure');
+          return (
+            <li key={job.id}>
+              <div className="run-job">
+                <StateIcon item={job} />
+                <span className="check-name" data-tooltip={job.name}>
+                  {job.name}
+                </span>
+                {finished && progressState(job) === 'failure' && (
+                  <button
+                    aria-label={`Re-run ${job.name}`}
+                    data-tooltip="Re-run this job and the jobs that depend on it"
+                    disabled={!!busy}
+                    onClick={() =>
+                      void send(
+                        `job-${job.id}`,
+                        { action: 'rerun_job', job: job.id },
+                        `Re-running ${job.name}.`,
+                      )
+                    }
+                  >
+                    {busy === `job-${job.id}` ? <Spinner size={12} /> : <RotateCw size={12} />}
+                  </button>
+                )}
+                <button
+                  aria-label={`Log of ${job.name}`}
+                  data-tooltip={
+                    job.status === 'completed'
+                      ? 'View log'
+                      : 'The log is available when the job finishes'
+                  }
+                  disabled={job.status !== 'completed'}
+                  onClick={() => setLog(job)}
+                >
+                  <ScrollText size={12} />
+                </button>
+              </div>
+              {problems.map((step) => (
+                <small key={step.number}>Failed at: {step.name}</small>
+              ))}
+            </li>
+          );
+        })}
+      </ul>
+      {jobs && total > jobs.length && (
+        <p className="subtle-empty">
+          Showing the first {jobs.length} jobs. Open the run on GitHub for the rest.
+        </p>
+      )}
+      <div className="button-row pr-actions">
+        {finished && failed && (
+          <button
+            disabled={!!busy}
+            onClick={() =>
+              void send(
+                'failed',
+                { action: 'rerun_failed', run: run.id },
+                'Re-running the failed jobs.',
+              )
+            }
+          >
+            {busy === 'failed' ? <Spinner size={13} /> : <RotateCw size={13} />} Re-run failed jobs
+          </button>
+        )}
+        {finished ? (
+          <button
+            disabled={!!busy}
+            onClick={() =>
+              void send('all', { action: 'rerun', run: run.id }, 'Re-running all jobs.')
+            }
+          >
+            {busy === 'all' ? <Spinner size={13} /> : <RotateCw size={13} />} Re-run all jobs
+          </button>
+        ) : (
+          <button
+            disabled={!!busy}
+            onClick={() =>
+              void send(
+                'cancel',
+                { action: 'cancel', run: run.id },
+                'Asked GitHub to cancel the run.',
+              )
+            }
+          >
+            {busy === 'cancel' && <Spinner size={13} />} Cancel run
+          </button>
+        )}
+        <button
+          onClick={() =>
+            void api.openUrl(run.html_url).catch((error) => onError(errorMessage(error)))
+          }
+        >
+          <ExternalLink size={13} /> Open on GitHub
+        </button>
+      </div>
+      {log && <JobLogDialog remote={remote} job={log} onClose={() => setLog(null)} />}
+    </div>
+  );
+}
+
+function JobLogDialog({
+  remote,
+  job,
+  onClose,
+}: {
+  remote: GitHubRemote;
+  job: WorkflowJob;
+  onClose: () => void;
+}) {
+  const [log, setLog] = useState<JobLog | null>(null);
+  const [error, setError] = useState('');
+  const toast = useToast();
+  const content = useRef<HTMLDivElement>(null);
+  const lines = useMemo(() => (log ? logLines(log.text) : []), [log]);
+  const errors = lines.filter((line) => line.kind === 'error').length;
+  useEffect(() => {
+    let current = true;
+    void api
+      .githubJobLog(remote.owner, remote.repo, job.id)
+      .then((result) => current && setLog(result))
+      .catch((error) => current && setError(errorMessage(error)));
+    return () => {
+      current = false;
+    };
+  }, [remote.owner, remote.repo, job.id]);
+  // Open at the first error, or at the end, where a log says how it went.
+  useEffect(() => {
+    const node = content.current;
+    if (!node || !lines.length) return;
+    const first = node.querySelector('.log-error');
+    if (first) first.scrollIntoView({ block: 'center' });
+    else node.scrollTop = node.scrollHeight;
+  }, [lines]);
+
+  return (
+    <Modal title={`Log: ${job.name}`} className="log-dialog" onClose={onClose}>
+      {error ? (
+        <div className="notice error" role="alert">
+          {error}
+        </div>
+      ) : !log ? (
+        <p className="subtle-empty" role="status">
+          <Spinner /> Loading log…
+        </p>
+      ) : (
+        <>
+          <div className="log-toolbar">
+            <span>
+              {errors ? `${errors} ${errors === 1 ? 'error' : 'errors'}` : 'No errors reported'}
+              {log.truncated && ' · showing the end of a long log'}
+            </span>
+            <button
+              onClick={() =>
+                void navigator.clipboard
+                  .writeText(lines.map((line) => line.text).join('\n'))
+                  .then(() => toast.success('Copied the log.'))
+                  .catch((error) => setError(errorMessage(error)))
+              }
+            >
+              <Copy size={13} /> Copy log
+            </button>
+          </div>
+          <div className="log-lines" ref={content} role="region" aria-label="Job log" tabIndex={0}>
+            {lines.length ? (
+              lines.map((line, index) => (
+                <div key={index} className={`log-${line.kind}`}>
+                  {line.text || ' '}
+                </div>
+              ))
+            ) : (
+              <p className="subtle-empty">This log is empty.</p>
+            )}
+          </div>
+        </>
+      )}
+    </Modal>
+  );
+}
