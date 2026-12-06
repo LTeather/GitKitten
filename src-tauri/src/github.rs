@@ -853,6 +853,11 @@ fn read_path(
             repo_path(owner, repo)?,
             pull_number(number)?
         ),
+        "pull_reviews" => format!(
+            "{}/pulls/{}/reviews?per_page=100&page={page}",
+            repo_path(owner, repo)?,
+            pull_number(number)?
+        ),
         "pull_comments" => format!(
             "{}/pulls/{}/comments?per_page=100&page={page}",
             repo_path(owner, repo)?,
@@ -2266,6 +2271,11 @@ mod tests {
             read_path("pull_comments", 2, Some("cat"), Some("kitten"), Some(7))
                 .unwrap()
                 .ends_with("/pulls/7/comments?per_page=100&page=2")
+        );
+        assert!(
+            read_path("pull_reviews", 3, Some("cat"), Some("kitten"), Some(7))
+                .unwrap()
+                .ends_with("/pulls/7/reviews?per_page=100&page=3")
         );
     }
 

@@ -64,7 +64,12 @@ builds explicitly minify the generated CSS with Lightning CSS through
 - Graph labels distinguish local branches, remote branches and tags, with author
   avatars or initials. Default and recently used branches have dedicated ordering;
   branch comparison shows commits and changed files relative to the merge base.
-- Open, initialize and clone repositories; recent repository list.
+- Open, initialize and clone repositories; recent repository list. Clones include
+  submodules; a submodule that fails is reported without undoing the clone.
+- Progress and cancelling for user-started clones, fetches, pulls and pushes
+  (`src-tauri/src/transfer.rs`). Git runs with `--progress`; its progress lines become
+  `transfer-progress` events and stay out of error messages. `cancel_transfer` stops
+  Git and the processes it started, but only until Git begins updating references.
 - Working-tree review and commits of whole files, chosen hunks or chosen lines.
   Checkboxes select working-tree content, independently of existing staging. The
   backend regenerates the diff, refuses if an excluded hunk changed, and commits
@@ -103,7 +108,9 @@ builds explicitly minify the generated CSS with Lightning CSS through
   a file/diff preview, including untracked files and supported images, before
   apply/pop/drop; destructive actions verify the stash's expected identity.
 - Pull like GitHub Desktop: fast-forward when possible, otherwise merge (or rebase
-  when `pull.rebase` is set); fast-forward-only pull from the sync menu.
+  when `pull.rebase` is set); fast-forward-only pull from the sync menu. A pull is a
+  cancellable `git fetch` and then a merge or rebase that always finishes. Setups this
+  does not cover, such as `submodule.recurse`, use a plain `git pull` without cancelling.
 - Conflict editor: choose current, incoming or both for each conflict, edit by
   hand, or keep a whole version (including accepting a deletion). Saving writes
   the file and stages it, and is refused if the file changed on disk after it was
@@ -172,6 +179,8 @@ builds explicitly minify the generated CSS with Lightning CSS through
   comment, edit, close, reopen, reviewer, draft), never a general API proxy. GitHub
   changes draft state only through GraphQL, so `draft` sends one of two fixed mutations. Pull requests show their CI checks, and
   the current branch's menu and the sync menu open the new pull request form.
+- Pull requests show each reviewer's latest decision and a conversation merged from
+  `pull_reviews` and `issue_comments`. `src/paging.ts` reads up to ten pages of 100.
 - Inline PR comments and replies render alongside their diff lines; new comments
   validate the path, line/side and head SHA. Co-authors become commit trailers;
   GitHub's verification response controls the Verified badge in commit details.

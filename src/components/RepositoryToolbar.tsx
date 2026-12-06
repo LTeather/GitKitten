@@ -7,7 +7,7 @@ import {
   type MouseEvent,
   type ReactNode,
 } from 'react';
-import { ArrowDown, ArrowUp, ChevronDown, FolderOpen, RefreshCw, Upload } from 'lucide-react';
+import { ArrowDown, ArrowUp, ChevronDown, FolderOpen, RefreshCw, Upload, X } from 'lucide-react';
 import type { Mutation, Reference, RemoteStatus, Snapshot } from '../types';
 import { BranchPicker } from './BranchPicker';
 import { repositoryName } from '../paths';
@@ -16,6 +16,8 @@ import { SyncCounts } from './SyncCounts';
 import { matchesShortcut, shortcutsBlocked } from '../shortcuts';
 import { readDrag, type DragPayload } from '../dragging';
 import { Spinner } from './Spinner';
+import { TransferBar, transferText } from './TransferBar';
+import { useTransfer } from '../hooks/useTransfer';
 
 interface Props {
   snapshot: Snapshot;
@@ -25,6 +27,8 @@ interface Props {
   /** Background-fetched counts for the other recent projects, by path. */
   remoteStatus?: Record<string, RemoteStatus>;
   busy: boolean;
+  /** The folder the repository was opened by, which its transfers are known by. */
+  path: string;
   /** The repository's running action (for example "push"), shown on the sync button. */
   syncing: string;
   onOpen: () => Promise<void>;
@@ -63,6 +67,7 @@ export function RepositoryToolbar({
   remoteStatus = {},
   busy,
   syncing,
+  path,
   onOpen,
   onClone,
   onWorkspaces,
@@ -108,6 +113,12 @@ export function RepositoryToolbar({
           : syncing === 'push force lease'
             ? ['Force pushing…', `Replacing the branch on ${remote}`]
             : null;
+  const transfer = useTransfer(path, !!progress);
+  const progressDetail = transfer.cancelling
+    ? 'Cancelling…'
+    : transfer.progress
+      ? transferText(transfer.progress)
+      : progress?.[1];
   const detail =
     state.action === 'fetch' && lastFetch
       ? `Last fetched ${new Date(lastFetch).toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' })}`
@@ -273,13 +284,27 @@ export function RepositoryToolbar({
           {progress ? <Spinner size={18} /> : <SyncIcon size={18} />}
           <div>
             <strong>{progress?.[0] ?? state.title}</strong>
-            <small>{progress?.[1] ?? detail}</small>
+            <small>{progressDetail ?? detail}</small>
           </div>
           {!progress && state.action !== 'none' && (
             <SyncCounts ahead={snapshot.ahead} behind={snapshot.behind} />
           )}
         </button>
-        <details className="sync-menu">
+        {progress && (
+          <>
+            <button
+              className="sync-cancel"
+              aria-label={`Cancel ${syncing.split(' ')[0]}`}
+              data-tooltip={`Cancel ${syncing.split(' ')[0]}`}
+              disabled={transfer.cancelling}
+              onClick={() => void transfer.cancel()}
+            >
+              <X size={14} />
+            </button>
+            <TransferBar label={progress[0].replace('…', '')} progress={transfer.progress} />
+          </>
+        )}
+        <details className="sync-menu" hidden={!!progress}>
           <summary aria-label="Sync options">
             <ChevronDown size={13} />
           </summary>

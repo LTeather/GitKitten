@@ -8,6 +8,7 @@ import type {
   CommitDetails,
   Comparison,
   ConflictFile,
+  CreatedClone,
   Diff,
   Environment,
   Identity,
@@ -101,7 +102,9 @@ export const api = {
   githubLinks: () => invoke<GitHubLinkState>('github_links'),
   saveGitHubLinks: (enabled: boolean) => invoke<void>('save_github_links', { enabled }),
   create: (destination: string, remote?: string) =>
-    invoke<string>('create_repository', { destination, remote: remote || null }),
+    invoke<CreatedClone>('create_repository', { destination, remote: remote || null }),
+  /** Stop a folder's clone, fetch, pull or push; false when it is too late to. */
+  cancelTransfer: (path: string) => invoke<boolean>('cancel_transfer', { path }),
   github: <T>(resource: string, page = 1, owner?: string, repo?: string, number?: number) =>
     invoke<T>('github_get', {
       resource,

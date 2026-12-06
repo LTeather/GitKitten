@@ -1,5 +1,53 @@
 import { expect, it } from 'vitest';
-import { commentThreads, mergeBlocker, mergeMethods, type PullRequest } from './github';
+import {
+  commentThreads,
+  conversation,
+  mergeBlocker,
+  mergeMethods,
+  reviewStates,
+  type PullRequest,
+} from './github';
+
+const review = (id: number, login: string | null, state: string, hour: number, body = '') => ({
+  id,
+  user: login ? { login } : null,
+  state,
+  body,
+  submitted_at: `2026-12-04T0${hour}:00:00Z`,
+});
+
+it('merges reviews and comments into one conversation', () => {
+  const items = conversation(
+    [
+      review(1, 'calico', 'APPROVED', 3),
+      review(2, 'calico', 'COMMENTED', 1),
+      review(3, null, 'COMMENTED', 4, 'Nice'),
+      { ...review(4, 'tabby', 'PENDING', 1, 'Draft'), submitted_at: null },
+    ],
+    [{ id: 1, user: { login: 'tabby' }, body: 'Hello', created_at: '2026-12-04T02:00:00Z' }],
+  );
+  expect(items.map((item) => [item.author, item.review, item.body])).toEqual([
+    ['tabby', null, 'Hello'],
+    ['calico', 'APPROVED', ''],
+    ['ghost', 'COMMENTED', 'Nice'],
+  ]);
+});
+
+it('knows where each reviewer stands', () => {
+  expect(
+    reviewStates([
+      review(1, 'calico', 'CHANGES_REQUESTED', 1),
+      review(2, 'calico', 'APPROVED', 2),
+      // A later comment does not withdraw an approval.
+      review(3, 'calico', 'COMMENTED', 3, 'Thanks'),
+      review(4, 'tabby', 'CHANGES_REQUESTED', 1),
+      review(5, 'siamese', 'DISMISSED', 1),
+    ]),
+  ).toEqual([
+    { login: 'calico', approved: true },
+    { login: 'tabby', approved: false },
+  ]);
+});
 
 const pr = (overrides: Partial<PullRequest> = {}): PullRequest => ({
   number: 7,

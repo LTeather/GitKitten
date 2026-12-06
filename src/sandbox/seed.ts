@@ -293,7 +293,23 @@ export function createSandbox(): Sandbox {
         state: 'open',
         merged: false,
         updated: ago(0, 20),
-        reviews: [],
+        reviews: [
+          {
+            id: 1,
+            user: { login: 'calico-ops' },
+            body: 'Looks good on the **night shift** screens too.',
+            state: 'APPROVED',
+            submitted_at: new Date(ago(0, 18)).toISOString(),
+          },
+        ],
+        discussion: [
+          {
+            id: 1,
+            body: 'Should the arrivals board get the same teal?',
+            user: { login: 'tabby-reviewer' },
+            created_at: new Date(ago(0, 17)).toISOString(),
+          },
+        ],
         reviewers: [viewer.login],
         comments: [
           {

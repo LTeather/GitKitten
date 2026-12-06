@@ -1,10 +1,14 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { listen } from '@tauri-apps/api/event';
 import { api, desktop } from '../api';
-import { errorMessage, type Commit, type Mutation, type Snapshot } from '../types';
+import { errorMessage, isCancelled, type Commit, type Mutation, type Snapshot } from '../types';
 import { sameHistory, sameSnapshot } from '../historyIndex';
 
-export function useRepository(reportError: (message: string) => void) {
+export function useRepository(
+  reportError: (message: string) => void,
+  /** A transfer the user stopped, such as "push". */
+  onCancelled: (action: string) => void,
+) {
   const [path, setPath] = useState('');
   const [snapshot, setSnapshot] = useState<Snapshot | null>(null);
   const [commits, setCommits] = useState<Commit[]>([]);
@@ -129,7 +133,8 @@ export function useRepository(reportError: (message: string) => void) {
         await api.mutate(active.current.path, request);
         return true;
       } catch (error) {
-        reportError(errorMessage(error));
+        if (isCancelled(error)) onCancelled(request.action.split('_')[0]);
+        else reportError(errorMessage(error));
         return false;
       } finally {
         mutationRunning.current = false;
@@ -137,7 +142,7 @@ export function useRepository(reportError: (message: string) => void) {
         await refresh();
       }
     },
-    [refresh, reportError],
+    [refresh, reportError, onCancelled],
   );
 
   const close = useCallback(() => {

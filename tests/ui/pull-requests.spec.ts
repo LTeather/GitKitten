@@ -132,3 +132,64 @@ for (const [pull, reason] of [
     await expect(detail.getByRole('button', { name: 'Merge pull request' })).toBeDisabled();
   });
 }
+
+test('shows who reviewed and the whole conversation', async ({ page }) => {
+  const at = (index: number) => new Date(Date.UTC(2026, 10, 1) + index * 60_000).toISOString();
+  const detail = await openDetail(page, {
+    reviews: [
+      {
+        id: 1,
+        user: { login: 'calico' },
+        state: 'APPROVED',
+        body: 'Ship **it**',
+        submitted_at: at(500),
+      },
+      { id: 2, user: null, state: 'CHANGES_REQUESTED', body: '', submitted_at: at(501) },
+    ],
+    discussion: Array.from({ length: 130 }, (_, index) => ({
+      id: index,
+      user: { login: 'tabby-reviewer' },
+      body: `Message ${index + 1}.`,
+      created_at: at(index),
+    })),
+  });
+  const standing = detail.getByRole('list', { name: 'Reviews' });
+  await expect(standing.getByRole('listitem')).toHaveText([
+    'calico approved',
+    'ghost requested changes',
+  ]);
+  const messages = detail.locator('.issue-comment');
+  // 130 comments take two pages.
+  await expect(messages).toHaveCount(132);
+  await expect(messages.nth(129)).toContainText('Message 130.');
+  await expect(messages.nth(130)).toContainText('calico approved');
+  await expect(messages.nth(130).locator('strong', { hasText: 'it' })).toBeVisible();
+  await expect(messages.nth(131)).toContainText('ghost requested changes');
+});
+
+test('says when part of the conversation could not be loaded', async ({ page }) => {
+  const detail = await openDetail(page, {
+    failedResource: 'pull_reviews',
+    discussion: [
+      { id: 1, user: { login: 'calico' }, body: 'Hi.', created_at: '2026-12-04T12:00:00Z' },
+    ],
+  });
+  await expect(detail).toContainText('Some comments or reviews could not be loaded.');
+  await expect(detail.locator('.issue-comment')).toContainText('Hi.');
+});
+
+test('loads the files of a long pull request in steps', async ({ page }) => {
+  const detail = await openDetail(page, {
+    pull: { changed_files: 150 },
+    pullFiles: Array.from({ length: 150 }, (_, index) => ({
+      filename: `src/file-${index}.ts`,
+      status: 'modified',
+      additions: 1,
+      deletions: 0,
+    })),
+  });
+  await expect(detail.locator('.pr-file')).toHaveCount(100);
+  await detail.getByRole('button', { name: 'Load more files (100 of 150)' }).click();
+  await expect(detail.locator('.pr-file')).toHaveCount(150);
+  await expect(detail.getByRole('button', { name: /Load more files/ })).toHaveCount(0);
+});

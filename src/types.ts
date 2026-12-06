@@ -255,6 +255,24 @@ export const isResumable = (operation: string | null) =>
   operation === 'cherry-pick' ||
   operation === 'revert';
 
+/** What Git reports while it transfers, such as "Receiving objects" at 45%. */
+export interface TransferProgress {
+  phase: string;
+  percent: number | null;
+  /** Size and speed, when known. */
+  detail: string | null;
+}
+/** A repository that was cloned or initialized. */
+export interface CreatedClone {
+  path: string;
+  /** Why some submodules could not be downloaded. */
+  submoduleError: string | null;
+}
+
+/** Whether a request ended because the user cancelled it. */
+export const isCancelled = (error: unknown) =>
+  typeof error === 'object' && !!error && 'code' in error && error.code === 'cancelled';
+
 export function errorMessage(error: unknown): string {
   if (typeof error === 'object' && error && 'message' in error)
     return displayPath(String(error.message));

@@ -7,6 +7,8 @@ import { repositoryName } from '../paths';
 import { errorMessage } from '../types';
 import { Modal } from './Modal';
 import { Spinner } from './Spinner';
+import { TransferBar, transferText } from './TransferBar';
+import { useTransfer } from '../hooks/useTransfer';
 
 interface Repository {
   id: number;
@@ -79,6 +81,9 @@ export function CloneDialog({ initialUrl, recentRepositories, busy, onClose, onC
   const [customPath, setCustomPath] = useState<string | null>(null);
   const destination = customPath ?? (cloneName(url) ? joinPath(parent, cloneName(url)) : '');
   const request = useRef(0);
+  // The folder being cloned into, whatever the fields say meanwhile.
+  const [target, setTarget] = useState('');
+  const transfer = useTransfer(target, busy);
 
   // Load every page of the account's repositories, up to a sensible limit.
   useEffect(() => {
@@ -133,11 +138,12 @@ export function CloneDialog({ initialUrl, recentRepositories, busy, onClose, onC
     event.preventDefault();
     if (!url.trim() || !destination.trim()) return;
     remember(PARENT_KEY, parentFolder(destination));
+    setTarget(destination.trim());
     await onClone(destination.trim(), url.trim());
   }
 
   return (
-    <Modal title="Clone a repository" className="clone-dialog" onClose={onClose}>
+    <Modal title="Clone a repository" className="clone-dialog" onClose={() => !busy && onClose()}>
       <form onSubmit={(event) => void submit(event)}>
         <div className="clone-filter">
           <label className="clone-search search-field">
@@ -235,10 +241,33 @@ export function CloneDialog({ initialUrl, recentRepositories, busy, onClose, onC
             </span>
           </label>
         </div>
+        {busy && (
+          <div className="clone-progress">
+            <span>
+              {transfer.cancelling
+                ? 'Cancelling…'
+                : transfer.progress
+                  ? transferText(transfer.progress)
+                  : 'Connecting…'}
+              {!transfer.cancelling && <small>{transfer.progress?.detail}</small>}
+            </span>
+            <TransferBar label="Cloning" progress={transfer.progress} />
+          </div>
+        )}
         <div className="modal-actions">
-          <button type="button" disabled={busy} onClick={onClose}>
-            Cancel
-          </button>
+          {busy ? (
+            <button
+              type="button"
+              disabled={transfer.cancelling}
+              onClick={() => void transfer.cancel()}
+            >
+              Cancel clone
+            </button>
+          ) : (
+            <button type="button" onClick={onClose}>
+              Cancel
+            </button>
+          )}
           <button className="primary" disabled={busy || !url.trim() || !destination.trim()}>
             {busy && <Spinner />}
             {busy ? 'Cloning…' : 'Clone'}

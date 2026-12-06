@@ -1,6 +1,12 @@
 // A simulated GitHub for the browser sandbox: repositories, pull requests,
 // reviews and merges, answering with the REST shapes the app reads.
-import type { Check, CreatedRepository, PullAction, PullRequestComment } from '../github';
+import type {
+  Check,
+  CreatedRepository,
+  PullAction,
+  PullRequestComment,
+  PullRequestReview,
+} from '../github';
 import type { Alerts, StartedRun } from '../alerts';
 import type {
   IssueFilter,
@@ -25,7 +31,10 @@ export interface SandboxPull {
   state: 'open' | 'closed';
   merged: boolean;
   updated: number;
-  reviews: { user: string; event: string; body: string }[];
+  /** In GitHub's REST shape, like the comments. */
+  reviews: PullRequestReview[];
+  /** General comments, not on a line. */
+  discussion?: IssueComment[];
   /** People asked for a review. */
   reviewers?: string[];
   /** Line comments, in GitHub's REST shape. */
@@ -268,6 +277,8 @@ export class GitHubServer {
         return page > 1
           ? []
           : (this.pull(repo, number).comments ?? []).map((item) => ({ ...item }));
+      case 'pull_reviews':
+        return page > 1 ? [] : this.pull(repo, number).reviews.map((item) => ({ ...item }));
       case 'issues':
       case 'issues_closed': {
         this.closeFromCommits(repo);
@@ -295,10 +306,13 @@ export class GitHubServer {
       case 'issue':
         this.closeFromCommits(repo);
         return this.issue(repo, this.findIssue(repo, number));
-      case 'issue_comments':
-        return page > 1
-          ? []
-          : this.findIssue(repo, number).comments.map((comment) => ({ ...comment }));
+      case 'issue_comments': {
+        if (page > 1) return [];
+        // A pull request's general comments are issue comments too.
+        const pull = repo.pulls.find((item) => item.number === number);
+        const comments = pull ? (pull.discussion ?? []) : this.findIssue(repo, number).comments;
+        return comments.map((comment) => ({ ...comment }));
+      }
       case 'runs': {
         const runs = page > 1 ? [] : (repo.runs ?? []);
         return {
@@ -694,11 +708,22 @@ export class GitHubServer {
           `Unprocessable Entity: Can not ${request.event === 'APPROVE' ? 'approve' : 'request changes on'} your own pull request`,
           422,
         );
-      pull.reviews.push({ user: this.viewer.login, event: request.event, body: request.body });
+      const review: PullRequestReview = {
+        id: now + pull.reviews.length,
+        user: { login: this.viewer.login },
+        body: request.body,
+        state: {
+          APPROVE: 'APPROVED',
+          COMMENT: 'COMMENTED',
+          REQUEST_CHANGES: 'CHANGES_REQUESTED',
+        }[request.event],
+        submitted_at: new Date(now).toISOString(),
+      };
+      pull.reviews.push(review);
       // A review answers the request for one.
       pull.reviewers = pull.reviewers?.filter((login) => login !== this.viewer.login);
       pull.updated = now;
-      return { state: request.event === 'APPROVE' ? 'APPROVED' : request.event };
+      return { ...review };
     }
     // Merge: refuse a moved head, drafts and conflicts the way GitHub does.
     const preview = this.preview(repo, pull);

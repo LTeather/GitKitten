@@ -88,6 +88,8 @@ branch exploration; preserve that direction and GitKitten's own branding.
 | `src-tauri/src/open_requests.rs`, `src/openRequests.ts`                              | Folders and links opened from outside, single running copy             |
 | `src/components/GitIdentity.tsx`                                                     | Global Git name and email                                              |
 | `src/components/Pagination.tsx`                                                      | Shared paginated GitHub lists                                          |
+| `src-tauri/src/transfer.rs`, `src/hooks/useTransfer.ts`                              | Progress and cancelling for clone, fetch, pull and push                |
+| `src/paging.ts`, `src/components/Comment.tsx`                                        | Bounded loading of comments and their shared display                   |
 
 ## Implementation conventions
 
@@ -176,6 +178,10 @@ branch exploration; preserve that direction and GitKitten's own branding.
   spanning merges keep first-parent order and retain merge commits; all todo
   entries use validated commit IDs. Preserve existing local PR branches on checkout;
   fetched PR updates remain available through remote refs for an explicit merge.
+- Only a transfer's network part may be cancelled: never stop Git while it merges,
+  rebases or updates references. Keep pull split into a fetch and a local step, and
+  call `transfer::settle` before a command that must finish. A cancelled clone may
+  delete only a destination that was missing or empty before it started.
 - Amend, undo, reset and reword must retain the backend's remote-reachability and
   expected-HEAD guards. The operation undo journal (`history_tools.rs`) must keep
   checking that its entry still applies, use `reset --keep`/`--soft` only, and refuse

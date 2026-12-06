@@ -18,20 +18,27 @@ import { api } from '../api';
 import {
   checksSummary,
   commentThreads,
+  conversation,
   type Check,
   mergeBlocker,
   mergeLabel,
   mergeMethods,
   pullState,
+  reviewNotes,
+  reviewStates,
   type GitHubRemote,
   type GitHubRepository,
   type MergeMethod,
   type PullRequest,
   type PullRequestComment,
   type PullRequestFile,
+  type PullRequestReview,
   type ReviewEvent,
 } from '../github';
+import type { IssueComment } from '../issues';
+import { loadPages, PAGE_SIZE } from '../paging';
 import { errorMessage } from '../types';
+import { Comment } from './Comment';
 import { PatchView, type CommentTarget } from './PatchView';
 import { FileIcon } from './FileIcon';
 import { Spinner } from './Spinner';
@@ -98,7 +105,13 @@ export function PullRequestDetail({
 }: Props) {
   const [pr, setPr] = useState<PullRequest | null>(null);
   const [files, setFiles] = useState<PullRequestFile[] | null>(null);
+  /** The last page of files loaded, and whether GitHub has more. */
+  const [filePage, setFilePage] = useState({ page: 1, more: false });
   const [comments, setComments] = useState<PullRequestComment[]>([]);
+  const [reviews, setReviews] = useState<PullRequestReview[]>([]);
+  const [discussion, setDiscussion] = useState<IssueComment[]>([]);
+  const [talk, setTalk] = useState<'loading' | 'complete' | 'partial' | 'failed'>('loading');
+  const messages = useMemo(() => conversation(reviews, discussion), [reviews, discussion]);
   // CI results for the head commit; null until loaded or when unavailable.
   const [checks, setChecks] = useState<Check[] | null>(null);
   const threads = useMemo(() => commentThreads(comments), [comments]);
@@ -123,16 +136,12 @@ export function PullRequestDetail({
     void Promise.all([
       api.github<PullRequest>('pull', 1, remote.owner, remote.repo, number),
       api.github<PullRequestFile[]>('pull_files', 1, remote.owner, remote.repo, number),
-      // Comments are extra: the pull request still shows if they cannot load.
-      api
-        .github<PullRequestComment[]>('pull_comments', 1, remote.owner, remote.repo, number)
-        .catch(() => []),
     ])
-      .then(([pr, files, comments]) => {
+      .then(([pr, files]) => {
         if (current !== request.current) return;
         setPr(pr);
         setFiles(files);
-        setComments(comments);
+        setFilePage({ page: 1, more: files.length >= PAGE_SIZE });
         setChecks(null);
         // Checks are extra too, and need the head commit the pull request named.
         if (pr.head.sha)
@@ -142,6 +151,56 @@ export function PullRequestDetail({
             .catch(() => undefined);
       })
       .catch((error) => current === request.current && setLoadError(errorMessage(error)));
+    // Comments are extra: the pull request still shows if they cannot load.
+    setTalk('loading');
+    const all = <T,>(resource: string) =>
+      loadPages((page) => api.github<T[]>(resource, page, remote.owner, remote.repo, number));
+    void Promise.allSettled([
+      all<PullRequestComment>('pull_comments'),
+      all<PullRequestReview>('pull_reviews'),
+      all<IssueComment>('issue_comments'),
+    ]).then((results) => {
+      if (current !== request.current) return;
+      const [lines, reviews, discussion] = results;
+      if (lines.status === 'fulfilled')
+        setComments(
+          // Deleted accounts have no user.
+          lines.value.items.map((item) => ({ ...item, user: item.user ?? { login: 'ghost' } })),
+        );
+      if (reviews.status === 'fulfilled') setReviews(reviews.value.items);
+      if (discussion.status === 'fulfilled') setDiscussion(discussion.value.items);
+      setTalk(
+        results.some((result) => result.status === 'rejected')
+          ? 'failed'
+          : results.some((result) => result.status === 'fulfilled' && !result.value.complete)
+            ? 'partial'
+            : 'complete',
+      );
+    });
+  }
+  async function loadMoreFiles() {
+    const current = request.current;
+    const page = filePage.page + 1;
+    setBusy('files');
+    try {
+      const next = await api.github<PullRequestFile[]>(
+        'pull_files',
+        page,
+        remote.owner,
+        remote.repo,
+        number,
+      );
+      if (current !== request.current) return;
+      setFiles((files) => {
+        const known = new Set(files?.map((file) => file.filename));
+        return [...(files ?? []), ...next.filter((file) => !known.has(file.filename))];
+      });
+      setFilePage({ page, more: next.length >= PAGE_SIZE });
+    } catch (error) {
+      onError(errorMessage(error));
+    } finally {
+      setBusy('');
+    }
   }
   useEffect(load, [remote.owner, remote.repo, number]);
 
@@ -234,6 +293,10 @@ export function PullRequestDetail({
   const own = !!viewer && viewer === pr.user.login;
   const blocker = mergeBlocker(pr);
   const settled = pr.merged || pr.state === 'closed';
+  // Someone asked again is listed as a reviewer, until they answer.
+  const standing = reviewStates(reviews).filter(
+    ({ login }) => !pr.requested_reviewers?.some((person) => person.login === login),
+  );
 
   return (
     <div className="pr-detail" aria-label={`Pull request #${pr.number}`}>
@@ -295,6 +358,22 @@ export function PullRequestDetail({
           onOpen={people.load}
           onToggle={toggleReviewer}
         />
+      )}
+      {standing.length > 0 && (
+        <ul className="pr-checks pr-standing" aria-label="Reviews">
+          {standing.map(({ login, approved }) => (
+            <li key={login} className={approved ? 'success' : 'failure'}>
+              {approved ? (
+                <CircleCheck size={14} aria-hidden="true" />
+              ) : (
+                <CircleX size={14} aria-hidden="true" />
+              )}
+              <span className="check-name">
+                <strong>{login}</strong> {reviewNotes[approved ? 'APPROVED' : 'CHANGES_REQUESTED']}
+              </span>
+            </li>
+          ))}
+        </ul>
       )}
       {checks && checks.length > 0 && (
         <>
@@ -380,9 +459,54 @@ export function PullRequestDetail({
         );
       })}
       {files && (pr.changed_files ?? 0) > files.length && (
+        <div className="pr-more">
+          {filePage.more ? (
+            <button disabled={!!busy} onClick={() => void loadMoreFiles()}>
+              {busy === 'files' && <Spinner />}
+              Load more files ({files.length} of {pr.changed_files})
+            </button>
+          ) : (
+            <p className="subtle-empty">
+              Showing the first {files.length} files. Open the pull request on GitHub for the rest.
+            </p>
+          )}
+        </div>
+      )}
+
+      <div className="section-heading">
+        CONVERSATION <b>{messages.length}</b>
+      </div>
+      {messages.map((item) => (
+        <Comment
+          key={item.key}
+          author={item.author}
+          at={item.at}
+          body={item.body}
+          note={
+            item.review && reviewNotes[item.review] ? (
+              <span className={`review-note ${item.review.toLowerCase()}`}>
+                {reviewNotes[item.review]}{' '}
+              </span>
+            ) : undefined
+          }
+          remote={remote}
+          onError={onError}
+        />
+      ))}
+      {talk === 'failed' ? (
+        <div className="notice error">
+          Some comments or reviews could not be loaded. Refresh the pull request to try again.
+        </div>
+      ) : talk === 'partial' ? (
         <p className="subtle-empty">
-          Showing the first {files.length} files. Open the pull request on GitHub for the rest.
+          Some comments or reviews are not shown. Open the pull request on GitHub for the rest.
         </p>
+      ) : (
+        !messages.length && (
+          <p className="subtle-empty">
+            {talk === 'loading' ? 'Loading comments…' : 'No comments yet.'}
+          </p>
+        )
       )}
 
       {!settled && (

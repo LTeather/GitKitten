@@ -20,7 +20,9 @@ import {
 } from '../issues';
 import { errorMessage } from '../types';
 import { ChoicePicker } from './ChoicePicker';
+import { Comment } from './Comment';
 import { DateText } from './DateText';
+import { loadPages } from '../paging';
 import { Markdown } from './Markdown';
 import { Pagination } from './Pagination';
 import { ToggleList } from './ToggleList';
@@ -291,6 +293,7 @@ function IssueDetail({
   onChanged: (issue: Issue) => void;
 }) {
   const [comments, setComments] = useState<IssueComment[] | null>(null);
+  const [complete, setComplete] = useState(true);
   const [commentError, setCommentError] = useState('');
   const [body, setBody] = useState('');
   const [busy, setBusy] = useState<IssueAction['action'] | ''>('');
@@ -300,9 +303,14 @@ function IssueDetail({
   useEffect(() => {
     let current = true;
     setCommentError('');
-    void api
-      .github<IssueComment[]>('issue_comments', 1, owner, repo, issue.number)
-      .then((result) => current && setComments(result))
+    void loadPages((page) =>
+      api.github<IssueComment[]>('issue_comments', page, owner, repo, issue.number),
+    )
+      .then((result) => {
+        if (!current) return;
+        setComments(result.items);
+        setComplete(result.complete);
+      })
       .catch((error) => current && setCommentError(errorMessage(error)));
     return () => {
       current = false;
@@ -390,14 +398,16 @@ function IssueDetail({
         <p className="subtle-empty">Loading comments…</p>
       )}
       {comments?.map((comment) => (
-        <div className="issue-comment" key={comment.id}>
-          <small>
-            <strong>{author(comment)}</strong> · <DateText value={comment.created_at} />
-          </small>
-          <Markdown text={comment.body} remote={remote} onError={onError} />
-        </div>
+        <Comment
+          key={comment.id}
+          author={author(comment)}
+          at={comment.created_at}
+          body={comment.body}
+          remote={remote}
+          onError={onError}
+        />
       ))}
-      {comments && issue.comments > comments.length && (
+      {comments && !complete && (
         <p className="subtle-empty">
           Showing the first {comments.length} comments. Open the issue on GitHub for the rest.
         </p>

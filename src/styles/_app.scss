@@ -2518,6 +2518,7 @@ input[type='checkbox']:disabled {
   color: var(--merge-conflict-line);
 }
 .sync-control {
+  position: relative;
   display: flex;
   height: 100%;
   min-width: 250px;
@@ -2549,6 +2550,46 @@ input[type='checkbox']:disabled {
 }
 .sync-menu {
   position: relative;
+}
+.sync-cancel {
+  padding: 0 15px;
+  border-radius: 0;
+  color: var(--tone-99a5b9);
+}
+/* How far a clone, fetch, pull or push is. */
+.transfer-bar {
+  height: 3px;
+  overflow: hidden;
+  border-radius: 2px;
+  background: var(--hover-12);
+}
+.transfer-bar > span {
+  display: block;
+  height: 100%;
+  background: var(--accent);
+  transition: width 0.15s linear;
+}
+.sync-control > .transfer-bar {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  height: 2px;
+  border-radius: 0;
+}
+.clone-progress {
+  display: grid;
+  gap: 6px;
+  margin: 0 24px 16px;
+  font-size: 11px;
+}
+.clone-progress > span {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+}
+.clone-progress small {
+  color: var(--muted);
 }
 .sync-menu > summary {
   height: 100%;
@@ -4283,18 +4324,20 @@ button.blame-commit:hover {
   margin: 0 0 8px;
 }
 
-/* CI checks on a pull request. */
+/* CI checks and people's reviews on a pull request. */
 .check-summary {
   margin-left: auto;
   letter-spacing: 0;
   font-weight: 500;
 }
 .check-summary.success,
-.pr-checks .success svg {
+.pr-checks .success svg,
+.review-note.approved {
   color: var(--tone-8cc6a9);
 }
 .check-summary.failure,
-.pr-checks .failure svg {
+.pr-checks .failure svg,
+.review-note.changes_requested {
   color: var(--tone-d6909d);
 }
 .check-summary.pending,
@@ -4583,6 +4626,15 @@ button.blame-commit:hover {
 .issue-comment small {
   margin-top: 4px;
   color: var(--tone-8d9db6);
+}
+.pr-standing {
+  padding: 0 10px;
+}
+.pr-more {
+  padding: 8px 14px;
+}
+.pr-more button {
+  font-size: 11px;
 }
 .issue-comment p {
   margin: 4px 0 8px;

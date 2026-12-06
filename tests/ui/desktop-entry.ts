@@ -123,8 +123,19 @@ const state = {
   emitRepositoryChange: () => emit('repository-changed', '/projects/cat'),
   commitMessage: 'Fixture commit',
   fetchDelay: 0,
-  /** Holds push and pull requests open, to show their progress. */
+  /** Holds push, pull and clone requests open, to show their progress. */
   syncDelay: 0,
+  /** Ends the held request with a cancelled error. */
+  cancelTransfer: null as (() => void) | null,
+  submoduleError: null as string | null,
+  emitProgress: (path: string, phase: string, percent: number) =>
+    emit('transfer-progress', { path, progress: { phase, percent, detail: '1 MiB | 2 MiB/s' } }),
+  /** What GitHub has about the pull request, read in pages of 100. */
+  reviews: [] as unknown[],
+  lineComments: [] as unknown[],
+  discussion: [] as unknown[],
+  pullFiles: null as unknown[] | null,
+  failedResource: '',
   stashRemoved: false,
   stashDiffDelay: 0,
   connected: sessionStorage.getItem('fixtureSignedIn') === 'true',
@@ -182,6 +193,11 @@ const state = {
     theirs: true,
   } as Record<string, unknown>,
 };
+const transfer = () =>
+  new Promise<void>((resolve, reject) => {
+    setTimeout(resolve, state.syncDelay);
+    state.cancelTransfer = () => reject({ code: 'cancelled', message: 'Cancelled.' });
+  }).finally(() => (state.cancelTransfer = null));
 let finishCredentialOperation: (() => void) | null = null;
 Object.assign(window, { __gitkittenTest: state, isTauri: true });
 
@@ -417,7 +433,7 @@ mockIPC(
         if ((args.request as Mutation).action === 'fetch' && state.fetchDelay)
           await new Promise((resolve) => setTimeout(resolve, state.fetchDelay));
         if (['push', 'pull'].includes((args.request as Mutation).action) && state.syncDelay)
-          await new Promise((resolve) => setTimeout(resolve, state.syncDelay));
+          await transfer();
         if ((args.request as Mutation).action === 'commit_selected') {
           state.committedPaths.push(...((args.request as Mutation).paths || []));
           state.ahead++;
@@ -454,6 +470,14 @@ mockIPC(
           await complete;
         }
         return '';
+      case 'create_repository':
+        if (state.syncDelay) await transfer();
+        return { path: args.destination, submoduleError: state.submoduleError };
+      case 'cancel_transfer': {
+        const running = !!state.cancelTransfer;
+        state.cancelTransfer?.();
+        return running;
+      }
       case 'credential_answer':
         state.credentialAnswered = args.value !== null;
         finishCredentialOperation?.();
@@ -564,6 +588,18 @@ mockIPC(
               updated_at: '2026-12-01T12:00:00Z',
             },
           ];
+        if (args.resource === state.failedResource)
+          throw { code: 'github_access', message: 'Unavailable.' };
+        {
+          const pages: Record<string, unknown[] | null> = {
+            pull_reviews: state.reviews,
+            pull_comments: state.lineComments,
+            pull_files: state.pullFiles,
+            issue_comments: args.number === 7 ? state.discussion : null,
+          };
+          const items = pages[args.resource as string];
+          if (items) return items.slice(((args.page as number) - 1) * 100).slice(0, 100);
+        }
         if (args.resource === 'issue_comments')
           return [
             {

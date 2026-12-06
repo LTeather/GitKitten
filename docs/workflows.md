@@ -103,6 +103,15 @@ selects rebase instead. Fast-forward-only pull remains in the sync menu.
 Background fetches refresh the open repository every five minutes and other
 recent projects every fifteen minutes without pulling into working files.
 
+Clones, fetches, pulls and pushes show Git's current step and percentage. The **X**
+beside the sync button, or **Cancel clone** in the clone dialog, stops them. A pull
+can be cancelled while it downloads, but not once it has started merging or rebasing.
+A cancelled clone removes what it downloaded. If you cancel a push right at the end,
+GitHub may already have accepted it; fetch to see.
+
+Cloning also downloads the repository's submodules. If one is unavailable, the clone
+still opens and a message says why; update it later from the linked-repository dialog.
+
 A repository without a remote can be published by creating it on GitHub, adding
 `origin` and pushing. Manage remotes and push/delete tags through their menus.
 **Create tag…** makes a lightweight tag, or an annotated one when you add a message;
@@ -164,6 +173,11 @@ Switch the list between open and closed pull requests. In an open one, edit the
 title and description, request or remove reviewers, mark a draft as ready or convert
 it back, or close it without merging. A closed pull request that was not merged can
 be reopened.
+
+An open pull request shows who approved it or requested changes, and the conversation:
+general comments and review messages, oldest first. Comments on a line appear in the
+file's diff. Up to 1,000 comments of each kind load by themselves, and a message says
+when some are missing. Files load 100 at a time with **Load more files**.
 
 Descriptions and comments show their Markdown formatting. `#12` and `@name` link to
 GitHub. Links to other sites show their address and ask before opening your browser.

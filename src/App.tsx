@@ -86,7 +86,9 @@ import {
   type MenuActions,
 } from './menus';
 import {
+  capitalize,
   errorMessage,
+  isCancelled,
   isConflicted,
   shortRef,
   type Appearance,
@@ -140,7 +142,11 @@ export default function App() {
     },
     [toast],
   );
-  const repo = useRepository(reportError);
+  const reportCancelled = useCallback(
+    (action: string) => toast.info(`${capitalize(action)} cancelled.`),
+    [toast],
+  );
+  const repo = useRepository(reportError, reportCancelled);
   const auth = useGitHubAuth();
   const remoteStatus = useRemoteStatus({
     enabled: !!auth.account && desktop,
@@ -907,11 +913,16 @@ export default function App() {
     setDialogBusy(true);
     try {
       if (!desktop) throw new Error('Run npm run desktop to clone repositories.');
-      await api.create(destination, url);
+      const { submoduleError } = await api.create(destination, url);
       await openRepository(destination);
       setDialog(null);
+      if (submoduleError)
+        toast.info(
+          `Cloned, but some submodules could not be downloaded: ${submoduleError.split('\n').pop()}`,
+        );
     } catch (error) {
-      reportError(errorMessage(error));
+      if (isCancelled(error)) reportCancelled('clone');
+      else reportError(errorMessage(error));
     } finally {
       setDialogBusy(false);
     }
@@ -1056,6 +1067,7 @@ export default function App() {
             remoteStatus={remoteStatus}
             busy={!!repo.busy}
             syncing={repo.busy}
+            path={repo.path}
             onOpen={chooseRepository}
             onClone={() => clone()}
             workspaces={workspaceLayout.workspaces}

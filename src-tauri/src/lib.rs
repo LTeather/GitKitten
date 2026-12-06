@@ -9,11 +9,13 @@ mod open_requests;
 mod paths;
 mod repository_watch;
 mod selected_commit;
+mod transfer;
 
 use git::{AppError, GitService, Result};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::{
+    collections::HashMap,
     path::Path,
     sync::{Arc, Mutex},
 };
@@ -250,6 +252,56 @@ async fn conflict_file(
     let git = state.git.clone();
     blocking(move || conflicts::read(&git, &path, &file)).await
 }
+/// Actions whose download or upload can be cancelled.
+const CANCELLABLE: [&str; 5] = ["fetch", "pull", "pull_ff_only", "push", "push_force_lease"];
+type Transfers = Mutex<HashMap<String, Arc<transfer::Transfer>>>;
+/// A transfer the user can cancel by its folder, until this is dropped.
+struct ActiveTransfer {
+    app: tauri::AppHandle,
+    path: String,
+    transfer: Arc<transfer::Transfer>,
+}
+impl ActiveTransfer {
+    fn start(app: &tauri::AppHandle, path: &str) -> Self {
+        let (events, folder) = (app.clone(), path.to_owned());
+        let transfer = transfer::Transfer::new(move |progress| {
+            let _ = events.emit(
+                "transfer-progress",
+                json!({"path":folder,"progress":progress}),
+            );
+        });
+        if let Ok(mut transfers) = app.state::<Transfers>().lock() {
+            transfers.insert(path.to_owned(), transfer.clone());
+        }
+        Self {
+            app: app.clone(),
+            path: path.to_owned(),
+            transfer,
+        }
+    }
+}
+impl Drop for ActiveTransfer {
+    fn drop(&mut self) {
+        if let Ok(mut transfers) = self.app.state::<Transfers>().lock() {
+            // A newer transfer for the same folder keeps its place.
+            if transfers
+                .get(&self.path)
+                .is_some_and(|current| Arc::ptr_eq(current, &self.transfer))
+            {
+                transfers.remove(&self.path);
+            }
+        }
+    }
+}
+/// Stop a folder's clone, fetch, pull or push. False when it is too late to.
+#[tauri::command]
+async fn cancel_transfer(transfers: State<'_, Transfers>, path: String) -> Result<bool> {
+    let transfer = transfers.lock().map_err(git::io_error)?.get(&path).cloned();
+    match transfer {
+        Some(transfer) => blocking(move || transfer.cancel()).await,
+        None => Ok(false),
+    }
+}
 #[tauri::command]
 async fn mutate(
     app: tauri::AppHandle,
@@ -265,7 +317,16 @@ async fn mutate(
     )
     .map_err(git::io_error)?;
     let root = path.clone();
-    let result = blocking(move || git.mutate(&root, request)).await;
+    let active = CANCELLABLE
+        .contains(&action.as_str())
+        .then(|| ActiveTransfer::start(&app, &path));
+    let transfer = active.as_ref().map(|active| active.transfer.clone());
+    let result = blocking(move || match transfer {
+        Some(transfer) => transfer.during(|| git.mutate(&root, request)),
+        None => git.mutate(&root, request),
+    })
+    .await;
+    drop(active);
     let _ = app.emit(
         "operation-progress",
         json!({"path":path,"action":action,"running":false}),
@@ -326,14 +387,16 @@ async fn save_github_links(app: tauri::AppHandle, enabled: bool) -> Result<()> {
 }
 #[tauri::command]
 async fn create_repository(
+    app: tauri::AppHandle,
     state: State<'_, AppState>,
     destination: String,
     remote: Option<String>,
-) -> Result<String> {
+) -> Result<git::Created> {
     github::require_sign_in()?;
     let git = state.git.clone();
+    let active = ActiveTransfer::start(&app, &destination);
+    let transfer = active.transfer.clone();
     blocking(move || {
-        let target = Path::new(&destination);
         if let Some(remote) = remote {
             let allowed = remote.starts_with("https://")
                 || remote.starts_with("ssh://")
@@ -344,26 +407,15 @@ async fn create_repository(
                     "Use an HTTPS or SSH clone URL.",
                 ));
             }
-            let parent = target
-                .parent()
-                .ok_or_else(|| AppError::new("invalid_path", "Select a destination folder."))?;
-            if target.exists()
-                && std::fs::read_dir(target)
-                    .map_err(git::io_error)?
-                    .next()
-                    .is_some()
-            {
-                return Err(AppError::new(
-                    "invalid_path",
-                    "Clone destination must be empty.",
-                ));
-            }
-            git.run(parent, &["clone", "--", &remote, &destination])?;
-        } else {
-            std::fs::create_dir_all(target).map_err(git::io_error)?;
-            git.run(target, &["init", "-b", "main"])?;
+            return transfer.during(|| git.clone_repository(&remote, &destination));
         }
-        Ok(git.root(&destination)?.to_string_lossy().into())
+        let target = Path::new(&destination);
+        std::fs::create_dir_all(target).map_err(git::io_error)?;
+        git.run(target, &["init", "-b", "main"])?;
+        Ok(git::Created {
+            path: git.root(&destination)?.to_string_lossy().into(),
+            submodule_error: None,
+        })
     })
     .await
 }
@@ -745,7 +797,9 @@ fn updater_configured(app: tauri::AppHandle) -> bool {
 }
 
 pub fn run() {
-    let mut builder = tauri::Builder::default().manage(open_requests::Pending::default());
+    let mut builder = tauri::Builder::default()
+        .manage(open_requests::Pending::default())
+        .manage(Transfers::default());
     // A second start hands its folder or link to the running app. Development
     // builds share the installed app's identifier, so they start regardless.
     if !cfg!(debug_assertions) {
@@ -832,6 +886,7 @@ pub fn run() {
             file_diff,
             conflict_file,
             mutate,
+            cancel_transfer,
             create_repository,
             signing,
             save_signing,

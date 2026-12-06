@@ -1,5 +1,5 @@
 //! Git is invoked directly, never through a shell. All paths are literal pathspecs.
-use crate::paths;
+use crate::{paths, transfer};
 use serde::{Deserialize, Serialize};
 use std::{
     collections::HashMap,
@@ -97,7 +97,15 @@ impl GitService {
     ) -> Result<Vec<u8>> {
         let executable = self.executable.lock().map_err(io_error)?.clone();
         let mut command = Command::new(executable);
-        let arguments = args
+        // Remote commands the user started report progress and can be cancelled.
+        let transfer = transfer::current()
+            .filter(|_| prompt && input.is_none())
+            .zip(transfer::progress_position(args));
+        let mut shown = args.to_vec();
+        if let Some((_, position)) = &transfer {
+            shown.insert(*position, "--progress");
+        }
+        let arguments = shown
             .iter()
             .map(|arg| paths::os(arg))
             .collect::<Option<Vec<_>>>()
@@ -148,7 +156,7 @@ impl GitService {
             use std::os::windows::process::CommandExt;
             command.creation_flags(0x08000000);
         }
-        let mut execute = || -> std::io::Result<std::process::Output> {
+        let execute = |command: &mut Command| -> std::io::Result<std::process::Output> {
             let mut child = command.spawn()?;
             std::thread::scope(|scope| {
                 let writer = input.map(|input| {
@@ -164,7 +172,11 @@ impl GitService {
                 output
             })
         };
-        let output = execute().map_err(|e| {
+        let result = match &transfer {
+            Some((transfer, _)) => transfer.run(&mut command)?,
+            None => execute(&mut command),
+        };
+        let output = result.map_err(|e| {
             AppError::new(
                 "git_unavailable",
                 format!(
@@ -1918,7 +1930,99 @@ impl GitService {
                 .collect::<Vec<_>>()
                 .join("\n"));
         }
+        if matches!(request.action.as_str(), "pull" | "pull_ff_only") {
+            return self.pull(&root, &snapshot, &args);
+        }
         self.text(&root, &args)
+    }
+    /// Does what `git pull` does in two steps, so that downloading can be
+    /// cancelled while the merge or rebase after it always finishes. `args` is
+    /// the equivalent `git pull`, used as it is for less common setups.
+    fn pull(&self, root: &Path, snapshot: &Snapshot, args: &[&str]) -> Result<String> {
+        let get = |key: &str| {
+            self.text(root, &["config", "--get-all", key])
+                .unwrap_or_default()
+        };
+        let remote = Self::upstream_parts(snapshot).map(|(remote, _)| remote);
+        let merges = get(&format!("branch.{}.merge", snapshot.branch));
+        let Some(remote) = remote.filter(|remote| {
+            merges.lines().count() == 1
+                && get(&format!("branch.{}.remote", snapshot.branch)) == *remote
+                && matches!(get("submodule.recurse").as_str(), "" | "false")
+                && self.run(root, &["rev-parse", "--verify", "HEAD"]).is_ok()
+        }) else {
+            transfer::settle()?;
+            return self.text(root, args);
+        };
+        self.run(root, &["fetch", &remote])?;
+        let tip = |name: &str| self.text(root, &["rev-parse", "--verify", "--quiet", name]);
+        let fetched = tip("FETCH_HEAD")?;
+        if tip("@{upstream}").ok().as_ref() != Some(&fetched) {
+            return self.text(root, args);
+        }
+        let ff = get("pull.ff");
+        let steps = if args.contains(&"--rebase") {
+            vec!["rebase"]
+        } else {
+            let mut steps = vec!["-c", "core.editor=true", "merge", "--no-edit"];
+            match ff.lines().last() {
+                _ if args.contains(&"--ff-only") => steps.push("--ff-only"),
+                Some("only") => steps.push("--ff-only"),
+                Some("false") => steps.push("--no-ff"),
+                Some("true") => steps.push("--ff"),
+                _ => {}
+            }
+            // By this name Git writes the same merge message as `git pull`.
+            steps.push("FETCH_HEAD");
+            steps
+        };
+        let output = self.run_with_env(root, &steps, None, &[("GIT_REFLOG_ACTION", "pull")])?;
+        Ok(String::from_utf8_lossy(&output).trim_end().into())
+    }
+    /// Clone into a folder that does not exist or is empty, with its submodules.
+    /// Cancelling removes what was downloaded. A submodule that cannot be
+    /// downloaded does not undo the clone; the result says why.
+    pub fn clone_repository(&self, remote: &str, destination: &str) -> Result<Created> {
+        let target = Path::new(destination);
+        let parent = target
+            .parent()
+            .ok_or_else(|| AppError::new("invalid_path", "Select a destination folder."))?;
+        let existed = target.exists();
+        if existed
+            && std::fs::read_dir(target)
+                .map_err(io_error)?
+                .next()
+                .is_some()
+        {
+            return Err(AppError::new(
+                "invalid_path",
+                "Clone destination must be empty.",
+            ));
+        }
+        let cloned = self
+            .run(parent, &["clone", "--", remote, destination])
+            .and_then(|_| {
+                if !target.join(".gitmodules").is_file() {
+                    return Ok(None);
+                }
+                match self.run(target, &["submodule", "update", "--init", "--recursive"]) {
+                    Ok(_) => Ok(None),
+                    Err(error) if error.code == "cancelled" => Err(error),
+                    Err(error) => Ok(Some(error.message)),
+                }
+            });
+        match cloned {
+            Ok(submodule_error) => Ok(Created {
+                path: self.root(destination)?.to_string_lossy().into(),
+                submodule_error,
+            }),
+            Err(error) => {
+                if error.code == "cancelled" {
+                    remove_clone(target, existed);
+                }
+                Err(error)
+            }
+        }
     }
     /// Changed working files over [`LARGE_FILE_WARNING`] that Git LFS does not
     /// handle, largest first.
@@ -2941,6 +3045,39 @@ pub struct Lfs {
     pub tracking: String,
 }
 /// How Git signs new commits, from the user's global Git configuration.
+/// A repository that was cloned or initialized.
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Created {
+    pub path: String,
+    /// Why some submodules could not be downloaded.
+    pub submodule_error: Option<String>,
+}
+/// Remove a cancelled clone from a folder that was missing or empty before it.
+fn remove_clone(target: &Path, existed: bool) {
+    // Windows can hold on to files for a moment after their process stops.
+    for _ in 0..20 {
+        let removed = if existed {
+            std::fs::read_dir(target).and_then(|entries| {
+                for entry in entries {
+                    let entry = entry?;
+                    if entry.file_type()?.is_dir() {
+                        std::fs::remove_dir_all(entry.path())?;
+                    } else {
+                        std::fs::remove_file(entry.path())?;
+                    }
+                }
+                Ok(())
+            })
+        } else {
+            std::fs::remove_dir_all(target)
+        };
+        if removed.is_ok() || !target.exists() {
+            return;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(100));
+    }
+}
 /// Who new commits are by.
 #[derive(Debug, Serialize, Deserialize, PartialEq)]
 pub struct Identity {
@@ -4705,6 +4842,175 @@ b
         assert!(dir.path().join("dog").exists());
         let snapshot = git.snapshot(path).unwrap();
         assert_eq!((snapshot.ahead, snapshot.behind), (2, 0));
+    }
+    /// A repository and a teammate's clone, each with a commit the other lacks.
+    fn with_teammate() -> (tempfile::TempDir, [tempfile::TempDir; 2], GitService) {
+        let (dir, git) = repo();
+        let remote = tempfile::tempdir().unwrap();
+        let other = tempfile::tempdir().unwrap();
+        let url = remote.path().to_str().unwrap();
+        let commit = |root: &Path, file: &str| {
+            std::fs::write(root.join(file), file).unwrap();
+            git.run(root, &["add", file]).unwrap();
+            git.run(root, &["commit", "-m", file]).unwrap();
+        };
+        git.run(remote.path(), &["init", "--bare", "-b", "main"])
+            .unwrap();
+        git.run(dir.path(), &["checkout", "-B", "main"]).unwrap();
+        git.run(dir.path(), &["remote", "add", "origin", url])
+            .unwrap();
+        commit(dir.path(), "base");
+        git.run(dir.path(), &["push", "-u", "origin", "main"])
+            .unwrap();
+        git.run(other.path(), &["clone", url, "."]).unwrap();
+        for (key, value) in [("user.name", "Teammate"), ("user.email", "t@example.com")] {
+            git.run(other.path(), &["config", key, value]).unwrap();
+        }
+        commit(other.path(), "theirs");
+        git.run(other.path(), &["push"]).unwrap();
+        commit(dir.path(), "ours");
+        (dir, [remote, other], git)
+    }
+    #[test]
+    fn pull_follows_git_configuration_in_two_steps() {
+        let parents = |git: &GitService, root: &Path| {
+            git.text(root, &["rev-list", "--parents", "-n", "1", "HEAD"])
+                .unwrap()
+                .split_whitespace()
+                .count()
+                - 1
+        };
+        let (dir, _keep, git) = with_teammate();
+        let path = dir.path().to_str().unwrap();
+        git.mutate(path, request("pull", None, &[])).unwrap();
+        assert_eq!(parents(&git, dir.path()), 2);
+        // The same message and reflog name as `git pull` gives.
+        let subject = git
+            .text(dir.path(), &["log", "-g", "-1", "--format=%s%n%gs"])
+            .unwrap();
+        assert!(subject.starts_with("Merge branch 'main' of "), "{subject}");
+        assert!(subject.lines().nth(1).unwrap().starts_with("pull"));
+
+        let (dir, _keep, git) = with_teammate();
+        let path = dir.path().to_str().unwrap();
+        git.run(dir.path(), &["config", "pull.ff", "only"]).unwrap();
+        let error = git.mutate(path, request("pull", None, &[])).unwrap_err();
+        assert!(
+            error.message.contains("Not possible to fast-forward"),
+            "{}",
+            error.message
+        );
+        git.run(dir.path(), &["config", "pull.rebase", "true"])
+            .unwrap();
+        git.mutate(path, request("pull", None, &[])).unwrap();
+        assert_eq!(parents(&git, dir.path()), 1);
+        assert!(dir.path().join("theirs").exists() && dir.path().join("ours").exists());
+        assert_eq!(git.snapshot(path).unwrap().behind, 0);
+    }
+    #[test]
+    fn transfers_report_progress_and_a_cancelled_pull_changes_nothing() {
+        let (dir, _keep, git) = with_teammate();
+        let path = dir.path().to_str().unwrap();
+        let before = git.text(dir.path(), &["rev-parse", "HEAD"]).unwrap();
+        // With submodule.recurse, plain `git pull` runs: it must not start either.
+        for recurse in ["false", "true"] {
+            git.run(dir.path(), &["config", "submodule.recurse", recurse])
+                .unwrap();
+            let stopped = transfer::Transfer::new(|_| {});
+            assert!(stopped.cancel().unwrap());
+            let error = stopped
+                .during(|| git.mutate(path, request("pull", None, &[])))
+                .unwrap_err();
+            assert_eq!(error.code, "cancelled");
+            let head = git.text(dir.path(), &["rev-parse", "HEAD"]).unwrap();
+            assert_eq!(head, before);
+        }
+        git.run(dir.path(), &["config", "submodule.recurse", "false"])
+            .unwrap();
+
+        let seen = Arc::new(Mutex::new(Vec::new()));
+        let log = seen.clone();
+        let running = transfer::Transfer::new(move |progress| log.lock().unwrap().push(progress));
+        running
+            .during(|| git.mutate(path, request("pull", None, &[])))
+            .unwrap();
+        assert!(dir.path().join("theirs").exists());
+        assert!(seen.lock().unwrap().iter().any(|p| p.percent == Some(100)));
+        // Too late: the merge is done.
+        assert!(!running.cancel().unwrap());
+    }
+    #[test]
+    fn clones_with_submodules_and_keeps_a_clone_without_them() {
+        let module = tempfile::tempdir().unwrap();
+        let (dir, git) = repo();
+        git.run(module.path(), &["init", "-b", "main"]).unwrap();
+        for (key, value) in [("user.name", "Test"), ("user.email", "t@example.com")] {
+            git.run(module.path(), &["config", key, value]).unwrap();
+        }
+        std::fs::write(module.path().join("toy"), "ball").unwrap();
+        git.run(module.path(), &["add", "toy"]).unwrap();
+        git.run(module.path(), &["commit", "-m", "toy"]).unwrap();
+        let url = module.path().to_str().unwrap();
+        let allow = "protocol.file.allow=always";
+        git.run(dir.path(), &["-c", allow, "submodule", "add", url, "toys"])
+            .unwrap();
+        git.run(dir.path(), &["commit", "-m", "Add toys"]).unwrap();
+        let source = dir.path().to_str().unwrap();
+
+        let home = tempfile::tempdir().unwrap();
+        let target = home.path().join("refused");
+        let target_path = target.to_str().unwrap();
+        // Git refuses local submodules by default: the clone itself still counts.
+        let created = git.clone_repository(source, target_path).unwrap();
+        assert!(created.submodule_error.is_some());
+        assert!(target.join(".gitmodules").exists() && !target.join("toys/toy").exists());
+        // Never clone over existing files.
+        assert!(git.clone_repository(source, target_path).is_err());
+        assert!(target.join(".gitmodules").exists());
+
+        #[cfg(windows)]
+        let allowed = {
+            let wrapper = home.path().join("git-allow.cmd");
+            std::fs::write(&wrapper, format!("@git -c {allow} %*\r\n")).unwrap();
+            wrapper
+        };
+        #[cfg(unix)]
+        let allowed = {
+            use std::os::unix::fs::PermissionsExt;
+            let wrapper = home.path().join("git-allow");
+            std::fs::write(&wrapper, format!("#!/bin/sh\nexec git -c {allow} \"$@\"\n")).unwrap();
+            std::fs::set_permissions(&wrapper, std::fs::Permissions::from_mode(0o755)).unwrap();
+            wrapper
+        };
+        let git = GitService::new(allowed.to_str().unwrap().into());
+        let target = home.path().join("complete");
+        let created = git
+            .clone_repository(source, target.to_str().unwrap())
+            .unwrap();
+        assert_eq!(created.submodule_error, None);
+        assert!(target.join("toys/toy").exists());
+    }
+    #[test]
+    fn a_cancelled_clone_leaves_the_folder_as_it_was() {
+        let home = tempfile::tempdir().unwrap();
+        let fill = |root: &Path| {
+            std::fs::create_dir_all(root.join(".git/objects")).unwrap();
+            let object = root.join(".git/objects/pack");
+            std::fs::write(&object, "x").unwrap();
+            // Git's objects are read-only.
+            let mut permissions = std::fs::metadata(&object).unwrap().permissions();
+            permissions.set_readonly(true);
+            std::fs::set_permissions(&object, permissions).unwrap();
+            std::fs::write(root.join("file"), "x").unwrap();
+        };
+        let new = home.path().join("new");
+        fill(&new);
+        remove_clone(&new, false);
+        assert!(!new.exists());
+        let empty = home.path().join("empty");
+        fill(&empty);
+        remove_clone(&empty, true);
+        assert_eq!(std::fs::read_dir(&empty).unwrap().count(), 0);
     }
     #[test]
     fn remote_status_fetches_counts_without_touching_the_branch() {

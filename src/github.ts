@@ -76,6 +76,77 @@ export interface PullRequestFile {
   patch?: string;
 }
 
+/** Someone's review: an approval, a request for changes, or only a comment. */
+export interface PullRequestReview {
+  id: number;
+  user: { login: string } | null;
+  body: string | null;
+  state: string;
+  /** Missing while the review is a draft. */
+  submitted_at?: string | null;
+}
+export const reviewNotes: Record<string, string> = {
+  APPROVED: 'approved',
+  CHANGES_REQUESTED: 'requested changes',
+  DISMISSED: 'reviewed (dismissed)',
+};
+
+/** A message in a pull request's conversation, or a review without one. */
+export interface ConversationItem {
+  key: string;
+  author: string;
+  at: string;
+  body: string;
+  /** The review's state; null for an ordinary comment. */
+  review: string | null;
+}
+/** Reviews and general comments, oldest first. Line comments show in the diff. */
+export function conversation(
+  reviews: PullRequestReview[],
+  comments: {
+    id: number;
+    user: { login: string } | null;
+    body: string;
+    created_at: string;
+  }[],
+): ConversationItem[] {
+  return [
+    ...reviews
+      // Line comments alone also make a review, with nothing to show here.
+      .filter(
+        (review) =>
+          review.submitted_at &&
+          review.state !== 'PENDING' &&
+          (review.body || review.state !== 'COMMENTED'),
+      )
+      .map((review) => ({
+        key: `review-${review.id}`,
+        author: review.user?.login ?? 'ghost',
+        at: review.submitted_at!,
+        body: review.body ?? '',
+        review: review.state,
+      })),
+    ...comments.map((comment) => ({
+      key: `comment-${comment.id}`,
+      author: comment.user?.login ?? 'ghost',
+      at: comment.created_at,
+      body: comment.body,
+      review: null,
+    })),
+  ].sort((a, b) => a.at.localeCompare(b.at));
+}
+/** Where each reviewer stands: their last approval or request for changes. */
+export function reviewStates(reviews: PullRequestReview[]) {
+  const states = new Map<string, string>();
+  const sorted = reviews
+    .filter((review) => review.submitted_at && review.state in reviewNotes)
+    .sort((a, b) => a.submitted_at!.localeCompare(b.submitted_at!));
+  for (const review of sorted) states.set(review.user?.login ?? 'ghost', review.state);
+  return [...states]
+    .filter(([, state]) => state !== 'DISMISSED')
+    .map(([login, state]) => ({ login, approved: state === 'APPROVED' }));
+}
+
 /** A review comment on one line of a pull request's diff. */
 export interface PullRequestComment {
   id: number;

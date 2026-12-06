@@ -1,6 +1,7 @@
 // Browser sandbox: answers the desktop app's commands from an in-memory Git and
 // GitHub simulation. Loaded only when GitKitten runs outside Tauri, so it can
 // never reach a real repository, the filesystem or the network.
+import { emit } from '@tauri-apps/api/event';
 import { mockIPC } from '@tauri-apps/api/mocks';
 import type { PullAction } from '../github';
 import type { IssueAction, IssueFilter, RunAction } from '../issues';
@@ -84,7 +85,29 @@ export function installSandbox() {
       repo.worktree = { ...repo.index };
     }
     repos.set(destination, repo);
-    return destination;
+    return { path: destination, submoduleError: null };
+  }
+
+  /** Clones in progress, by folder, and whether they were cancelled. */
+  const clones = new Map<string, { cancelled: boolean }>();
+  async function clone(destination: string, remote: string) {
+    const transfer = { cancelled: false };
+    clones.set(destination, transfer);
+    try {
+      for (const phase of ['Receiving objects', 'Resolving deltas'])
+        for (let percent = 0; percent <= 100; percent += 10) {
+          const detail = phase.startsWith('Rec') ? `${percent * 12} KiB | 2.4 MiB/s` : null;
+          void emit('transfer-progress', {
+            path: destination,
+            progress: { phase, percent, detail },
+          });
+          await new Promise((resolve) => setTimeout(resolve, 40));
+          if (transfer.cancelled) fail('Cancelled.', 'cancelled');
+        }
+    } finally {
+      clones.delete(destination);
+    }
+    return create(destination, remote);
   }
 
   Object.assign(window, { isTauri: true, __GITKITTEN_SANDBOX__: true });
@@ -197,7 +220,14 @@ export function installSandbox() {
           return { supported: false, enabled: false };
         case 'create_repository':
           requireSignIn();
-          return create(String(args.destination), (args.remote as string | null) ?? null);
+          return args.remote
+            ? clone(String(args.destination), String(args.remote))
+            : create(String(args.destination), null);
+        case 'cancel_transfer': {
+          const transfer = clones.get(String(args.path));
+          if (transfer) transfer.cancelled = true;
+          return !!transfer;
+        }
         case 'github_begin':
           pendingLogin = true;
           return {
