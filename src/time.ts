@@ -14,3 +14,17 @@ export function timeAgo(date: string | number | Date, now = Date.now()): string 
   }
   return 'just now';
 }
+
+/** "5 min ago" or "3 hours ago" within the last day, then a date. */
+export function shortDate(
+  date: string | number | Date,
+  format?: Intl.DateTimeFormatOptions,
+  now = Date.now(),
+): string {
+  const minutes = Math.floor((now - new Date(date).getTime()) / 60_000);
+  // A clock slightly ahead still counts as now; a date further ahead is shown as it is.
+  if (minutes >= 24 * 60 || minutes < -5 || Number.isNaN(minutes))
+    return new Date(date).toLocaleDateString(undefined, format);
+  if (minutes < 1) return 'just now';
+  return minutes < 60 ? `${minutes} min ago` : timeAgo(date, now);
+}

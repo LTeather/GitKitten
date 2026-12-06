@@ -2,6 +2,7 @@ import { Fragment, useMemo, useState, type FormEvent } from 'react';
 import { MessageSquarePlus } from 'lucide-react';
 import { parseDiff, type DiffLine } from '../diff';
 import type { CommentThread, GitHubRemote } from '../github';
+import { DateText } from './DateText';
 import { Markdown } from './Markdown';
 import { Spinner } from './Spinner';
 
@@ -123,7 +124,9 @@ function Thread({
       {[thread.root, ...thread.replies].map((comment) => (
         <div className="patch-comment" key={comment.id}>
           <strong>{comment.user.login}</strong>
-          <small>{new Date(comment.created_at).toLocaleString()}</small>
+          <small>
+            <DateText value={comment.created_at} />
+          </small>
           <Markdown text={comment.body} remote={remote} onError={onError} />
         </div>
       ))}

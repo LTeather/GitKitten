@@ -9,6 +9,7 @@ import {
   Trash2,
 } from 'lucide-react';
 import { clearActivity, useActivity } from '../activity';
+import { DateText } from './DateText';
 import { ChoicePicker } from './ChoicePicker';
 import { Modal } from './Modal';
 
@@ -143,9 +144,7 @@ export function ActivityDialog({ onClose }: { onClose: () => void }) {
                   <div className="activity-entry-heading">
                     <strong>{entry.action}</strong>
                     <span className={`activity-state ${entry.state}`}>{label}</span>
-                    <time dateTime={entry.at} title={new Date(entry.at).toLocaleString()}>
-                      {new Date(entry.at).toLocaleString()}
-                    </time>
+                    <DateText value={entry.at} />
                   </div>
                   <span className="activity-repository" title={entry.path}>
                     <FolderGit2 size={14} aria-hidden="true" />

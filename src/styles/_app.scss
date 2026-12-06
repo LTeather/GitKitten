@@ -509,7 +509,7 @@ summary::-webkit-details-marker {
   display: grid;
   grid-template-columns:
     var(--ref-width, 172px) var(--graph-width, 60px) 1fr var(--author-width, 120px)
-    var(--date-width, 62px);
+    var(--date-width, 78px);
   align-items: center;
   border-top: 1px solid var(--tone-252d3a);
   border-bottom: 1px solid var(--tone-252d3a);
@@ -795,9 +795,10 @@ summary::-webkit-details-marker {
   white-space: nowrap;
 }
 .commit-row time {
-  width: var(--date-width, 62px);
+  width: var(--date-width, 78px);
   flex-shrink: 0;
   overflow: hidden;
+  text-overflow: ellipsis;
   white-space: nowrap;
   color: var(--tone-9dabbf);
   font-size: 11px;

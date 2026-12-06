@@ -1,3 +1,4 @@
+import { DateText } from './DateText';
 import { ChecksBadge } from './ChecksBadge';
 import { useEffect, useState } from 'react';
 import { api, type CommitGitHub } from '../api';
@@ -121,7 +122,9 @@ export function CommitInspector({ path, commit, details, onFile, onClose, onErro
                 </span>
               )}
             </strong>
-            <small>{new Date(commit.date).toLocaleString()}</small>
+            <small>
+              <DateText value={commit.date} format={{ dateStyle: 'medium' }} />
+            </small>
           </div>
         </div>
         {description && <CommitDescription text={description} />}

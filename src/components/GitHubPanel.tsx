@@ -12,6 +12,7 @@ import { pullState, type GitHubRemote, type GitHubRepository, type PullRequest }
 import type { Issue } from '../issues';
 import { errorMessage, type Snapshot } from '../types';
 import { ActionsPanel } from './ActionsPanel';
+import { DateText } from './DateText';
 import { IssuesPanel } from './IssuesPanel';
 import { Pagination } from './Pagination';
 import { headBranch, PullRequestCreate, remoteBranches } from './PullRequestCreate';
@@ -310,7 +311,7 @@ export function GitHubPanel({
               </button>
               <p>
                 #{pr.number} · {pr.user.login} · {pullState(pr)} ·{' '}
-                {new Date(pr.updated_at).toLocaleDateString()}{' '}
+                <DateText value={pr.updated_at} />{' '}
                 {pr.state !== 'closed' && <ChecksBadge remote={remote} sha={pr.head.sha} />}
               </p>
               {selected === pr.number && (

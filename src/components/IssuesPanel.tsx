@@ -20,6 +20,7 @@ import {
 } from '../issues';
 import { errorMessage } from '../types';
 import { ChoicePicker } from './ChoicePicker';
+import { DateText } from './DateText';
 import { Markdown } from './Markdown';
 import { Pagination } from './Pagination';
 import { ToggleList } from './ToggleList';
@@ -215,7 +216,7 @@ export function IssuesPanel({
               <strong>{issue.title}</strong>
             </button>
             <p>
-              #{issue.number} · {author(issue)} · {new Date(issue.updated_at).toLocaleDateString()}
+              #{issue.number} · {author(issue)} · <DateText value={issue.updated_at} />
               {issue.comments > 0 && (
                 <span
                   className="issue-comments"
@@ -391,7 +392,7 @@ function IssueDetail({
       {comments?.map((comment) => (
         <div className="issue-comment" key={comment.id}>
           <small>
-            <strong>{author(comment)}</strong> · {new Date(comment.created_at).toLocaleDateString()}
+            <strong>{author(comment)}</strong> · <DateText value={comment.created_at} />
           </small>
           <Markdown text={comment.body} remote={remote} onError={onError} />
         </div>

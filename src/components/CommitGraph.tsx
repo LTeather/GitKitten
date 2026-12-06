@@ -4,6 +4,7 @@ import { ArrowUp, Cloud, GitBranch, GitCommitHorizontal, GitMerge, Tag } from 'l
 import { laneColors, layoutGraph, type GraphEdge } from '../graph';
 import { shortRef, type Commit, type Reference } from '../types';
 import { graphLanes, indexReferences, matchingCommits } from '../historyIndex';
+import { DateText } from './DateText';
 import { Spinner } from './Spinner';
 import { ChoicePicker } from './ChoicePicker';
 
@@ -124,7 +125,9 @@ interface Columns {
   author: number;
   date: number;
 }
-const DEFAULT_COLUMNS: Columns = { refs: 172, graph: null, author: 120, date: 62 };
+const DEFAULT_COLUMNS: Columns = { refs: 172, graph: null, author: 120, date: 78 };
+/** The date column's default before it showed ages such as "23 hours ago". */
+const OLD_DATE_WIDTH = 62;
 const LIMITS: Record<keyof Columns, [number, number]> = {
   refs: [40, 420],
   graph: [64, 600],
@@ -139,6 +142,10 @@ function loadColumns(): Columns {
     return {
       ...DEFAULT_COLUMNS,
       ...saved,
+      date:
+        saved.date === undefined || saved.date === OLD_DATE_WIDTH
+          ? DEFAULT_COLUMNS.date
+          : saved.date,
       graph:
         typeof saved.graph === 'number' && Number.isFinite(saved.graph)
           ? Math.max(LIMITS.graph[0], Math.min(LIMITS.graph[1], saved.graph))
@@ -539,11 +546,10 @@ export function CommitGraph({
                     <span>{commit.subject}</span>
                     <small>
                       {commit.author} ·{' '}
-                      {new Date(commit.date).toLocaleDateString(undefined, {
-                        year: 'numeric',
-                        month: 'short',
-                        day: 'numeric',
-                      })}
+                      <DateText
+                        value={commit.date}
+                        format={{ year: 'numeric', month: 'short', day: 'numeric' }}
+                      />
                     </small>
                   </button>
                 </li>
@@ -782,12 +788,7 @@ export function CommitGraph({
                   <span className="commit-subject">{commit.subject}</span>
                 </span>
                 <span className="commit-author">{commit.author}</span>
-                <time data-tooltip={commit.date}>
-                  {new Date(commit.date).toLocaleDateString(undefined, {
-                    month: 'short',
-                    day: 'numeric',
-                  })}
-                </time>
+                <DateText value={commit.date} format={{ month: 'short', day: 'numeric' }} />
               </button>
             );
           })}

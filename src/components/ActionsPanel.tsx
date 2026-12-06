@@ -22,6 +22,7 @@ import {
   type WorkflowRun,
 } from '../issues';
 import { errorMessage } from '../types';
+import { DateText } from './DateText';
 import { Modal } from './Modal';
 import { Pagination } from './Pagination';
 import { RunWorkflow } from './RunWorkflow';
@@ -189,7 +190,7 @@ export function ActionsPanel({ remote, generation, branches, branch, onError, on
             </button>
             <p>
               {run.name ?? 'Workflow'} #{run.run_number} · {run.head_branch ?? run.event} ·{' '}
-              {new Date(run.created_at).toLocaleDateString()} · {progressLabel(run)}
+              <DateText value={run.created_at} /> · {progressLabel(run)}
             </p>
             {open && (
               <RunDetail
