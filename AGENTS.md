@@ -182,6 +182,19 @@ branch exploration; preserve that direction and GitKitten's own branding.
   rebases or updates references. Keep pull split into a fetch and a local step, and
   call `transfer::settle` before a command that must finish. A cancelled clone may
   delete only a destination that was missing or empty before it started.
+- Preserve listener cleanup, running-state guards and path filtering in
+  `useTransfer.ts` so unrelated progress cannot attach to another repository. Progress percentages
+  describe the current Git phase, not the complete operation. Cancellation must
+  stop the transfer's process group/helpers and keep repository mutation locks
+  until the operation has settled.
+- PR conversation loading uses `loadPages` limits and completion/error indicators.
+  Do not hide already-loaded comments after a later page fails or mistake an
+  incomplete review list for absence of reviews. Latest reviewer decisions and
+  requested reviewers must remain distinct. Keep Markdown/link rules shared through
+  `Comment.tsx`.
+- Git identity updates write global `user.name`/`user.email`; repository-specific
+  overrides remain effective. Workflow YAML is parsed as data, never executed;
+  only dispatch-capable workflows and validated branch/input requests may run.
 - Amend, undo, reset and reword must retain the backend's remote-reachability and
   expected-HEAD guards. The operation undo journal (`history_tools.rs`) must keep
   checking that its entry still applies, use `reset --keep`/`--soft` only, and refuse

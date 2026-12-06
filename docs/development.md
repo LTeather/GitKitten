@@ -328,6 +328,34 @@ the native notification bridge otherwise. Native title/body text is capped at 20
 characters each. Notifications require the app to be running and obey the Settings
 switches; they are separate from the open Actions tab's ten-second refresh loop.
 
+## Transfers, opening requests and Git settings
+
+`transfer.rs` tracks one remote operation's lifecycle and emits phase, optional
+percentage and Git-reported size/speed. `useTransfer.ts` associates events with the
+operation and path. Percentages restart for each phase. Pull fetches first, then
+settles the transfer before the local merge/rebase. Once settled, cancellation
+must no longer stop the process or interrupt reference/index changes.
+
+Cancellation stops the remote process and helpers; it does not undo completed
+remote work. Clone cleanup is restricted to a destination absent or empty at the
+start. Recursive submodule downloads are part of cloning, but a failed submodule
+initialization leaves the successful main clone available and reports the failure.
+
+External folders and `openRepo` links go through `open_requests.rs` and the
+single-instance handler. The frontend waits for sign-in and explicit confirmation
+before cloning or switching branches. Scheme registration for GitHub Desktop links
+is opt-in; tests must not register handlers on the user's system.
+
+Git identity settings change global `user.name`/`user.email` through fixed backend
+commands. Repository-local overrides still apply. Workflow dispatch inputs come
+from YAML parsed as data with `yaml`, not a shell or workflow interpreter. The
+dispatch endpoint receives only validated workflow/ref/input values.
+
+For changes to these paths, use the existing `tests/ui/transfers.spec.ts`,
+`tests/ui/opening.spec.ts` and `tests/ui/pull-requests.spec.ts` scenarios plus the
+relevant Rust tests. Cancellation and handler-registration tests must stay isolated
+from live credentials, real remotes and installed protocol associations.
+
 ## Build and validate
 
 ```sh

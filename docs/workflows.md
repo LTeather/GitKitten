@@ -119,6 +119,11 @@ annotated tags are signed when Git is configured to sign tags.
 Force push is available only when a branch has diverged from its upstream, after
 confirmation, with a lease tied to the remote commit shown to you.
 
+Cancelling is not an undo: a server may already have received some or all of a push.
+Refresh the repository before deciding what to retry. If cancellation arrives after
+the network phase has settled, GitKitten reports that it is too late and lets the
+local operation finish.
+
 ## Edit history and resolve conflicts
 
 Amend or undo the unpushed tip, edit an unpushed commit's message, or reset to an
@@ -222,6 +227,16 @@ rules, track/untrack a pattern such as `*.psd`, or download its files. Commit
 migration; tracking a pattern does not rewrite history. GitKitten does not install
 the Git LFS executable.
 
+### Reading long pull requests
+
+The conversation combines general comments and reviews in time order; the review
+summary shows each reviewer's latest decision separately from people still asked
+to review. Comments/reviews are loaded up to 1,000 items per resource. If a later
+page fails, already-loaded messages remain visible and the panel offers a refresh;
+an incomplete list is marked. PR files load in pages, with **Load more files** when
+GitHub reports more changed files. Open the PR on GitHub for content beyond these
+limits.
+
 ## Projects and activity
 
 Switch repositories from the **Current repository** menu. **Workspaces…** in that
@@ -264,6 +279,10 @@ A link opens your clone if it is among your recent repositories, and otherwise t
 clone dialog. Links to a pull request show it. Links to a branch ask before switching.
 
 ## Settings and shortcuts
+
+Recent activity under 24 hours is shown as an age, such as **5 min ago** or
+**2 hours ago**; older entries use dates. The label reflects the time when the
+view is rendered.
 
 Open Settings from the account menu. Appearance follows the system by default;
 choose Light or Dark and an accent preset or custom hex colour. Appearance saves

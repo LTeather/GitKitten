@@ -33,8 +33,8 @@ The app normally defaults to System mode; set Dark explicitly for documentation.
    `src/components/FlightBoard.tsx` file and choose **Three-way view**. Leave the
    conflict unresolved so the source differences and result markers are visible.
    Use a 1920 × 1100 viewport for this image so the filename and three source panes
-   fit. Use 1600 × 1350 for the PR image so its formatted description, reviewer
-   controls and close/draft actions fit alongside review and merge controls. The
+   fit. Use 1600 × 1500 for the PR image so its formatted description, reviewer
+   decisions, conversation and close/draft actions fit alongside review and merge controls. The
    workspace and split diff use 1600 × 1100. Never reproduce the merge on a real
    repository.
 
@@ -44,6 +44,9 @@ The app normally defaults to System mode; set Dark explicitly for documentation.
    Keep the PR's Open/Closed list filter visible and wait for Markdown, reviewers
    and checks to finish loading. Do not request reviewers or edit the PR merely
    to prepare a screenshot; the sample already supplies those states.
+   Wait for the conversation count and reviewer decision to appear before taking
+   the PR capture. Recent sample timestamps can appear as relative ages; preserve
+   the app's display rather than substituting dates.
 
 5. Wait for the launch screen to disappear, fonts to load, and PR checks/details to
    finish loading. Move the pointer into empty space to avoid

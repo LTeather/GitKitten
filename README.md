@@ -28,14 +28,14 @@ _Sample data in Dark mode with the Default accent._
 - **Commit precisely:** select files, hunks or individual lines; review split diffs, syntax-highlighted source and image dimensions and size changes.
 - **Manage branches:** merge, rebase, cherry-pick, amend, squash and reorder commits, with guarded undo and force push with lease.
 - **Resolve conflicts:** compare base, current and incoming versions alongside an editable result, with synchronized scrolling and word highlights.
-- **Work with GitHub:** manage pull requests and reviewers, comment inline, filter and organize issues, and inspect, re-run or cancel Actions workflows. GitHub Enterprise Server is supported.
+- **Work with GitHub:** manage pull requests, conversations and reviewers, organize issues, and start, inspect, re-run or cancel Actions workflows. GitHub Enterprise Server is supported.
 - **Keep projects organized:** workspaces, background fetches, stashes, tags, remotes, worktrees, submodules and Git LFS tools.
 - **Investigate and recover:** bisect, patch import/export, an activity log and whole-file discards backed by the system Trash.
 
 GitKitten uses your installed Git and existing SSH agent or credential helper.
-Choose your editor, configure commit signing, and personalize Light/Dark mode and
-accent colours. Optional alerts cover review requests, failed checks and finished
-workflow runs.
+Track progress and cancel active transfers. Choose your editor, set your Git
+identity and signing, and personalize Light/Dark mode and accent colours. Optional
+alerts cover review requests, failed checks and finished workflow runs.
 
 ## Screenshots
 
@@ -47,9 +47,9 @@ workflow runs.
 
 ![Three-way merge editor with base, current, incoming and resolved panes](docs/images/merge-editor.png)
 
-**Manage pull requests, reviewers and checks alongside Issues and Actions.**
+**Follow conversations, review decisions and checks alongside Issues and Actions.**
 
-![GitHub pull request with formatted Markdown, reviewers, CI checks and management controls](docs/images/pull-request.png)
+![GitHub pull request with reviewer approval, formatted conversation, CI checks and management controls](docs/images/pull-request.png)
 
 ## Get started
 
