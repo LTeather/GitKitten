@@ -1,7 +1,8 @@
 import { Fragment, useMemo, useState, type FormEvent } from 'react';
 import { MessageSquarePlus } from 'lucide-react';
 import { parseDiff, type DiffLine } from '../diff';
-import type { CommentThread } from '../github';
+import type { CommentThread, GitHubRemote } from '../github';
+import { Markdown } from './Markdown';
 import { Spinner } from './Spinner';
 
 /** Where a new comment goes: a diff line, or an existing thread. */
@@ -9,6 +10,8 @@ export type CommentTarget = { line: number; side: 'LEFT' | 'RIGHT' } | { replyTo
 
 interface Props {
   patch: string;
+  remote: GitHubRemote;
+  onError: (message: string) => void;
   /** Review threads for this file, keyed by `side:line` or `outdated`. */
   threads?: Map<string, CommentThread[]>;
   /** Post a comment; resolves true once posted. Without it, comments are read-only. */
@@ -27,7 +30,7 @@ const lineLabel = ({ line, side }: { line: number; side: 'LEFT' | 'RIGHT' }) =>
   side === 'LEFT' ? `Comment on old line ${line}` : `Comment on line ${line}`;
 
 /** Compact rendering of a GitHub file patch (hunks only), with review comments. */
-export function PatchView({ patch, threads, onComment }: Props) {
+export function PatchView({ patch, remote, onError, threads, onComment }: Props) {
   const lines = useMemo(() => {
     const all = parseDiff(patch);
     // A lone @@ line adds nothing: the line numbers already say where the change is.
@@ -63,6 +66,8 @@ export function PatchView({ patch, threads, onComment }: Props) {
             {here.map((thread) => (
               <Thread
                 key={thread.root.id}
+                remote={remote}
+                onError={onError}
                 thread={thread}
                 replying={composing === `reply:${thread.root.id}`}
                 onReply={onComment && (() => setComposing(`reply:${thread.root.id}`))}
@@ -88,7 +93,7 @@ export function PatchView({ patch, threads, onComment }: Props) {
         <div className="patch-outdated">
           <small>Comments on lines that have since changed</small>
           {outdated.map((thread) => (
-            <Thread key={thread.root.id} thread={thread} />
+            <Thread key={thread.root.id} thread={thread} remote={remote} onError={onError} />
           ))}
         </div>
       )}
@@ -98,12 +103,16 @@ export function PatchView({ patch, threads, onComment }: Props) {
 
 function Thread({
   thread,
+  remote,
+  onError,
   replying,
   onReply,
   onCancel,
   onSubmit,
 }: {
   thread: CommentThread;
+  remote: GitHubRemote;
+  onError: (message: string) => void;
   replying?: boolean;
   onReply?: () => void;
   onCancel?: () => void;
@@ -115,7 +124,7 @@ function Thread({
         <div className="patch-comment" key={comment.id}>
           <strong>{comment.user.login}</strong>
           <small>{new Date(comment.created_at).toLocaleString()}</small>
-          <p>{comment.body}</p>
+          <Markdown text={comment.body} remote={remote} onError={onError} />
         </div>
       ))}
       {replying && onSubmit ? (

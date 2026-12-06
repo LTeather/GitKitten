@@ -8,7 +8,7 @@ import {
   RefreshCw,
 } from 'lucide-react';
 import { api } from '../api';
-import type { GitHubRemote, GitHubRepository, PullRequest } from '../github';
+import { pullState, type GitHubRemote, type GitHubRepository, type PullRequest } from '../github';
 import type { Issue } from '../issues';
 import { errorMessage, type Snapshot } from '../types';
 import { ActionsPanel } from './ActionsPanel';
@@ -68,6 +68,7 @@ export function GitHubPanel({
   const [tab, setTab] = useState<GitHubTab>(path ? (openTab?.tab ?? 'pulls') : 'repos');
   const [repos, setRepos] = useState<Repository[]>([]);
   const [pulls, setPulls] = useState<PullRequest[]>([]);
+  const [pullFilter, setPullFilter] = useState<'pulls' | 'pulls_closed'>('pulls');
   const [remote, setRemote] = useState<GitHubRemote | null>(null);
   const [repository, setRepository] = useState<GitHubRepository | null>(null);
   const [page, setPage] = useState(1);
@@ -116,7 +117,7 @@ export function GitHubPanel({
           if (tab !== 'pulls') return;
           if (nextRemote) {
             const [result, details] = await Promise.all([
-              api.github<PullRequest[]>('pulls', page, nextRemote.owner, nextRemote.repo),
+              api.github<PullRequest[]>(pullFilter, page, nextRemote.owner, nextRemote.repo),
               api
                 .github<GitHubRepository>('repo', 1, nextRemote.owner, nextRemote.repo)
                 .catch(() => null),
@@ -140,13 +141,19 @@ export function GitHubPanel({
     return () => {
       requestId.current++;
     };
-  }, [path, tab, page, generation]);
+  }, [path, tab, page, pullFilter, generation]);
 
   const changeTab = (tab: GitHubTab) => {
     setTab(tab);
     setPage(1);
     setSelected(null);
     setCreating(false);
+  };
+  const showPulls = (filter: typeof pullFilter) => {
+    if (filter !== pullFilter) setPulls([]);
+    setPullFilter(filter);
+    setPage(1);
+    setSelected(null);
   };
   const reloadList = () => setGeneration((value) => value + 1);
 
@@ -256,13 +263,22 @@ export function GitHubPanel({
         />
       ) : (
         <>
-          {snapshot && !creating && (
-            <div className="pr-toolbar">
+          <div className="pr-toolbar issue-toolbar">
+            <ChoicePicker
+              label="Show pull requests"
+              value={pullFilter}
+              choices={[
+                { value: 'pulls', label: 'Open' },
+                { value: 'pulls_closed', label: 'Closed' },
+              ]}
+              onChange={(value) => showPulls(value as typeof pullFilter)}
+            />
+            {snapshot && !creating && (
               <button className="primary" onClick={() => setCreating(true)}>
                 <GitPullRequestCreate size={14} /> New pull request
               </button>
-            </div>
-          )}
+            )}
+          </div>
           {snapshot && creating && (
             <PullRequestCreate
               remote={remote}
@@ -271,7 +287,7 @@ export function GitHubPanel({
               onCancel={() => setCreating(false)}
               onCreated={(pr) => {
                 setCreating(false);
-                setPage(1);
+                showPulls('pulls');
                 setSelected(pr.number);
                 reloadList();
               }}
@@ -291,9 +307,9 @@ export function GitHubPanel({
                 <strong>{pr.title}</strong>
               </button>
               <p>
-                #{pr.number} · {pr.user.login} · {pr.draft ? 'Draft' : 'Open'} ·{' '}
+                #{pr.number} · {pr.user.login} · {pullState(pr)} ·{' '}
                 {new Date(pr.updated_at).toLocaleDateString()}{' '}
-                <ChecksBadge remote={remote} sha={pr.head.sha} />
+                {pr.state !== 'closed' && <ChecksBadge remote={remote} sha={pr.head.sha} />}
               </p>
               {selected === pr.number && (
                 <>
@@ -316,7 +332,9 @@ export function GitHubPanel({
             </article>
           ))}
           {!pulls.length && !error && !loading && (
-            <p className="subtle-empty">No open pull requests.</p>
+            <p className="subtle-empty">
+              {pullFilter === 'pulls' ? 'No open pull requests.' : 'No closed pull requests.'}
+            </p>
           )}
         </>
       )}

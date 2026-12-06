@@ -285,7 +285,7 @@ export function createSandbox(): Sandbox {
       {
         number: 14,
         title: 'Light up the gates',
-        body: 'Gives the departure board a teal accent to match the runway lights.\n\nTry approving and squash-merging this one.',
+        body: 'Gives the **departure board** a teal accent to match the runway lights.\n\n- [x] Pick a teal\n- [ ] Check it at night\n\n```css\n.gate { color: #2fb8a6; }\n```\n\nRelated to #11. Try approving and squash-merging this one.',
         head: 'feature/gate-lights',
         base: 'main',
         draft: false,
@@ -294,6 +294,7 @@ export function createSandbox(): Sandbox {
         merged: false,
         updated: ago(0, 20),
         reviews: [],
+        reviewers: [viewer.login],
         comments: [
           {
             id: 1,
@@ -321,6 +322,8 @@ export function createSandbox(): Sandbox {
       },
     ],
     nextNumber: 16,
+    labels: ['bug', 'board', 'documentation', 'enhancement', 'good first issue'],
+    people: [viewer.login, 'tabby-reviewer', 'calico-ops'],
     issues: [
       {
         number: 12,
@@ -328,6 +331,7 @@ export function createSandbox(): Sandbox {
         body: 'The board redraws twice when the date changes, so every row flashes.\n\nTry **Create branch** here, or **Close with commit**.',
         user: 'tabby-reviewer',
         labels: ['bug', 'board'],
+        assignees: [viewer.login],
         state: 'open',
         reason: null,
         updated: ago(0, 9),

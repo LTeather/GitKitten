@@ -1,7 +1,15 @@
 // A simulated GitHub for the browser sandbox: repositories, pull requests,
 // reviews and merges, answering with the REST shapes the app reads.
 import type { Check, CreatedRepository, PullAction, PullRequestComment } from '../github';
-import type { IssueAction, IssueComment, JobLog, RunAction, WorkflowJob } from '../issues';
+import type { Alerts, StartedRun } from '../alerts';
+import type {
+  IssueFilter,
+  IssueAction,
+  IssueComment,
+  JobLog,
+  RunAction,
+  WorkflowJob,
+} from '../issues';
 import { githubPatch, lineCounts } from './diff';
 import { fail, mergeTrees, type ObjectStore, type Person, type RemoteServer } from './repo';
 
@@ -17,6 +25,8 @@ export interface SandboxPull {
   merged: boolean;
   updated: number;
   reviews: { user: string; event: string; body: string }[];
+  /** People asked for a review. */
+  reviewers?: string[];
   /** Line comments, in GitHub's REST shape. */
   comments?: PullRequestComment[];
 }
@@ -26,6 +36,7 @@ export interface SandboxIssue {
   body: string;
   user: string;
   labels: string[];
+  assignees?: string[];
   state: 'open' | 'closed';
   reason: 'completed' | 'not_planned' | null;
   updated: number;
@@ -43,6 +54,8 @@ export interface SandboxRun {
   sha: string;
   created: number;
   jobs: (WorkflowJob & { log: string })[];
+  /** Counts up with each re-run. */
+  attempt?: number;
   /** Jobs running again, which pass when their time is up. */
   rerun?: { jobs: Set<number>; until: number };
 }
@@ -56,6 +69,8 @@ export interface ServerRepo extends RemoteServer {
   pulls: SandboxPull[];
   nextNumber: number;
   issues?: SandboxIssue[];
+  labels?: string[];
+  people?: string[];
   runs?: SandboxRun[];
   /** CI results by commit, as check runs and statuses would report them. */
   checks?: Map<string, Check[]>;
@@ -157,6 +172,10 @@ export class GitHubServer {
       html_url: `https://github.com/${repo.key}/pull/${pull.number}`,
       body: pull.body,
       draft: pull.draft,
+      state: pull.state,
+      merged_at: pull.merged ? new Date(pull.updated).toISOString() : null,
+      requested_reviewers: (pull.reviewers ?? []).map((login) => ({ login })),
+      requested_teams: [],
       head: { ref: pull.head, sha: repo.refs.get(pull.head) },
       user: { login: pull.user },
       updated_at: new Date(pull.updated).toISOString(),
@@ -209,11 +228,16 @@ export class GitHubServer {
           allow_squash_merge: true,
           allow_rebase_merge: true,
         };
+      case 'labels':
+        return page > 1 ? [] : (repo.labels ?? []).map((label) => ({ name: label }));
+      case 'assignees':
+        return page > 1 ? [] : (repo.people ?? [this.viewer.login]).map((login) => ({ login }));
       case 'pulls':
+      case 'pulls_closed':
         return page > 1
           ? []
           : repo.pulls
-              .filter((pull) => pull.state === 'open')
+              .filter((pull) => pull.state === (resource === 'pulls' ? 'open' : 'closed'))
               .sort((a, b) => b.updated - a.updated)
               .map((pull) => this.summary(repo, pull));
       case 'pull': {
@@ -317,6 +341,7 @@ export class GitHubServer {
       state_reason: issue.reason,
       user: { login: issue.user },
       labels: issue.labels.map((label) => ({ name: label })),
+      assignees: (issue.assignees ?? []).map((login) => ({ login })),
       comments: issue.comments.length,
       updated_at: new Date(issue.updated).toISOString(),
     };
@@ -362,6 +387,16 @@ export class GitHubServer {
     }
     const issue = this.findIssue(repo, request.number);
     issue.updated = now;
+    if (request.action === 'label') {
+      if (request.remove) issue.labels = issue.labels.filter((label) => label !== request.label);
+      else if (!issue.labels.includes(request.label)) issue.labels.push(request.label);
+      return issue.labels.map((label) => ({ name: label }));
+    }
+    if (request.action === 'assign') {
+      const others = (issue.assignees ?? []).filter((login) => login !== request.login);
+      issue.assignees = request.remove ? others : [...others, request.login];
+      return this.issue(repo, issue);
+    }
     if (request.action === 'comment') {
       if (!request.body.trim()) rejected('Validation Failed: body is missing', 422);
       const comment: IssueComment = {
@@ -376,6 +411,59 @@ export class GitHubServer {
     issue.state = request.action === 'close' ? 'closed' : 'open';
     issue.reason = request.action === 'close' ? request.reason : null;
     return this.issue(repo, issue);
+  }
+
+  searchIssues(owner: string, name: string, filter: IssueFilter, page: number) {
+    const repo = this.repo(owner, name);
+    this.closeFromCommits(repo);
+    const words = filter.text.toLowerCase().split(/\s+/).filter(Boolean);
+    const assignee = filter.assignee === '@me' ? this.viewer.login : filter.assignee;
+    const items = (repo.issues ?? [])
+      .filter(
+        (issue) =>
+          issue.state === (filter.closed ? 'closed' : 'open') &&
+          (!filter.label || issue.labels.includes(filter.label)) &&
+          (!assignee || issue.assignees?.includes(assignee)) &&
+          words.every((word) => `${issue.title}\n${issue.body}`.toLowerCase().includes(word)),
+      )
+      .sort((a, b) => b.updated - a.updated)
+      .map((issue) => this.issue(repo, issue));
+    return { total_count: items.length, items: page > 1 ? [] : items };
+  }
+  /** Every sandbox run counts as started by the signed-in account. */
+  startedRuns(owner: string, name: string): StartedRun[] {
+    const repo = this.repo(owner, name);
+    return (repo.runs ?? []).map((run) => {
+      this.settle(run);
+      return {
+        id: run.id,
+        attempt: run.attempt ?? 1,
+        name: run.name,
+        title: run.title,
+        branch: run.branch,
+        event: run.event,
+        pulls: repo.pulls.filter((pull) => pull.head === run.branch).map((pull) => pull.number),
+        ...runState(run),
+      };
+    });
+  }
+  alerts(): Alerts {
+    const open = [...this.repos.values()].flatMap((repo) =>
+      repo.pulls
+        .filter((pull) => pull.state === 'open')
+        .map((pull) => ({
+          pull,
+          failed: (repo.checks?.get(repo.refs.get(pull.head) ?? '') ?? []).some(
+            (check) => check.state === 'failure',
+          ),
+          alert: { repo: repo.key, number: pull.number, title: pull.title },
+        })),
+    );
+    const { login } = this.viewer;
+    return {
+      reviews: open.filter(({ pull }) => pull.reviewers?.includes(login)).map((x) => x.alert),
+      failing: open.filter(({ pull, failed }) => pull.user === login && failed).map((x) => x.alert),
+    };
   }
 
   private findRun(repo: ServerRepo, id?: number | null) {
@@ -420,6 +508,7 @@ export class GitHubServer {
       for (const step of job.steps ?? [])
         Object.assign(step, { status: 'queued', conclusion: null });
     }
+    run.attempt = (run.attempt ?? 1) + 1;
     run.rerun = { jobs: new Set(again.map((job) => job.id)), until: Date.now() + RERUN_TIME };
     return null;
   }
@@ -496,7 +585,33 @@ export class GitHubServer {
       return this.summary(repo, pull);
     }
     const pull = this.pull(repo, request.number);
+    if (request.action === 'edit') {
+      if (!request.title.trim()) rejected('Validation Failed: title is missing', 422);
+      Object.assign(pull, { title: request.title.trim(), body: request.body, updated: now });
+      return this.summary(repo, pull);
+    }
+    if (request.action === 'reopen') {
+      if (pull.merged) rejected('Validation Failed: a merged pull request cannot be reopened', 422);
+      this.tips(repo, pull);
+      Object.assign(pull, { state: 'open', updated: now });
+      return this.summary(repo, pull);
+    }
     if (pull.state !== 'open') rejected('Pull Request is not open', 422);
+    if (request.action === 'close') {
+      Object.assign(pull, { state: 'closed', updated: now });
+      return this.summary(repo, pull);
+    }
+    if (request.action === 'draft') {
+      Object.assign(pull, { draft: request.draft, updated: now });
+      return { pullRequest: { isDraft: pull.draft } };
+    }
+    if (request.action === 'reviewer') {
+      if (request.login === pull.user)
+        rejected('Review cannot be requested from pull request author', 422);
+      const others = (pull.reviewers ?? []).filter((login) => login !== request.login);
+      pull.reviewers = request.remove ? others : [...others, request.login];
+      return this.summary(repo, pull);
+    }
     if (request.action === 'comment') {
       if (!request.body.trim()) rejected('Validation Failed: body is missing', 422);
       const comments = (pull.comments ??= []);
@@ -532,6 +647,8 @@ export class GitHubServer {
           422,
         );
       pull.reviews.push({ user: this.viewer.login, event: request.event, body: request.body });
+      // A review answers the request for one.
+      pull.reviewers = pull.reviewers?.filter((login) => login !== this.viewer.login);
       pull.updated = now;
       return { state: request.event === 'APPROVE' ? 'APPROVED' : request.event };
     }

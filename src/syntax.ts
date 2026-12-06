@@ -116,6 +116,15 @@ export function highlightSource(text: string, path: string): SyntaxToken[] {
   }
 }
 
+/** Highlight a Markdown code block by the language it names, such as `ts`. */
+export function highlightCode(text: string, info: string): SyntaxToken[] {
+  const name = info.trim().split(/\s+/)[0].toLowerCase();
+  const language = languages[name] ?? name;
+  if (!language || !highlighter.registered(language) || text.length > MAX_HIGHLIGHT_LENGTH)
+    return [text];
+  return highlighter.highlight(language, text).children.flatMap(convertNode);
+}
+
 // Carry token scopes across line breaks, including multiline strings/comments.
 export function splitSyntaxLines(tokens: SyntaxToken[]): SyntaxToken[][] {
   const lines: SyntaxToken[][] = [[]];

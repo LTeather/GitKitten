@@ -10,10 +10,20 @@ import {
 } from 'lucide-react';
 import { api } from '../api';
 import type { GitHubRemote } from '../github';
-import { labelNames, onlyIssues, type Issue, type IssueAction, type IssueComment } from '../issues';
+import {
+  assigneeNames,
+  labelNames,
+  onlyIssues,
+  type Issue,
+  type IssueAction,
+  type IssueComment,
+} from '../issues';
 import { errorMessage } from '../types';
 import { ChoicePicker } from './ChoicePicker';
+import { Markdown } from './Markdown';
 import { Pagination } from './Pagination';
+import { ToggleList } from './ToggleList';
+import { useRepositoryNames } from '../hooks/useRepositoryNames';
 import { Spinner } from './Spinner';
 import { useToast } from './Toasts';
 
@@ -41,6 +51,14 @@ export function IssuesPanel({
 }: Props) {
   const [filter, setFilter] = useState<'issues' | 'issues_closed'>('issues');
   const [page, setPage] = useState(1);
+  // What is typed, and what is searched for once typing pauses.
+  const [text, setText] = useState('');
+  const [search, setSearch] = useState('');
+  const [label, setLabel] = useState('');
+  const [assignee, setAssignee] = useState('');
+  const labels = useRepositoryNames('labels', remote, onError);
+  const people = useRepositoryNames('assignees', remote, onError);
+  const filtering = !!(search || label || assignee);
   const [issues, setIssues] = useState<Issue[]>([]);
   const [more, setMore] = useState(false);
   const [loading, setLoading] = useState(true);
@@ -53,8 +71,18 @@ export function IssuesPanel({
     let current = true;
     setLoading(true);
     setError('');
-    void api
-      .github<Issue[]>(filter, page, owner, repo)
+    void (
+      filtering
+        ? api
+            .githubSearchIssues(
+              owner,
+              repo,
+              { text: search, label, assignee, closed: filter === 'issues_closed' },
+              page,
+            )
+            .then((found) => found.items)
+        : api.github<Issue[]>(filter, page, owner, repo)
+    )
       .then((result) => {
         if (!current) return;
         // A full page can be all pull requests, so count before leaving them out.
@@ -71,7 +99,22 @@ export function IssuesPanel({
     return () => {
       current = false;
     };
-  }, [owner, repo, filter, page, generation]);
+  }, [owner, repo, filter, search, label, assignee, page, generation]);
+  useEffect(() => {
+    if (text.trim() === search) return;
+    const timer = setTimeout(() => {
+      setSearch(text.trim());
+      setPage(1);
+    }, 400);
+    return () => clearTimeout(timer);
+  }, [text, search]);
+  function clearFilters() {
+    setText('');
+    setSearch('');
+    setLabel('');
+    setAssignee('');
+    setPage(1);
+  }
 
   return (
     <>
@@ -96,6 +139,45 @@ export function IssuesPanel({
           </button>
         )}
       </div>
+      <div className="issue-filters" role="search" aria-label="Filter issues">
+        <input
+          type="search"
+          aria-label="Search issues"
+          placeholder="Search issues"
+          maxLength={200}
+          value={text}
+          onChange={(event) => setText(event.target.value)}
+        />
+        <div onFocus={labels.load} onPointerEnter={labels.load}>
+          <ChoicePicker
+            label="Label"
+            value={label}
+            choices={[
+              { value: '', label: 'Any label' },
+              ...(labels.names ?? []).map((name) => ({ value: name, label: name })),
+            ]}
+            onChange={(value) => {
+              setLabel(value);
+              setPage(1);
+            }}
+          />
+        </div>
+        <div onFocus={people.load} onPointerEnter={people.load}>
+          <ChoicePicker
+            label="Assignee"
+            value={assignee}
+            choices={[
+              { value: '', label: 'Anyone' },
+              { value: '@me', label: 'Assigned to me' },
+              ...(people.names ?? []).map((name) => ({ value: name, label: name })),
+            ]}
+            onChange={(value) => {
+              setAssignee(value);
+              setPage(1);
+            }}
+          />
+        </div>
+      </div>
       {creating && (
         <IssueCreate
           remote={remote}
@@ -104,10 +186,11 @@ export function IssuesPanel({
             setCreating(false);
             setSelected(issue.number);
             // GitHub's list can lag behind, so show the new issue straight away.
-            if (filter === 'issues' && page === 1) setIssues((list) => [issue, ...list]);
+            if (filter === 'issues' && page === 1 && !filtering)
+              setIssues((list) => [issue, ...list]);
             else {
               setFilter('issues');
-              setPage(1);
+              clearFilters();
             }
           }}
         />
@@ -154,6 +237,8 @@ export function IssuesPanel({
                 remote={remote}
                 issue={issue}
                 generation={generation}
+                labels={labels}
+                people={people}
                 onError={onError}
                 onBranch={onBranch}
                 onCloseWithCommit={onCloseWithCommit}
@@ -169,11 +254,13 @@ export function IssuesPanel({
       })}
       {!loading && !error && !issues.length && (
         <p className="subtle-empty">
-          {more
-            ? 'This page has only pull requests. Issues continue on the next page.'
-            : filter === 'issues'
-              ? 'No open issues.'
-              : 'No closed issues.'}
+          {filtering
+            ? 'No issues match.'
+            : more
+              ? 'This page has only pull requests. Issues continue on the next page.'
+              : filter === 'issues'
+                ? 'No open issues.'
+                : 'No closed issues.'}
         </p>
       )}
       <Pagination page={page} more={more} loading={loading} onPage={setPage} />
@@ -185,6 +272,8 @@ function IssueDetail({
   remote,
   issue,
   generation,
+  labels,
+  people,
   onError,
   onBranch,
   onCloseWithCommit,
@@ -193,6 +282,8 @@ function IssueDetail({
   remote: GitHubRemote;
   issue: Issue;
   generation: number;
+  labels: ReturnType<typeof useRepositoryNames>;
+  people: ReturnType<typeof useRepositoryNames>;
   onError: (message: string) => void;
   onBranch?: (issue: Issue) => void;
   onCloseWithCommit?: (issue: Issue) => void;
@@ -228,6 +319,33 @@ function IssueDetail({
       setBusy('');
     }
   }
+  async function quietly(run: () => Promise<Issue>) {
+    try {
+      onChanged(await run());
+    } catch (error) {
+      onError(errorMessage(error));
+    }
+  }
+  // GitHub answers a label change with the issue's labels, the rest with the issue.
+  const toggleLabel = (label: string, remove: boolean) =>
+    quietly(async () => ({
+      ...issue,
+      labels: await api.githubIssue<Issue['labels']>(owner, repo, {
+        action: 'label',
+        number: issue.number,
+        label,
+        remove,
+      }),
+    }));
+  const toggleAssignee = (login: string, remove: boolean) =>
+    quietly(() =>
+      api.githubIssue<Issue>(owner, repo, {
+        action: 'assign',
+        number: issue.number,
+        login,
+        remove,
+      }),
+    );
   const update = (request: IssueAction, message: string) =>
     void send<Issue>(request, onChanged, message);
 
@@ -238,7 +356,31 @@ function IssueDetail({
           {open ? 'Open' : issue.state_reason === 'not_planned' ? 'Not planned' : 'Closed'}
         </span>
       </div>
-      <p className="pr-body">{issue.body || 'No description provided.'}</p>
+      <div className="pr-body">
+        {issue.body ? (
+          <Markdown text={issue.body} remote={remote} onError={onError} />
+        ) : (
+          <p>No description provided.</p>
+        )}
+      </div>
+      <ToggleList
+        title="Labels"
+        empty="None"
+        chosen={labelNames(issue)}
+        choices={labels.names}
+        disabled={!!busy}
+        onOpen={labels.load}
+        onToggle={toggleLabel}
+      />
+      <ToggleList
+        title="Assignees"
+        empty="No one"
+        chosen={assigneeNames(issue)}
+        choices={people.names}
+        disabled={!!busy}
+        onOpen={people.load}
+        onToggle={toggleAssignee}
+      />
       <div className="section-heading">
         COMMENTS <b>{issue.comments}</b>
       </div>
@@ -251,7 +393,7 @@ function IssueDetail({
           <small>
             <strong>{author(comment)}</strong> · {new Date(comment.created_at).toLocaleDateString()}
           </small>
-          <p>{comment.body}</p>
+          <Markdown text={comment.body} remote={remote} onError={onError} />
         </div>
       ))}
       {comments && issue.comments > comments.length && (

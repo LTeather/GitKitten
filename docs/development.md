@@ -169,7 +169,8 @@ builds explicitly minify the generated CSS with Lightning CSS through
   files, approve/comment/request changes, and merge with the methods the repository
   allows. Merges send the reviewed head SHA, so GitHub refuses them if the branch
   moved. Writes go through a fixed `github_pull` command (create, review, merge,
-  comment), never a general API proxy. Pull requests show their CI checks, and
+  comment, edit, close, reopen, reviewer, draft), never a general API proxy. GitHub
+  changes draft state only through GraphQL, so `draft` sends one of two fixed mutations. Pull requests show their CI checks, and
   the current branch's menu and the sync menu open the new pull request form.
 - Inline PR comments and replies render alongside their diff lines; new comments
   validate the path, line/side and head SHA. Co-authors become commit trailers;
@@ -190,7 +191,16 @@ builds explicitly minify the generated CSS with Lightning CSS through
 - GitHub Issues: paginated open/closed lists, create/comment/close/reopen,
   issue-derived branch names and a Close with commit action. Closing via a commit
   adds a trailer to the draft; GitHub performs the close when it reaches the
-  default branch.
+  default branch. Labels and assignees change through fixed `github_issue` actions.
+  `github_search_issues` quotes search words and labels so they stay literal.
+- Pull request and issue text is parsed with `marked`'s lexer and rendered as React
+  elements: HTML stays text and images become links. Links outside GitHub show their
+  address before `open_external`, which accepts only http(s) without credentials.
+- Notifications: GitHub pushes events only to web servers, so `src/hooks/useAlerts.ts`
+  polls `github_alerts` (review requests, failing pull requests) every 60 seconds and
+  `github_started_runs` for the open project every 60 seconds, or 15 while a run is
+  under way. Up to ten recent projects are checked every five minutes. The first
+  check only records what exists; seen keys are kept in local storage.
 - GitHub Actions: paginated workflow runs, jobs, failed steps and finished-job log
   tails up to 512 KB. Re-run all/failed jobs or a failed job, or cancel a running
   workflow, through validated actions. Unfinished runs poll every ten seconds
@@ -495,6 +505,11 @@ Linux automatic updates use AppImage; `.deb` users should use package installati
   `src/components/ActionsPanel.tsx`: issues, run/job state and bounded log rendering.
   `src/components/Pagination.tsx` supplies list navigation. Reads and writes remain
   scoped to the selected remote; fixed backend actions validate IDs and payloads.
+- `src/markdown.ts`, `src/components/Markdown.tsx`: Markdown parsing, link rules and
+  rendering. `src/components/ToggleList.tsx`, `src/hooks/useRepositoryNames.ts`:
+  reviewer, label and assignee editing.
+- `src/alerts.ts`, `src/hooks/useAlerts.ts`, `src/components/NotificationSettings.tsx`:
+  what is new since the last check, polling and the notification switches.
 - `src/commitDraft.ts`: message loading/restoration and deduplicated issue-closing
   trailers. Draft storage is owned by `App.tsx`, independently of persistent view
   preferences.

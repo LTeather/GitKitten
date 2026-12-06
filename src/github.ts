@@ -45,6 +45,10 @@ export interface PullRequest {
   draft: boolean;
   state?: 'open' | 'closed';
   merged?: boolean;
+  /** Lists report a merge by its time only. */
+  merged_at?: string | null;
+  requested_reviewers?: { login: string }[];
+  requested_teams?: { name: string }[];
   /** Null while GitHub is still computing it. */
   mergeable?: boolean | null;
   mergeable_state?: string;
@@ -55,6 +59,12 @@ export interface PullRequest {
   base?: { ref: string };
   user: { login: string };
   updated_at: string;
+}
+
+export function pullState(pr: PullRequest): 'Merged' | 'Closed' | 'Draft' | 'Open' {
+  if (pr.merged || pr.merged_at) return 'Merged';
+  if (pr.state === 'closed') return 'Closed';
+  return pr.draft ? 'Draft' : 'Open';
 }
 
 export interface PullRequestFile {
@@ -121,6 +131,11 @@ export type PullAction =
   | { action: 'create'; title: string; body: string; head: string; base: string; draft: boolean }
   | { action: 'review'; number: number; event: ReviewEvent; body: string }
   | { action: 'merge'; number: number; method: MergeMethod; sha: string }
+  | { action: 'edit'; number: number; title: string; body: string }
+  | { action: 'close'; number: number }
+  | { action: 'reopen'; number: number }
+  | { action: 'reviewer'; number: number; login: string; remove: boolean }
+  | { action: 'draft'; number: number; draft: boolean }
   | {
       action: 'comment';
       number: number;
@@ -158,7 +173,7 @@ export const mergeLabel: Record<MergeMethod, string> = {
 export function mergeBlocker(pr: PullRequest): string | null {
   if (pr.merged) return 'Already merged.';
   if (pr.state === 'closed') return 'This pull request is closed.';
-  if (pr.draft) return 'Draft pull requests must be marked ready on GitHub first.';
+  if (pr.draft) return 'Draft pull requests must be marked ready before merging.';
   if (pr.mergeable === null || pr.mergeable === undefined)
     return 'GitHub is still checking whether this can merge. Refresh in a moment.';
   if (!pr.mergeable) return 'This branch has conflicts that must be resolved first.';

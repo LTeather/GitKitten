@@ -40,6 +40,18 @@ pub struct Settings {
     /// The program for the `custom` editor, started with the file as its argument.
     #[serde(default)]
     editor_path: String,
+    /// Notifications as a whole, then each kind of them.
+    #[serde(default = "default_notifications")]
+    notifications: bool,
+    #[serde(default = "default_notifications")]
+    notify_reviews: bool,
+    #[serde(default = "default_notifications")]
+    notify_checks: bool,
+    #[serde(default = "default_notifications")]
+    notify_actions: bool,
+}
+fn default_notifications() -> bool {
+    true
 }
 fn default_github_host() -> String {
     github::DEFAULT_HOST.into()
@@ -506,6 +518,44 @@ async fn github_issue(
     state.github.write_issue(&owner, &repo, request).await
 }
 #[tauri::command]
+async fn github_search_issues(
+    state: State<'_, AppState>,
+    owner: String,
+    repo: String,
+    filter: github::IssueFilter,
+    page: u32,
+) -> Result<Value> {
+    state
+        .github
+        .search_issues(&owner, &repo, &filter, page)
+        .await
+}
+#[tauri::command]
+async fn github_alerts(state: State<'_, AppState>) -> Result<github::Alerts> {
+    state.github.alerts().await
+}
+#[tauri::command]
+async fn github_started_runs(
+    state: State<'_, AppState>,
+    owner: String,
+    repo: String,
+    login: String,
+) -> Result<Vec<github::Run>> {
+    state.github.started_runs(&owner, &repo, &login).await
+}
+/// Show a desktop notification.
+#[tauri::command]
+async fn notify(app: tauri::AppHandle, title: String, body: String) -> Result<()> {
+    use tauri_plugin_notification::NotificationExt;
+    let short = |text: String| text.chars().take(200).collect::<String>();
+    app.notification()
+        .builder()
+        .title(short(title))
+        .body(short(body))
+        .show()
+        .map_err(git::io_error)
+}
+#[tauri::command]
 async fn github_run(
     state: State<'_, AppState>,
     owner: String,
@@ -613,6 +663,22 @@ fn open_url(url: String) -> Result<()> {
     }
     open::that(url).map_err(git::io_error)
 }
+/// Open a web link the user confirmed after seeing its full address.
+#[tauri::command]
+fn open_external(url: String) -> Result<()> {
+    open::that(external_url(&url)?.as_str()).map_err(git::io_error)
+}
+fn external_url(url: &str) -> Result<url::Url> {
+    url::Url::parse(url)
+        .ok()
+        .filter(|url| {
+            matches!(url.scheme(), "https" | "http")
+                && url.host_str().is_some()
+                && url.username().is_empty()
+                && url.password().is_none()
+        })
+        .ok_or_else(|| AppError::new("invalid_url", "Only web links can be opened."))
+}
 #[tauri::command]
 fn credential_answer(state: State<'_, AppState>, id: String, value: Option<String>) -> Result<()> {
     state.prompts.answer(&id, value)
@@ -644,6 +710,7 @@ pub fn run() {
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_updater::Builder::new().build())
         .plugin(tauri_plugin_process::init())
+        .plugin(tauri_plugin_notification::init())
         .plugin(
             tauri_plugin_window_state::Builder::default()
                 .with_state_flags(
@@ -667,6 +734,10 @@ pub fn run() {
                 .and_then(|s| serde_json::from_slice(&s).ok())
                 .unwrap_or_else(|| Settings {
                     git_executable: default_git(),
+                    notifications: default_notifications(),
+                    notify_reviews: default_notifications(),
+                    notify_checks: default_notifications(),
+                    notify_actions: default_notifications(),
                     ..Default::default()
                 });
             settings.accent_color = normalize_accent(&settings.accent_color);
@@ -732,6 +803,11 @@ pub fn run() {
             github_remote,
             checkout_pr,
             open_url,
+            open_external,
+            github_search_issues,
+            github_alerts,
+            github_started_runs,
+            notify,
             credential_answer
         ])
         .run(tauri::generate_context!())
@@ -751,6 +827,21 @@ mod appearance_tests {
         assert_eq!(settings.theme, ThemeMode::System);
         assert_eq!(settings.accent_color, default_accent());
         assert_eq!(settings.recent_repositories, vec!["/repo"]);
+        assert!(settings.notifications && settings.notify_reviews);
+        assert!(settings.notify_checks && settings.notify_actions);
+    }
+    #[test]
+    fn confirmed_links_must_be_plain_web_addresses() {
+        assert!(external_url("https://example.com/docs?a=1#b").is_ok());
+        for url in [
+            "file:///etc/passwd",
+            "javascript:alert(1)",
+            "https://github.com@evil.example/",
+            "ms-settings:",
+            "/relative",
+        ] {
+            assert!(external_url(url).is_err(), "{url}");
+        }
     }
     #[test]
     fn appearance_round_trips_and_validates_accent() {

@@ -2,6 +2,7 @@ import type { FormEvent } from 'react';
 import type { Appearance, Mutation, Settings } from '../types';
 import { Modal } from './Modal';
 import { SettingsPanel } from './SettingsPanel';
+import type { NotificationChoices } from './NotificationSettings';
 import type { GitHubAuth } from '../hooks/useGitHubAuth';
 import { Spinner } from './Spinner';
 export type Dialog =
@@ -36,6 +37,7 @@ interface Props {
   onSaveAppearance: (appearance: Appearance) => Promise<void>;
   onSaveEditor: (editor: string, editorPath: string) => Promise<void>;
   onSaveGitHubServer: (host: string, clientId: string) => Promise<void>;
+  onSaveNotifications: (change: NotificationChoices) => Promise<void>;
   onError: (message: string) => void;
   onClose: () => void;
   onSubmit: (event: FormEvent) => Promise<void>;
@@ -55,6 +57,7 @@ export function CommandDialog({
   onSaveAppearance,
   onSaveEditor,
   onSaveGitHubServer,
+  onSaveNotifications,
   onError,
   onClose,
   onSubmit,
@@ -86,6 +89,7 @@ export function CommandDialog({
           onSaveAppearance={onSaveAppearance}
           onSaveEditor={onSaveEditor}
           onSaveGitHubServer={onSaveGitHubServer}
+          onSaveNotifications={onSaveNotifications}
           onError={onError}
         />
       ) : (

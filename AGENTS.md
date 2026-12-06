@@ -81,6 +81,9 @@ branch exploration; preserve that direction and GitKitten's own branding.
 | `scripts/app-version.mjs`, `scripts/tauri.mjs`                                       | Shared tag-derived app version and native CLI wrapper                  |
 | `scripts/configure-release-signing.mjs`, `scripts/sign-windows.ps1`                  | Optional publisher signing, separate from updater signatures           |
 | `src/commitDraft.ts`                                                                 | In-memory per-repository messages and issue-closing trailers           |
+| `src/markdown.ts`, `src/components/Markdown.tsx`                                     | GitHub Markdown as React elements, and its link rules                  |
+| `src/alerts.ts`, `src/hooks/useAlerts.ts`                                            | Review, check and workflow-run notifications                           |
+| `src/components/ToggleList.tsx`, `src/hooks/useRepositoryNames.ts`                   | Reviewer, label and assignee editing                                   |
 | `src/components/Pagination.tsx`                                                      | Shared paginated GitHub lists                                          |
 
 ## Implementation conventions
@@ -111,12 +114,19 @@ branch exploration; preserve that direction and GitKitten's own branding.
   selections and require the default three-line, whitespace-visible diff before
   line/hunk commit or discard actions.
 - Keep conflict saves guarded against changes since opening. GitHub writes use
-  the fixed `github_pull` create/review/merge/comment actions, plus the separate
+  the fixed `github_pull` create/review/merge/comment/edit/close/reopen/reviewer/draft
+  actions, plus the separate
   `github_create_repository` for publishing, `github_issue`
-  (create/comment/close/reopen) and `github_run` (re-run/cancel); merges must send the reviewed
+  (create/comment/close/reopen/label/assign) and `github_run` (re-run/cancel); merges must send the reviewed
   head SHA and respect repository permissions and allowed merge methods.
-- Workflow job logs keep only a bounded tail and render as text. Poll workflow runs
-  only while one is unfinished and its tab is open.
+- Render GitHub Markdown as React elements only: never inject HTML or load remote
+  images. Links outside GitHub need a confirmation showing the address before
+  `open_external`, which accepts only http(s) URLs without credentials.
+- Notification polling follows its Settings switches, starts by recording existing
+  items without announcing them, and stops on sign-out. Keep issue search text literal.
+- Workflow job logs keep only a bounded tail and render as text. The Actions
+  tab polls only while a run is unfinished and the tab is open; notifications poll
+  separately in `useAlerts.ts`.
 - File names may not be UTF-8. In Rust convert them with `paths.rs` (`from_bytes`,
   `os`, `join`), never lossily; show them in the UI through `displayPath`.
 - Keep encoded path identity for requests, selections and comparisons; escaped

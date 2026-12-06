@@ -160,8 +160,18 @@ approve, comment or request changes, and merge using an allowed method. Merge
 requests include the reviewed head SHA so a moved branch must be reviewed again.
 Checking out a PR preserves an existing local `pr/NUMBER` branch.
 
+Switch the list between open and closed pull requests. In an open one, edit the
+title and description, request or remove reviewers, mark a draft as ready or convert
+it back, or close it without merging. A closed pull request that was not merged can
+be reopened.
+
+Descriptions and comments show their Markdown formatting. `#12` and `@name` link to
+GitHub. Links to other sites show their address and ask before opening your browser.
+Images appear as links and are not downloaded.
+
 **View issues** and **View actions** under **Branches** open the panel on those tabs.
-The **Issues** tab lists open or closed issues. Create one, comment, close it as
+The **Issues** tab lists open or closed issues. Search their text, or filter by label
+or assignee. Open an issue to set its labels and assign people. Create one, comment, close it as
 completed or not planned, or reopen it. **Create branch…** suggests a name from the
 issue, such as `12-gate-b7-is-stuck`. **Close with commit** adds `Closes #12` to the
 next commit's description; GitHub closes the issue when that commit reaches the
@@ -214,6 +224,12 @@ Open Settings from the account menu. Appearance follows the system by default;
 choose Light or Dark and an accent preset or custom hex colour. Appearance saves
 immediately. Git executable, external editor, GitHub server and signing have their
 own controls and save actions.
+
+**Notifications** has switches for review requests, failed checks on your pull
+requests, and workflow runs you started that succeed or fail. They appear in the app
+when it is in front and on your desktop otherwise. GitKitten asks GitHub about once a
+minute, every 15 seconds while one of your runs is under way, and every five minutes
+for recent projects that are not open. It must be running to notify you.
 
 Choose VS Code, VS Code Insiders, Cursor or an absolute custom editor program.
 Commit signing changes **global Git configuration**, including commits made in a

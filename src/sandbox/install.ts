@@ -3,7 +3,7 @@
 // never reach a real repository, the filesystem or the network.
 import { mockIPC } from '@tauri-apps/api/mocks';
 import type { PullAction } from '../github';
-import type { IssueAction, RunAction } from '../issues';
+import type { IssueAction, IssueFilter, RunAction } from '../issues';
 import type { Mutation, Settings, Signing } from '../types';
 import { createSandbox, SAMPLE_PATH, TOOLS_PATH, viewer } from './seed';
 import { fail, SandboxRepo } from './repo';
@@ -230,6 +230,24 @@ export function installSandbox() {
             String(args.repo),
             args.request as IssueAction,
           );
+        case 'github_search_issues':
+          requireSignIn();
+          return github.searchIssues(
+            String(args.owner),
+            String(args.repo),
+            args.filter as IssueFilter,
+            Number(args.page ?? 1),
+          );
+        case 'github_alerts':
+          requireSignIn();
+          return github.alerts();
+        case 'github_started_runs':
+          requireSignIn();
+          return github.startedRuns(String(args.owner), String(args.repo));
+        case 'notify':
+          return;
+        case 'open_external':
+          return fail('Links are disabled in the browser sandbox.', 'sandbox');
         case 'github_run':
           requireSignIn();
           return github.writeRun(String(args.owner), String(args.repo), args.request as RunAction);

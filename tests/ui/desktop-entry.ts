@@ -67,10 +67,16 @@ const state = {
       state_reason: null as string | null,
       user: { login: 'tabby-reviewer' },
       labels: [{ name: 'bug' }],
+      assignees: [] as { login: string }[],
       comments: 1,
       updated_at: '2026-12-04T12:00:00Z',
     },
   ],
+  issueSearches: [] as Record<string, unknown>[],
+  alerts: { reviews: [], failing: [] } as Record<'reviews' | 'failing', unknown[]>,
+  startedRuns: [] as unknown[],
+  notices: [] as { title: unknown; body: unknown }[],
+  externalUrls: [] as string[],
   issueWrites: [] as Record<string, unknown>[],
   run: {
     id: 20_000_000_001,
@@ -513,6 +519,25 @@ mockIPC(
             ),
             { ...state.issues[0], number: 7, title: 'A better flight board', pull_request: {} },
           ];
+        if (args.resource === 'labels')
+          return ['bug', 'gates', 'good first issue'].map((name) => ({ name }));
+        if (args.resource === 'assignees')
+          return ['kitten-developer', 'tabby-reviewer', 'calico'].map((login) => ({ login }));
+        if (args.resource === 'pulls_closed')
+          return [
+            {
+              number: 5,
+              title: 'An older board',
+              html_url: 'https://github.com/kitten/cat/pull/5',
+              body: '',
+              draft: false,
+              state: 'closed',
+              merged_at: '2026-12-01T12:00:00Z',
+              head: { ref: 'feature/old' },
+              user: { login: 'kitten-developer' },
+              updated_at: '2026-12-01T12:00:00Z',
+            },
+          ];
         if (args.resource === 'issue_comments')
           return [
             {
@@ -549,6 +574,19 @@ mockIPC(
             updated_at: '2026-12-04T12:00:00Z',
           },
         ];
+      case 'github_search_issues':
+        state.issueSearches.push({ ...(args.filter as object), page: args.page });
+        return { total_count: 1, items: [{ ...state.issues[0], title: 'A found issue' }] };
+      case 'github_alerts':
+        return structuredClone(state.alerts);
+      case 'github_started_runs':
+        return structuredClone(state.startedRuns);
+      case 'notify':
+        state.notices.push({ title: args.title, body: args.body });
+        return;
+      case 'open_external':
+        state.externalUrls.push(args.url as string);
+        return;
       case 'github_issue': {
         const request = args.request as Record<string, any>;
         state.issueWrites.push(request);
@@ -560,6 +598,15 @@ mockIPC(
             created_at: '2026-12-05T12:00:00Z',
           };
         const existing = state.issues.find((issue) => issue.number === request.number);
+        if (existing && request.action === 'label') {
+          existing.labels = existing.labels.filter((label) => label.name !== request.label);
+          if (!request.remove) existing.labels.push({ name: request.label });
+          return structuredClone(existing.labels);
+        }
+        if (existing && request.action === 'assign') {
+          existing.assignees = request.remove ? [] : [{ login: request.login }];
+          return structuredClone(existing);
+        }
         const issue = {
           ...(existing ?? { ...state.issues[0], number: 13, comments: 0, labels: [] }),
           ...(request.action === 'create' ? { title: request.title, body: request.body } : {}),
@@ -584,6 +631,17 @@ mockIPC(
         });
         if (request.action === 'merge')
           state.pull = { ...state.pull, merged: true, state: 'closed' };
+        if (request.action === 'edit')
+          state.pull = { ...state.pull, title: request.title, body: request.body };
+        if (request.action === 'close') state.pull = { ...state.pull, state: 'closed' };
+        if (request.action === 'reopen') state.pull = { ...state.pull, state: 'open' };
+        if (request.action === 'draft') state.pull = { ...state.pull, draft: request.draft };
+        if (request.action === 'reviewer')
+          state.pull = {
+            ...state.pull,
+            requested_reviewers: request.remove ? [] : [{ login: request.login }],
+          };
+        if (request.action === 'reviewer') return state.pull;
         if (request.action === 'create')
           return {
             number: 8,

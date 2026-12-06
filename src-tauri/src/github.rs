@@ -49,6 +49,13 @@ fn api_base(host: &str) -> String {
         format!("https://{host}/api/v3")
     }
 }
+fn graphql_url(host: &str) -> String {
+    if host == DEFAULT_HOST {
+        "https://api.github.com/graphql".into()
+    } else {
+        format!("https://{host}/api/graphql")
+    }
+}
 /// Accept `github.example.com` or a pasted `https://github.example.com/`;
 /// anything with a path, credentials or another scheme is refused.
 pub fn normalize_host(input: &str) -> Result<String> {
@@ -567,6 +574,9 @@ impl GitHub {
 
     /// Create, review or merge a pull request. Only these three writes exist.
     pub async fn write(&self, owner: &str, repo: &str, action: PullAction) -> Result<Value> {
+        if let PullAction::Draft { number, draft } = action {
+            return self.set_draft(owner, repo, number, draft).await;
+        }
         let (method, path, body) = write_plan(owner, repo, &action)?;
         self.send(
             client()
@@ -576,7 +586,63 @@ impl GitHub {
         .await
     }
 
-    /// Create, comment on, close or reopen an issue.
+    /// Mark a pull request ready for review, or a draft again. The REST API
+    /// cannot, so this sends one of two fixed GraphQL mutations.
+    async fn set_draft(&self, owner: &str, repo: &str, number: u32, draft: bool) -> Result<Value> {
+        let pull = self
+            .get("pull", 1, Some(owner), Some(repo), Some(u64::from(number)))
+            .await?;
+        let id = pull["node_id"].as_str().ok_or_else(|| {
+            AppError::new(
+                "github_response",
+                "GitHub did not identify this pull request.",
+            )
+        })?;
+        let value = self
+            .send(
+                client()
+                    .post(graphql_url(&host()))
+                    .json(&draft_mutation(id, draft)),
+            )
+            .await?;
+        graphql_result(value)
+    }
+
+    /// Search one repository's issues by words, label and assignee.
+    pub async fn search_issues(
+        &self,
+        owner: &str,
+        repo: &str,
+        filter: &IssueFilter,
+        page: u32,
+    ) -> Result<Value> {
+        let url = search_url(&issue_query(owner, repo, filter)?, page, 50)?;
+        self.send(client().get(url)).await
+    }
+
+    /// Open pull requests waiting for the account's review, and its own whose
+    /// checks failed, in every repository it can see.
+    pub async fn alerts(&self) -> Result<Alerts> {
+        let find = |query: &'static str| async move {
+            let value = self.send(client().get(search_url(query, 1, 50)?)).await?;
+            Ok::<_, AppError>(alert_items(&value))
+        };
+        Ok(Alerts {
+            reviews: find("is:open is:pr archived:false review-requested:@me").await?,
+            failing: find("is:open is:pr archived:false author:@me status:failure").await?,
+        })
+    }
+
+    /// The latest workflow runs an account started in a repository.
+    pub async fn started_runs(&self, owner: &str, repo: &str, login: &str) -> Result<Vec<Run>> {
+        let url = started_runs_path(owner, repo, login)?;
+        let value = self
+            .send(client().get(format!("{}{url}", api_base(&host()))))
+            .await?;
+        Ok(run_items(&value))
+    }
+
+    /// Create, comment on, label, assign, close or reopen an issue.
     pub async fn write_issue(&self, owner: &str, repo: &str, action: IssueAction) -> Result<Value> {
         let (method, path, body) = issue_plan(owner, repo, &action)?;
         self.send(
@@ -741,8 +807,17 @@ fn read_path(
         "user" => "/user".to_string(),
         "repos" => format!("/user/repos?sort=updated&per_page=50&page={page}"),
         "repo" => repo_path(owner, repo)?,
-        "pulls" => format!(
-            "{}/pulls?state=open&sort=updated&per_page=50&page={page}",
+        "pulls" | "pulls_closed" => format!(
+            "{}/pulls?state={}&sort=updated&direction=desc&per_page=50&page={page}",
+            repo_path(owner, repo)?,
+            if resource == "pulls" {
+                "open"
+            } else {
+                "closed"
+            }
+        ),
+        "labels" | "assignees" => format!(
+            "{}/{resource}?per_page=100&page={page}",
             repo_path(owner, repo)?
         ),
         "pull" => format!("{}/pulls/{}", repo_path(owner, repo)?, pull_number(number)?),
@@ -974,6 +1049,193 @@ pub enum PullAction {
         #[serde(default)]
         side: String,
     },
+    Edit {
+        number: u32,
+        title: String,
+        body: String,
+    },
+    Close {
+        number: u32,
+    },
+    Reopen {
+        number: u32,
+    },
+    /// Ask one person for a review, or withdraw the request.
+    Reviewer {
+        number: u32,
+        login: String,
+        remove: bool,
+    },
+    Draft {
+        number: u32,
+        draft: bool,
+    },
+}
+
+/// A GitHub login; app accounts end in `[bot]`.
+fn valid_login(login: &str) -> bool {
+    let name = login.strip_suffix("[bot]").unwrap_or(login);
+    !name.is_empty()
+        && name.len() <= 100
+        && name
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
+}
+
+fn draft_mutation(id: &str, draft: bool) -> Value {
+    let query = if draft {
+        "mutation($id: ID!) { convertPullRequestToDraft(input: {pullRequestId: $id}) { pullRequest { isDraft } } }"
+    } else {
+        "mutation($id: ID!) { markPullRequestReadyForReview(input: {pullRequestId: $id}) { pullRequest { isDraft } } }"
+    };
+    json!({"query":query,"variables":{"id":id}})
+}
+/// GraphQL reports refusals in a successful response.
+fn graphql_result(value: Value) -> Result<Value> {
+    match value["errors"][0]["message"].as_str() {
+        Some(message) => Err(AppError::new("github_request", message)),
+        None if value["errors"].as_array().is_some_and(|e| !e.is_empty()) => Err(AppError::new(
+            "github_request",
+            "GitHub refused the change.",
+        )),
+        None => Ok(value["data"].clone()),
+    }
+}
+
+#[derive(Deserialize)]
+pub struct IssueFilter {
+    #[serde(default)]
+    text: String,
+    #[serde(default)]
+    label: String,
+    /// A login, `@me`, or empty for anyone.
+    #[serde(default)]
+    assignee: String,
+    closed: bool,
+}
+
+/// A search query whose words and label are literal: quoting them keeps text
+/// such as `repo:other` from becoming a search qualifier.
+fn issue_query(owner: &str, repo: &str, filter: &IssueFilter) -> Result<String> {
+    repo_path(Some(owner), Some(repo))?;
+    if filter.text.chars().count() > 200 || filter.label.chars().count() > 100 {
+        return Err(AppError::new(
+            "invalid_request",
+            "Search for up to 200 characters.",
+        ));
+    }
+    let clean = |value: &str| value.replace(['"', '\\'], " ").trim().to_owned();
+    let mut query = format!(
+        "repo:{owner}/{repo} is:issue state:{}",
+        if filter.closed { "closed" } else { "open" }
+    );
+    let label = clean(&filter.label);
+    if !label.is_empty() {
+        query += &format!(" label:\"{label}\"");
+    }
+    if !filter.assignee.is_empty() {
+        if filter.assignee != "@me" && !valid_login(&filter.assignee) {
+            return Err(AppError::new("invalid_request", "Choose an assignee."));
+        }
+        query += &format!(" assignee:{}", filter.assignee);
+    }
+    for word in clean(&filter.text).split_whitespace() {
+        query += &format!(" \"{word}\"");
+    }
+    Ok(query)
+}
+fn search_url(query: &str, page: u32, count: u32) -> Result<url::Url> {
+    // GitHub returns at most 1,000 results.
+    url::Url::parse_with_params(
+        &format!("{}/search/issues", api_base(&host())),
+        [
+            ("q", query),
+            ("sort", "updated"),
+            ("order", "desc"),
+            ("per_page", &count.to_string()),
+            ("page", &page.clamp(1, 1000 / count).to_string()),
+        ],
+    )
+    .map_err(|e| AppError::new("invalid_request", e))
+}
+
+/// A workflow run, without the bulk of GitHub's answer.
+#[derive(Debug, Serialize, PartialEq)]
+pub struct Run {
+    id: u64,
+    attempt: u64,
+    name: String,
+    title: String,
+    branch: String,
+    event: String,
+    status: String,
+    conclusion: Option<String>,
+    /// The pull requests it ran for, in the same repository.
+    pulls: Vec<u64>,
+}
+fn started_runs_path(owner: &str, repo: &str, login: &str) -> Result<String> {
+    if !valid_login(login) {
+        return Err(AppError::new("invalid_request", "Choose an account."));
+    }
+    Ok(format!(
+        "{}/actions/runs?actor={login}&per_page=20",
+        repo_path(Some(owner), Some(repo))?
+    ))
+}
+fn run_items(value: &Value) -> Vec<Run> {
+    let text = |value: &Value| value.as_str().unwrap_or_default().to_owned();
+    value["workflow_runs"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|run| {
+            Some(Run {
+                id: run["id"].as_u64()?,
+                attempt: run["run_attempt"].as_u64().unwrap_or(1),
+                name: text(&run["name"]),
+                title: text(&run["display_title"]),
+                branch: text(&run["head_branch"]),
+                event: text(&run["event"]),
+                status: text(&run["status"]),
+                conclusion: run["conclusion"].as_str().map(str::to_owned),
+                pulls: run["pull_requests"]
+                    .as_array()
+                    .into_iter()
+                    .flatten()
+                    .filter_map(|pull| pull["number"].as_u64())
+                    .collect(),
+            })
+        })
+        .collect()
+}
+
+#[derive(Debug, Serialize, PartialEq)]
+pub struct Alert {
+    /// `owner/name`.
+    repo: String,
+    number: u64,
+    title: String,
+}
+#[derive(Debug, Serialize, PartialEq)]
+pub struct Alerts {
+    reviews: Vec<Alert>,
+    failing: Vec<Alert>,
+}
+fn alert_items(value: &Value) -> Vec<Alert> {
+    value["items"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|item| {
+            let (rest, name) = item["repository_url"].as_str()?.rsplit_once('/')?;
+            let owner = rest.rsplit('/').next()?;
+            Some(Alert {
+                repo: format!("{owner}/{name}"),
+                number: item["number"].as_u64()?,
+                title: item["title"].as_str()?.to_owned(),
+            })
+        })
+        .collect()
 }
 
 const BODY_LIMIT: usize = 65_536;
@@ -1100,6 +1362,60 @@ fn write_plan(
                 json!({"body":body,"commit_id":sha,"path":path,"line":line,"side":side}),
             ))
         }
+        PullAction::Edit {
+            number,
+            title,
+            body,
+        } => {
+            let number = pull_number(Some(u64::from(*number)))?;
+            let title = title.trim();
+            if title.is_empty() || title.chars().count() > 256 {
+                return invalid("Enter a title of up to 256 characters.");
+            }
+            if body.chars().count() > BODY_LIMIT {
+                return invalid("The description is too long for GitHub.");
+            }
+            Ok((
+                reqwest::Method::PATCH,
+                format!("{base_path}/pulls/{number}"),
+                json!({"title":title,"body":body}),
+            ))
+        }
+        PullAction::Close { number } | PullAction::Reopen { number } => {
+            let state = match action {
+                PullAction::Close { .. } => "closed",
+                _ => "open",
+            };
+            Ok((
+                reqwest::Method::PATCH,
+                format!(
+                    "{base_path}/pulls/{}",
+                    pull_number(Some(u64::from(*number)))?
+                ),
+                json!({"state":state}),
+            ))
+        }
+        PullAction::Reviewer {
+            number,
+            login,
+            remove,
+        } => {
+            let number = pull_number(Some(u64::from(*number)))?;
+            if !valid_login(login) {
+                return invalid("Choose a reviewer.");
+            }
+            Ok((
+                if *remove {
+                    reqwest::Method::DELETE
+                } else {
+                    reqwest::Method::POST
+                },
+                format!("{base_path}/pulls/{number}/requested_reviewers"),
+                json!({"reviewers":[login]}),
+            ))
+        }
+        // Sent through GraphQL by `set_draft`.
+        PullAction::Draft { .. } => invalid("Choose a pull request."),
     }
 }
 
@@ -1107,10 +1423,33 @@ fn write_plan(
 #[derive(Deserialize)]
 #[serde(tag = "action", rename_all = "snake_case")]
 pub enum IssueAction {
-    Create { title: String, body: String },
-    Comment { number: u64, body: String },
-    Close { number: u64, reason: String },
-    Reopen { number: u64 },
+    Create {
+        title: String,
+        body: String,
+    },
+    Comment {
+        number: u64,
+        body: String,
+    },
+    Close {
+        number: u64,
+        reason: String,
+    },
+    Reopen {
+        number: u64,
+    },
+    /// Add or remove one label.
+    Label {
+        number: u64,
+        label: String,
+        remove: bool,
+    },
+    /// Assign or unassign one person.
+    Assign {
+        number: u64,
+        login: String,
+        remove: bool,
+    },
 }
 
 fn issue_plan(
@@ -1159,6 +1498,54 @@ fn issue_plan(
                 reqwest::Method::PATCH,
                 format!("{issues}/{number}"),
                 json!({"state":"closed","state_reason":reason}),
+            ))
+        }
+        IssueAction::Label {
+            number,
+            label,
+            remove,
+        } => {
+            let number = chosen(number)?;
+            if label.trim().is_empty()
+                || label.chars().count() > 100
+                || label.chars().any(char::is_control)
+                || matches!(label.as_str(), "." | "..")
+            {
+                return invalid("Choose a label.");
+            }
+            let path = format!("{issues}/{number}/labels");
+            if !remove {
+                return Ok((reqwest::Method::POST, path, json!({"labels":[label]})));
+            }
+            // Label names can hold any character, including a slash.
+            let mut url = url::Url::parse("https://label.invalid/")
+                .map_err(|e| AppError::new("invalid_request", e))?;
+            if let Ok(mut segments) = url.path_segments_mut() {
+                segments.clear().push(label);
+            }
+            Ok((
+                reqwest::Method::DELETE,
+                format!("{path}{}", url.path()),
+                json!({}),
+            ))
+        }
+        IssueAction::Assign {
+            number,
+            login,
+            remove,
+        } => {
+            let number = chosen(number)?;
+            if !valid_login(login) {
+                return invalid("Choose an assignee.");
+            }
+            Ok((
+                if *remove {
+                    reqwest::Method::DELETE
+                } else {
+                    reqwest::Method::POST
+                },
+                format!("{issues}/{number}/assignees"),
+                json!({"assignees":[login]}),
             ))
         }
         IssueAction::Reopen { number } => Ok((
@@ -1431,6 +1818,146 @@ mod tests {
         );
         assert!(job_log_path("cat", "..", 5).is_err());
         assert!(job_log_path("cat", "kitten", 0).is_err());
+    }
+
+    #[test]
+    fn issue_searches_stay_literal_and_in_the_repository() {
+        let query = |value: Value| {
+            issue_query(
+                "cat",
+                "kitten",
+                &serde_json::from_value::<IssueFilter>(value).unwrap(),
+            )
+        };
+        assert_eq!(
+            query(json!({"closed":false})).unwrap(),
+            "repo:cat/kitten is:issue state:open"
+        );
+        assert_eq!(
+            query(json!({
+                "closed": true,
+                "text": "gate \"stuck\" repo:dog/secret",
+                "label": "good \"first\" issue",
+                "assignee": "@me"
+            }))
+            .unwrap(),
+            "repo:cat/kitten is:issue state:closed label:\"good  first  issue\" assignee:@me \"gate\" \"stuck\" \"repo:dog/secret\""
+        );
+        assert!(query(json!({"closed":false,"assignee":"me repo:x/y"})).is_err());
+        assert!(query(json!({"closed":false,"text":"a".repeat(201)})).is_err());
+        let url = search_url("a \"b&c\"", 99, 50).unwrap();
+        assert!(url.query_pairs().any(|(k, v)| k == "q" && v == "a \"b&c\""));
+        assert!(url.query_pairs().any(|(k, v)| k == "page" && v == "20"));
+    }
+
+    #[test]
+    fn pull_request_management_builds_fixed_requests() {
+        let plan = |value: Value| {
+            write_plan(
+                "cat",
+                "kitten",
+                &serde_json::from_value::<PullAction>(value).unwrap(),
+            )
+        };
+        let (method, path, body) =
+            plan(json!({"action":"edit","number":7,"title":" Gates ","body":"Why"})).unwrap();
+        assert_eq!(method, reqwest::Method::PATCH);
+        assert_eq!(path, "/repos/cat/kitten/pulls/7");
+        assert_eq!(body, json!({"title":"Gates","body":"Why"}));
+        assert!(plan(json!({"action":"edit","number":7,"title":" ","body":""})).is_err());
+        assert_eq!(
+            plan(json!({"action":"close","number":7})).unwrap().2,
+            json!({"state":"closed"})
+        );
+        assert_eq!(
+            plan(json!({"action":"reopen","number":7})).unwrap().2,
+            json!({"state":"open"})
+        );
+        let (method, path, body) =
+            plan(json!({"action":"reviewer","number":7,"login":"tabby","remove":true})).unwrap();
+        assert_eq!(method, reqwest::Method::DELETE);
+        assert_eq!(path, "/repos/cat/kitten/pulls/7/requested_reviewers");
+        assert_eq!(body, json!({"reviewers":["tabby"]}));
+        assert!(
+            plan(json!({"action":"reviewer","number":7,"login":"a/b","remove":false})).is_err()
+        );
+        // The node ID travels as a variable, never inside the query.
+        let mutation = draft_mutation("PR_\"x", false);
+        assert!(mutation["query"]
+            .as_str()
+            .unwrap()
+            .contains("markPullRequestReadyForReview"));
+        assert!(!mutation["query"].as_str().unwrap().contains("PR_"));
+        assert_eq!(mutation["variables"]["id"], "PR_\"x");
+        assert!(graphql_result(json!({"data":null,"errors":[{"message":"No access"}]})).is_err());
+        assert!(graphql_result(json!({"data":{"ok":true}})).is_ok());
+        assert_eq!(
+            graphql_url("github.example.com"),
+            "https://github.example.com/api/graphql"
+        );
+    }
+
+    #[test]
+    fn labels_and_assignees_are_changed_one_at_a_time() {
+        let plan = |value: Value| {
+            issue_plan(
+                "cat",
+                "kitten",
+                &serde_json::from_value::<IssueAction>(value).unwrap(),
+            )
+        };
+        let (_, path, body) =
+            plan(json!({"action":"label","number":9,"label":"bug","remove":false})).unwrap();
+        assert_eq!(path, "/repos/cat/kitten/issues/9/labels");
+        assert_eq!(body, json!({"labels":["bug"]}));
+        let (method, path, _) =
+            plan(json!({"action":"label","number":9,"label":"area/gates ?#","remove":true}))
+                .unwrap();
+        assert_eq!(method, reqwest::Method::DELETE);
+        assert_eq!(
+            path,
+            "/repos/cat/kitten/issues/9/labels/area%2Fgates%20%3F%23"
+        );
+        assert!(plan(json!({"action":"label","number":9,"label":"..","remove":true})).is_err());
+        let (method, path, _) =
+            plan(json!({"action":"assign","number":9,"login":"tabby","remove":false})).unwrap();
+        assert_eq!(method, reqwest::Method::POST);
+        assert_eq!(path, "/repos/cat/kitten/issues/9/assignees");
+    }
+
+    #[test]
+    fn started_runs_are_scoped_and_trimmed() {
+        assert_eq!(
+            started_runs_path("cat", "kitten", "tabby").unwrap(),
+            "/repos/cat/kitten/actions/runs?actor=tabby&per_page=20"
+        );
+        assert!(started_runs_path("cat", "kitten", "tabby&x=1").is_err());
+        let runs = run_items(&json!({"workflow_runs":[
+            {"id":17_000_000_000u64,"run_attempt":2,"name":"CI","display_title":"Gates",
+             "head_branch":"main","event":"push","status":"completed","conclusion":"success",
+             "pull_requests":[{"number":7}]},
+            {"name":"no id"}
+        ]}));
+        assert_eq!(runs.len(), 1);
+        assert_eq!((runs[0].id, runs[0].attempt), (17_000_000_000, 2));
+        assert_eq!(runs[0].conclusion.as_deref(), Some("success"));
+        assert_eq!(runs[0].pulls, vec![7]);
+    }
+
+    #[test]
+    fn alerts_name_their_repository() {
+        let found = alert_items(&json!({"items":[
+            {"repository_url":"https://api.github.com/repos/cat/kitten","number":7,"title":"Gates"},
+            {"number":8}
+        ]}));
+        assert_eq!(
+            found,
+            vec![Alert {
+                repo: "cat/kitten".into(),
+                number: 7,
+                title: "Gates".into()
+            }]
+        );
     }
 
     #[test]

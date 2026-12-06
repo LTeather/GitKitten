@@ -19,7 +19,8 @@ import type {
   StashDetails,
 } from './types';
 import type { Check, CreatedRepository, GitHubRemote, PullAction } from './github';
-import type { IssueAction, JobLog, RunAction } from './issues';
+import type { Alerts, StartedRun } from './alerts';
+import type { Issue, IssueAction, IssueFilter, JobLog, RunAction } from './issues';
 
 export const desktop = isTauri();
 
@@ -103,6 +104,22 @@ export const api = {
     invoke<T>('github_pull', { owner, repo, request }),
   githubIssue: <T>(owner: string, repo: string, request: IssueAction) =>
     invoke<T>('github_issue', { owner, repo, request }),
+  githubSearchIssues: (owner: string, repo: string, filter: IssueFilter, page: number) =>
+    invoke<{ total_count: number; items: Issue[] }>('github_search_issues', {
+      owner,
+      repo,
+      filter,
+      page,
+    }),
+  /** Review requests and failing pull requests across the account's repositories. */
+  githubAlerts: () => invoke<Alerts>('github_alerts'),
+  /** The latest workflow runs an account started in a repository. */
+  githubStartedRuns: (owner: string, repo: string, login: string) =>
+    invoke<StartedRun[]>('github_started_runs', { owner, repo, login }),
+  /** Show a desktop notification. */
+  notify: (title: string, body: string) => invoke<void>('notify', { title, body }),
+  /** Open a link outside GitHub, after the user confirmed its address. */
+  openExternal: (url: string) => invoke<void>('open_external', { url }),
   githubRun: (owner: string, repo: string, request: RunAction) =>
     invoke<unknown>('github_run', { owner, repo, request }),
   /** The end of a finished workflow job's log. */

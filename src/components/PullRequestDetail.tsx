@@ -1,6 +1,6 @@
 import { ChoicePicker } from './ChoicePicker';
 import { useToast } from './Toasts';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import {
   ChevronDown,
   ChevronRight,
@@ -11,6 +11,7 @@ import {
   ExternalLink,
   GitMerge,
   MessageSquare,
+  Pencil,
   RefreshCw,
 } from 'lucide-react';
 import { api } from '../api';
@@ -21,6 +22,7 @@ import {
   mergeBlocker,
   mergeLabel,
   mergeMethods,
+  pullState,
   type GitHubRemote,
   type GitHubRepository,
   type MergeMethod,
@@ -33,6 +35,9 @@ import { errorMessage } from '../types';
 import { PatchView, type CommentTarget } from './PatchView';
 import { FileIcon } from './FileIcon';
 import { Spinner } from './Spinner';
+import { Markdown } from './Markdown';
+import { ToggleList } from './ToggleList';
+import { useRepositoryNames } from '../hooks/useRepositoryNames';
 
 interface Props {
   remote: GitHubRemote;
@@ -106,6 +111,8 @@ export function PullRequestDetail({
   const method = methods.includes(picked) ? picked : methods[0];
   const [confirming, setConfirming] = useState(false);
   const [busy, setBusy] = useState('');
+  const [editing, setEditing] = useState(false);
+  const people = useRepositoryNames('assignees', remote, onError);
   const toast = useToast();
   const request = useRef(0);
 
@@ -172,6 +179,29 @@ export function PullRequestDetail({
     }
   }
 
+  /** Ask someone for a review, or withdraw the request; the answer is the pull request. */
+  async function toggleReviewer(login: string, remove: boolean) {
+    try {
+      const next = await api.githubPull<PullRequest>(remote.owner, remote.repo, {
+        action: 'reviewer',
+        number,
+        login,
+        remove,
+      });
+      setPr((pr) => pr && { ...pr, requested_reviewers: next.requested_reviewers });
+    } catch (error) {
+      onError(errorMessage(error));
+    }
+  }
+  const change = (action: 'close' | 'reopen', message: string) =>
+    void send(action, () => api.githubPull(remote.owner, remote.repo, { action, number }), message);
+  const setDraft = (draft: boolean) =>
+    void send(
+      'draft',
+      () => api.githubPull(remote.owner, remote.repo, { action: 'draft', number, draft }),
+      draft ? 'Converted to a draft.' : 'Ready for review.',
+    );
+
   function submitReview(event: ReviewEvent) {
     void send(
       event,
@@ -208,12 +238,16 @@ export function PullRequestDetail({
   return (
     <div className="pr-detail" aria-label={`Pull request #${pr.number}`}>
       <div className="pr-meta">
-        <span
-          className={`pr-state ${pr.merged ? 'merged' : pr.state === 'closed' ? 'closed' : pr.draft ? 'draft' : 'open'}`}
-        >
-          {pr.merged ? 'Merged' : pr.state === 'closed' ? 'Closed' : pr.draft ? 'Draft' : 'Open'}
-        </span>
+        <span className={`pr-state ${pullState(pr).toLowerCase()}`}>{pullState(pr)}</span>
         <code>{pr.head.ref}</code> → <code>{pr.base?.ref}</code>
+        <button
+          data-tooltip="Edit title and description"
+          aria-label="Edit title and description"
+          disabled={!!busy || editing}
+          onClick={() => setEditing(true)}
+        >
+          <Pencil size={13} />
+        </button>
         <button
           data-tooltip="Refresh pull request"
           aria-label="Refresh pull request"
@@ -223,7 +257,45 @@ export function PullRequestDetail({
           <RefreshCw size={13} />
         </button>
       </div>
-      <p className="pr-body">{pr.body || 'No description provided.'}</p>
+      {editing ? (
+        <EditForm
+          pr={pr}
+          busy={busy === 'edit'}
+          onCancel={() => setEditing(false)}
+          onSave={(title, body) =>
+            void send(
+              'edit',
+              () =>
+                api.githubPull(remote.owner, remote.repo, { action: 'edit', number, title, body }),
+              'Pull request updated.',
+            ).then((saved) => saved && setEditing(false))
+          }
+        />
+      ) : (
+        <div className="pr-body">
+          {pr.body ? (
+            <Markdown text={pr.body} remote={remote} onError={onError} />
+          ) : (
+            <p>No description provided.</p>
+          )}
+        </div>
+      )}
+      {!settled && (
+        <ToggleList
+          title="Reviewers"
+          empty="None requested"
+          chosen={[
+            ...(pr.requested_reviewers ?? []).map((person) => person.login),
+            ...(pr.requested_teams ?? []).map((team) => team.name),
+          ]}
+          locked={(pr.requested_teams ?? []).map((team) => team.name)}
+          // GitHub does not let authors review their own pull requests.
+          choices={people.names?.filter((name) => name !== pr.user.login) ?? null}
+          disabled={!!busy}
+          onOpen={people.load}
+          onToggle={toggleReviewer}
+        />
+      )}
       {checks && checks.length > 0 && (
         <>
           <div className="section-heading">
@@ -292,6 +364,8 @@ export function PullRequestDetail({
               (file.patch ? (
                 <PatchView
                   patch={file.patch}
+                  remote={remote}
+                  onError={onError}
                   threads={threads.get(file.filename)}
                   onComment={
                     pr.state !== 'closed' && pr.head.sha
@@ -349,7 +423,15 @@ export function PullRequestDetail({
           <div className="section-heading">MERGE</div>
           <div className="pr-section">
             {blocker ? (
-              <p className="pr-blocker">{blocker}</p>
+              <>
+                <p className="pr-blocker">{blocker}</p>
+                {pr.draft && (
+                  <button className="primary" disabled={!!busy} onClick={() => setDraft(false)}>
+                    {busy === 'draft' && <Spinner />}
+                    Ready for review
+                  </button>
+                )}
+              </>
             ) : (
               <label>
                 Merge method
@@ -416,6 +498,27 @@ export function PullRequestDetail({
             Check out locally
           </button>
         )}
+        {!settled && !pr.draft && (
+          <button disabled={!!busy} onClick={() => setDraft(true)}>
+            {busy === 'draft' && <Spinner />}
+            Convert to draft
+          </button>
+        )}
+        {!settled && (
+          <button
+            disabled={!!busy}
+            onClick={() => change('close', `Closed #${number} without merging.`)}
+          >
+            {busy === 'close' && <Spinner />}
+            Close pull request
+          </button>
+        )}
+        {settled && !pr.merged && (
+          <button disabled={!!busy} onClick={() => change('reopen', `Reopened #${number}.`)}>
+            {busy === 'reopen' && <Spinner />}
+            Reopen pull request
+          </button>
+        )}
         <button
           onClick={() =>
             void api.openUrl(pr.html_url).catch((error) => onError(errorMessage(error)))
@@ -425,5 +528,60 @@ export function PullRequestDetail({
         </button>
       </div>
     </div>
+  );
+}
+
+function EditForm({
+  pr,
+  busy,
+  onSave,
+  onCancel,
+}: {
+  pr: PullRequest;
+  busy: boolean;
+  onSave: (title: string, body: string) => void;
+  onCancel: () => void;
+}) {
+  const [title, setTitle] = useState(pr.title);
+  const [body, setBody] = useState(pr.body ?? '');
+  return (
+    <form
+      className="pr-form pr-section"
+      aria-label="Edit pull request"
+      onSubmit={(event: FormEvent) => {
+        event.preventDefault();
+        onSave(title.trim(), body);
+      }}
+    >
+      <label>
+        Title
+        <input
+          autoFocus
+          required
+          maxLength={256}
+          value={title}
+          disabled={busy}
+          onChange={(event) => setTitle(event.target.value)}
+        />
+      </label>
+      <label>
+        Description
+        <textarea
+          rows={8}
+          value={body}
+          disabled={busy}
+          onChange={(event) => setBody(event.target.value)}
+        />
+      </label>
+      <div className="button-row">
+        <button type="button" disabled={busy} onClick={onCancel}>
+          Cancel
+        </button>
+        <button className="primary" disabled={busy || !title.trim()}>
+          {busy && <Spinner />}
+          {busy ? 'Saving…' : 'Save'}
+        </button>
+      </div>
+    </form>
   );
 }

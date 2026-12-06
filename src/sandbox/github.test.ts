@@ -72,7 +72,10 @@ describe('sandbox workflow runs', () => {
     expect(jobs(failed.id).map((job) => job.status)).toEqual(['in_progress', 'completed']);
     expect(() => github.jobLog(owner, name, broken.id)).toThrow();
     expect(() => github.writeRun(owner, name, { action: 'rerun', run: failed.id })).toThrow();
+    const started = () => github.startedRuns(owner, name).find((run) => run.id === failed.id);
+    expect(started()).toMatchObject({ attempt: 2, status: 'in_progress', pulls: [15] });
     vi.advanceTimersByTime(RERUN_TIME);
+    expect(started()).toMatchObject({ attempt: 2, conclusion: 'success' });
     expect(runs().find((run) => run.id === failed.id)).toMatchObject({ conclusion: 'success' });
     expect(github.jobLog(owner, name, broken.id).text).not.toContain('##[error]');
   });
@@ -82,5 +85,59 @@ describe('sandbox workflow runs', () => {
     github.writeRun(owner, name, { action: 'cancel', run: running.id });
     expect(runs().find((run) => run.id === running.id)).toMatchObject({ conclusion: 'cancelled' });
     expect(() => github.writeRun(owner, name, { action: 'cancel', run: running.id })).toThrow();
+  });
+});
+
+describe('sandbox pull request and issue management', () => {
+  it('requests reviews, reports them as alerts, and answers them', () => {
+    const { github } = open();
+    expect(github.alerts().reviews.map((item) => item.number)).toEqual([14]);
+    expect(github.alerts().failing.map((item) => item.number)).toEqual([15]);
+    github.write(owner, name, { action: 'review', number: 14, event: 'APPROVE', body: '' });
+    expect(github.alerts().reviews).toEqual([]);
+    expect(() =>
+      github.write(owner, name, {
+        action: 'reviewer',
+        number: 14,
+        login: 'tabby-reviewer',
+        remove: false,
+      }),
+    ).toThrow();
+  });
+  it('edits, readies, closes and reopens pull requests', () => {
+    const { github } = open();
+    const pull = () => github.get('pull', 1, owner, name, 13);
+    github.write(owner, name, { action: 'draft', number: 13, draft: false });
+    github.write(owner, name, { action: 'edit', number: 13, title: 'Night', body: 'Dark' });
+    expect(pull()).toMatchObject({ draft: false, title: 'Night', body: 'Dark' });
+    github.write(owner, name, { action: 'close', number: 13 });
+    expect(github.get('pulls_closed', 1, owner, name)).toMatchObject([
+      { number: 13, merged_at: null },
+    ]);
+    github.write(owner, name, { action: 'reopen', number: 13 });
+    expect(pull()).toMatchObject({ state: 'open' });
+  });
+  it('labels, assigns and finds issues', () => {
+    const { github } = open();
+    const find = (filter: object) =>
+      github
+        .searchIssues(
+          owner,
+          name,
+          { text: '', label: '', assignee: '', closed: false, ...filter },
+          1,
+        )
+        .items.map((issue) => issue.number);
+    github.writeIssue(owner, name, { action: 'label', number: 11, label: 'board', remove: false });
+    expect(find({ label: 'board' }).sort()).toEqual([11, 12]);
+    expect(find({ assignee: '@me' })).toEqual([12]);
+    github.writeIssue(owner, name, {
+      action: 'assign',
+      number: 11,
+      login: 'calico-ops',
+      remove: false,
+    });
+    expect(find({ assignee: 'calico-ops', text: 'GATE announce' })).toEqual([11]);
+    expect(find({ text: 'closed', closed: true })).toEqual([9]);
   });
 });

@@ -14,6 +14,11 @@ export interface Settings extends Appearance {
   /** "Open in editor": a known editor id, or `custom` with `editorPath`. */
   editor?: string;
   editorPath?: string;
+  /** Notifications as a whole, then each kind; on unless turned off. */
+  notifications?: boolean;
+  notifyReviews?: boolean;
+  notifyChecks?: boolean;
+  notifyActions?: boolean;
 }
 
 export interface GitHubAccount {

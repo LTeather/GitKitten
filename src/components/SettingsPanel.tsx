@@ -7,6 +7,7 @@ import { Github, Terminal, Code2 } from 'lucide-react';
 import { SettingsSection } from './SettingsSection';
 import { CommitSigning } from './CommitSigning';
 import { GitHubServer } from './GitHubServer';
+import { NotificationSettings, type NotificationChoices } from './NotificationSettings';
 import { EDITORS } from '../editors';
 import type { GitHubAuth } from '../hooks/useGitHubAuth';
 import { errorMessage, type Appearance, type Settings } from '../types';
@@ -22,6 +23,7 @@ interface Props {
   /** Save the GitHub server to sign in to. */
   onSaveGitHubServer: (host: string, clientId: string) => Promise<void>;
   onSaveAppearance: (appearance: Appearance) => Promise<void>;
+  onSaveNotifications: (change: NotificationChoices) => Promise<void>;
   onError: (message: string) => void;
 }
 
@@ -34,6 +36,7 @@ export function SettingsPanel({
   onError,
   onSaveEditor,
   onSaveGitHubServer,
+  onSaveNotifications,
 }: Props) {
   const [settings, setSettings] = useState(initial);
   const [busy, setBusy] = useState(false);
@@ -45,6 +48,7 @@ export function SettingsPanel({
   return (
     <div className="settings-body">
       <AppearanceSettings appearance={initial} onSave={onSaveAppearance} onError={onError} />
+      <NotificationSettings settings={initial} onSave={onSaveNotifications} onError={onError} />
       {/* Both start folded, except when they need attention: signed out, or no Git. */}
       <SettingsSection
         title="GitHub account"

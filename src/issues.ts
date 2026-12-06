@@ -11,6 +11,7 @@ export interface Issue {
   state_reason?: string | null;
   user: { login: string } | null;
   labels: ({ name?: string } | string)[];
+  assignees?: { login: string }[] | null;
   comments: number;
   updated_at: string;
   /** Present on pull requests, which GitHub lists as issues too. */
@@ -26,13 +27,26 @@ export type IssueAction =
   | { action: 'create'; title: string; body: string }
   | { action: 'comment'; number: number; body: string }
   | { action: 'close'; number: number; reason: 'completed' | 'not_planned' }
-  | { action: 'reopen'; number: number };
+  | { action: 'reopen'; number: number }
+  | { action: 'label'; number: number; label: string; remove: boolean }
+  | { action: 'assign'; number: number; login: string; remove: boolean };
+
+export interface IssueFilter {
+  text: string;
+  label: string;
+  /** A login, `@me`, or empty for anyone. */
+  assignee: string;
+  closed: boolean;
+}
 
 export const onlyIssues = (issues: Issue[]) => issues.filter((issue) => !issue.pull_request);
 export const labelNames = (issue: Issue) =>
   issue.labels
     .map((label) => (typeof label === 'string' ? label : (label.name ?? '')))
     .filter(Boolean);
+
+export const assigneeNames = (issue: Issue) =>
+  (issue.assignees ?? []).map((person) => person.login);
 
 /** A branch name that starts with the issue's number, as GitHub suggests. */
 export function issueBranch(issue: Pick<Issue, 'number' | 'title'>): string {

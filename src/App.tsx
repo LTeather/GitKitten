@@ -39,6 +39,7 @@ import { useRepository } from './hooks/useRepository';
 import { sameDiff } from './historyIndex';
 import { useGitHubAuth } from './hooks/useGitHubAuth';
 import { useRemoteStatus } from './hooks/useRemoteStatus';
+import { alertKinds, useAlerts } from './hooks/useAlerts';
 import { useDismissMenus } from './hooks/useDismissMenus';
 import { useCommitSelection } from './hooks/useCommitSelection';
 import { selectableHunks } from './diff';
@@ -235,6 +236,14 @@ export default function App() {
   const diffRequest = useRef(0);
   const diffTarget = useRef<string | null>(null);
   const snapshot = auth.account ? repo.snapshot : null;
+  useAlerts({
+    enabled: desktop,
+    kinds: alertKinds(environment.settings),
+    projects: environment.settings.recentRepositories,
+    login: auth.account?.login ?? null,
+    snapshot,
+    show: toast.info,
+  });
   const amending = amendment?.root === snapshot?.root ? amendment : null;
   const branchPolicy = useBranchPolicy(snapshot);
   const [protectedAction, setProtectedAction] = useState<Mutation | null>(null);
@@ -1665,6 +1674,7 @@ export default function App() {
           onSaveGitHubServer={(githubHost, githubClientId) =>
             persistSettings({ githubHost, githubClientId })
           }
+          onSaveNotifications={persistSettings}
           onSaveAppearance={async (appearance) => {
             setAppearancePreview(appearance);
             try {

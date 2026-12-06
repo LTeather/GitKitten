@@ -18,7 +18,7 @@ test('appearance follows system, saves immediately and survives reload without s
   await page.getByRole('button', { name: 'Account menu' }).click();
   await page.getByRole('menuitem', { name: 'Settings' }).click();
   const dialog = page.getByRole('dialog');
-  await expect(dialog.locator('.settings-collapsible > summary h3 > svg')).toHaveCount(6);
+  await expect(dialog.locator('.settings-collapsible > summary h3 > svg')).toHaveCount(7);
   await expect(dialog.getByRole('button', { name: 'Theme: System' })).toBeVisible();
   await page.emulateMedia({ colorScheme: 'dark' });
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
