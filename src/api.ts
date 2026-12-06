@@ -50,11 +50,7 @@ export const api = {
    * remote in the background, without credential prompts or touching the branch.
    */
   remoteStatus: (path: string, fetch: boolean) =>
-    fetch
-      ? recordActivity(path, 'background_fetch', () =>
-          invoke<RemoteStatus>('remote_status', { path, fetch }),
-        )
-      : invoke<RemoteStatus>('remote_status', { path, fetch }),
+    invoke<RemoteStatus>('remote_status', { path, fetch }),
   history: (path: string, limit: number, reference?: string, file?: string) =>
     invoke<Commit[]>('history', { path, limit, reference: reference || null, file: file || null }),
   /** Commits on `reference` that HEAD does not have yet. */

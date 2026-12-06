@@ -42,3 +42,27 @@ it('keeps browser sandbox activity in memory', async () => {
   await recordActivity('/sandbox/demo', 'fetch', async () => 'Fetched');
   expect(setItem).not.toHaveBeenCalled();
 });
+
+it('omits saved background fetches while retaining user fetches', async () => {
+  const saved = ['background fetch', 'background_fetch', 'fetch'].map((action, index) => ({
+    id: String(index),
+    at: '2026-12-06T12:00:00Z',
+    path: '/repo',
+    action,
+    state: 'success',
+    message: '',
+  }));
+  let value = JSON.stringify(saved);
+  vi.stubGlobal('localStorage', {
+    getItem: () => value,
+    setItem: (_key: string, next: string) => {
+      value = next;
+    },
+  });
+  const { recordActivity } = await import('./activity');
+  await recordActivity('/repo', 'push', async () => 'Pushed');
+  expect(JSON.parse(value).map((entry: { action: string }) => entry.action)).toEqual([
+    'push',
+    'fetch',
+  ]);
+});

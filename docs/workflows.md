@@ -155,9 +155,11 @@ from the Workspaces dialog. Workspace fetch updates remote
 references and never pulls working files. A failed fetch is reported and the
 remaining repositories are still fetched.
 
-The account menu's **Activity log** shows the latest 200 Git operations, including failed
-operations and hook output. Operation metadata persists on this device; detailed
-output stays in memory for the current session. Clear the log from its dialog.
+The account menu's **Activity log** shows the latest 200 user Git operations, including
+failed operations and hook output, with 10 entries per page. Search operations or
+repository paths, or filter by repository, operation and status. Background fetches
+are excluded. Operation metadata persists on this device; detailed output stays in
+memory for the current session. Clear the log from its dialog.
 **Open terminal**, also in the account menu, launches an external terminal in the current repository or worktree.
 In the browser sandbox this action is simulated and never launches a real program.
 

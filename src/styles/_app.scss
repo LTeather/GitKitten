@@ -4483,6 +4483,34 @@ button.blame-commit:hover {
     }
   }
 }
+.activity-filters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  > input {
+    flex: 1 1 100%;
+    min-width: 0;
+  }
+  .choice-picker {
+    flex: 1 1 160px;
+    min-width: 0;
+  }
+  .appearance-trigger {
+    width: 100%;
+  }
+}
+.activity-pagination {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin: 14px 0;
+  color: var(--muted);
+  font-size: 11px;
+  > :first-child {
+    margin-right: auto;
+  }
+}
 .activity-count {
   padding: 2px 7px;
   border-radius: 5px;

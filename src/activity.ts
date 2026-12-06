@@ -29,6 +29,7 @@ function read() {
               typeof v.at === 'string' &&
               typeof v.path === 'string' &&
               typeof v.action === 'string' &&
+              v.action.replaceAll('_', ' ').toLowerCase() !== 'background fetch' &&
               ['success', 'failure', 'running'].includes(v.state),
           )
           .slice(0, 200)
