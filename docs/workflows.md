@@ -7,6 +7,22 @@ visual history and branch exploration. These workflows describe the desktop app.
 The browser sandbox simulates repository and GitHub actions with invented data;
 it does not access real repositories or accounts.
 
+## Installation
+
+Download the package for your platform from
+[GitHub Releases](https://github.com/LTeather/GitKitten/releases): the Windows x64
+installer, the matching Apple Silicon/Intel DMG, or Linux x64 AppImage/DEB. Install
+Git separately, then launch GitKitten and sign in with GitHub before opening a
+repository. Linux sign-in also requires a working Secret Service/keyring.
+
+On Linux, mark the downloaded AppImage executable before launching it, for example
+`chmod +x GitKitten.AppImage` using its actual filename. DEB users install the
+package through their package manager. Publisher signing/notarization depends on
+the release configuration; check its release notes for platform installation
+details. Updater signatures are separate from operating-system publisher signing.
+For native prerequisites or a package built on your machine, use the
+[developer guide](development.md#run-locally).
+
 ## Review and commit
 
 Open a repository after signing in. The **Changes** tab lists modified files with
@@ -30,6 +46,10 @@ sign out or quit.
 An image diff shows both versions with their dimensions and file size, and the size
 difference in bytes and percent.
 
+On Linux, filenames containing invalid UTF-8 bytes appear as escapes such as
+`caf\xE9.txt`; the app retains the original name for Git operations. Copying a
+display label does not turn those escapes into a different actual filename.
+
 Right-click files to include/exclude, stash, discard, add ignore rules, inspect
 history or blame, copy paths, reveal in the file manager or open in an editor.
 Right-click a changed line to discard that line or hunk. Discarding whole files
@@ -47,6 +67,10 @@ by message, author or ID, or **Search changes** to find commits that added or
 removed some text in a file (`git log -S`).
 Select a commit for details and changed files. Switch to **Branches** for local branches,
 remotes, tags and stashes, or use the toolbar's searchable branch picker.
+
+The branch picker groups the default branch, recent branches and other branches,
+and shows their latest activity. The graph's coloured lane headers and reference
+labels help trace branches through merges; author nodes use avatars or initials.
 
 Right-click a branch to compare it with the current branch, merge, rebase or
 create a branch from it. Comparison shows the branch's commits and changes since
@@ -147,6 +171,11 @@ The **Actions** tab lists workflow runs with their jobs and failed steps. Open a
 finished job's log, re-run all jobs, the failed jobs or one failed job, or cancel a
 run in progress. Unfinished runs update by themselves while the tab is open. Long
 logs show their last 512 KB; open the run on GitHub for the rest.
+
+Run polling checks every ten seconds while the page is visible and stops when
+you leave the Actions tab. Issue/run/job lists are paginated. Writes still require
+the appropriate repository permissions; the app reports GitHub errors rather than
+assuming that a visible action grants access.
 
 The linked-repository dialog lists worktrees, supports adding/opening/removing
 them, shows submodule status and opens, initializes or updates individual submodules

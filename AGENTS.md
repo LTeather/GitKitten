@@ -80,6 +80,8 @@ branch exploration; preserve that direction and GitKitten's own branding.
 | `scripts/`, `.github/workflows/`                                                     | Branding, versioning, updater setup and CI/releases                    |
 | `scripts/app-version.mjs`, `scripts/tauri.mjs`                                       | Shared tag-derived app version and native CLI wrapper                  |
 | `scripts/configure-release-signing.mjs`, `scripts/sign-windows.ps1`                  | Optional publisher signing, separate from updater signatures           |
+| `src/commitDraft.ts`                                                                 | In-memory per-repository messages and issue-closing trailers           |
+| `src/components/Pagination.tsx`                                                      | Shared paginated GitHub lists                                          |
 
 ## Implementation conventions
 
@@ -117,6 +119,16 @@ branch exploration; preserve that direction and GitKitten's own branding.
   only while one is unfinished and its tab is open.
 - File names may not be UTF-8. In Rust convert them with `paths.rs` (`from_bytes`,
   `os`, `join`), never lossily; show them in the UI through `displayPath`.
+- Keep encoded path identity for requests, selections and comparisons; escaped
+  display text must never be sent back as the actual path. Preserve the UTF-8
+  repository-root requirement and explicit unsupported-path errors on Windows.
+- Issue lists must exclude pull requests without losing page navigation. Keep
+  issue/run/job IDs and actions validated in the backend. Job logs are plain text,
+  limited to the bounded tail; re-run/cancel must remain explicit user actions
+  subject to GitHub's permissions. Switching tabs must stop run polling.
+- Commit drafts live per repository in memory and clear on sign-out. Restoring an
+  undone message must not replace an existing draft; adding an issue-closing
+  trailer must preserve text and avoid duplicate trailers. See `src/commitDraft.ts`.
 - Both conflict editor views must share stale-content and unresolved-marker guards.
   Three-way sources come from bounded index-stage reads. Sync scrolling must map
   through inserted/deleted lines; line/word highlights are bounded, text-only
@@ -221,6 +233,10 @@ what was validated and any checks that could not run.
 - Keep the README brief for potential users: a concise feature showcase, screenshots
   and getting started. Put detailed operation rules, limits and build/release setup
   in the linked guides rather than expanding the README into a manual.
+- Keep README screenshots directly visible under headings; do not wrap them in a
+  dropdown. Include the current lane headers/reference labels and GitHub tabs when
+  refreshing the gallery. Capture procedure and viewport sizes live in
+  `docs/screenshots.md`.
 
 ## Releases
 

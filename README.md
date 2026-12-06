@@ -25,10 +25,10 @@ _Sample data in Dark mode with the Default accent._
 ## What you can do
 
 - **Explore your history:** a visual commit graph, branch comparisons, full-history search, file history and blame.
-- **Commit precisely:** select files, hunks or individual lines; review split diffs, syntax-highlighted source and image previews.
+- **Commit precisely:** select files, hunks or individual lines; review split diffs, syntax-highlighted source and image dimensions and size changes.
 - **Manage branches:** merge, rebase, cherry-pick, amend, squash and reorder commits, with guarded undo and force push with lease.
 - **Resolve conflicts:** compare base, current and incoming versions alongside an editable result, with synchronized scrolling and word highlights.
-- **Work with GitHub:** clone and publish repositories, create and review pull requests, comment inline and merge, manage issues, and read or re-run Actions workflows. GitHub Enterprise Server is supported.
+- **Work with GitHub:** clone and publish repositories, create, review and merge pull requests, manage issues, and inspect, re-run or cancel Actions workflows. GitHub Enterprise Server is supported.
 - **Keep projects organized:** workspaces, background fetches, stashes, tags, remotes, worktrees, submodules and Git LFS tools.
 - **Investigate and recover:** bisect, patch import/export, an activity log and whole-file discards backed by the system Trash.
 
@@ -46,17 +46,14 @@ accent colours.
 
 ![Three-way merge editor with base, current, incoming and resolved panes](docs/images/merge-editor.png)
 
-**Review checks, comments and merge options in one workspace.**
+**Review pull requests alongside Issues and Actions.**
 
 ![GitHub pull request with CI checks, review controls and merge options](docs/images/pull-request.png)
 
 ## Get started
 
 1. Download a build from [GitHub Releases](https://github.com/LTeather/GitKitten/releases): Windows x64 (`.exe`), macOS Apple Silicon/Intel (`.dmg`), or Linux x64 (`.AppImage`/`.deb`).
-   Builds are not yet publisher-signed. On Windows, choose **More info → Run anyway**
-   if SmartScreen warns. On macOS, after the first blocked launch, choose **Open
-   Anyway** in **System Settings → Privacy & Security**. On Linux, make the AppImage
-   executable (`chmod +x`) before running it.
+   See the [installation notes](docs/workflows.md#installation) for platform setup.
 2. Install Git, launch GitKitten and sign in with GitHub.
 3. Open, clone or create a repository.
 

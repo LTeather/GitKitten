@@ -35,6 +35,10 @@ The app normally defaults to System mode; set Dark explicitly for documentation.
    Use a 1920 × 1100 viewport for this image so the filename and three source panes
    fit; the other images use 1600 × 1100. Never reproduce this on a real repository.
 
+   Keep the current coloured lane headers and branch/tag labels in the workspace
+   capture. The GitHub panel should show its Repositories, Pull requests, Issues
+   and Actions tabs; keep the Pull requests tab selected for `pull-request.png`.
+
 5. Wait for the launch screen to disappear, fonts to load, and PR checks/details to
    finish loading. Move the pointer into empty space to avoid
    hover tooltips, and capture PNGs with animations disabled. Inspect every image
@@ -58,6 +62,11 @@ should block requests to external origins and assert there are no page errors.
 The README shows the workspace image and screenshot gallery directly, without a
 dropdown. Keep captions short; workflow instructions belong in the
 [user guide](workflows.md).
+
+The version in the footer comes from the highest stable tag reachable from HEAD
+(or the package version fallback). Capture the running value; do not edit the image
+to substitute a version number. Record sample content as-is even when dates move
+between capture sessions.
 
 ## Sandbox boundaries
 

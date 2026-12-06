@@ -54,6 +54,10 @@ accent values remain runtime CSS custom properties. Graph lane colours, author
 initials/avatars and local/remote/tag label icons keep references distinguishable
 without relying only on the selected accent.
 
+History also uses coloured lane headers/backgrounds and distinct local/remote/tag
+labels. Keep lane colours meaningful independently of the chosen accent, and use
+the shared BranchPicker/ChoicePicker patterns for consistent menus and focus states.
+
 README screenshots use **Dark** mode and the **Default** accent, regardless of the
 capture machine's system appearance. Capture the current browser sandbox with
 invented sample data rather than a personal repository. See the

@@ -187,6 +187,21 @@ builds explicitly minify the generated CSS with Lightning CSS through
   during the current session leaves the welcome screen available.
 - System/Light/Dark appearance, preset and custom accent colours, theme-aware
   syntax/file icons, operation toasts and a persistent branch/sync/version footer.
+- GitHub Issues: paginated open/closed lists, create/comment/close/reopen,
+  issue-derived branch names and a Close with commit action. Closing via a commit
+  adds a trailer to the draft; GitHub performs the close when it reaches the
+  default branch.
+- GitHub Actions: paginated workflow runs, jobs, failed steps and finished-job log
+  tails up to 512 KB. Re-run all/failed jobs or a failed job, or cancel a running
+  workflow, through validated actions. Unfinished runs poll every ten seconds
+  while the tab is mounted; background failures retain the last visible results.
+- Image comparisons show dimensions, byte sizes and the before/after size delta.
+  Non-UTF-8 file paths round-trip through a reversible encoding and display as
+  escaped bytes, retaining their original identity for backend calls.
+- Commit drafts are kept per repository in memory until sign-out or app exit;
+  undo restores a message only when there is no draft to overwrite. The activity
+  log filters metadata by repository/action/status with ten entries per page;
+  background fetches are excluded.
 - Keyboard shortcut help uses the shared bindings in `src/shortcuts.ts`. Global
   repository shortcuts do not execute behind dialogs or context menus. A launch
   screen keeps the app inert while the initial account/repository view loads.
@@ -476,6 +491,15 @@ Linux automatic updates use AppImage; `.deb` users should use package installati
   before/after image rendering.
 - `src/sandbox/`: isolated in-memory Git/GitHub backend and seed data.
 - `src/api.ts` and `src/types.ts`: typed desktop bridge and shared frontend models.
+- `src/issues.ts`, `src/components/IssuesPanel.tsx`,
+  `src/components/ActionsPanel.tsx`: issues, run/job state and bounded log rendering.
+  `src/components/Pagination.tsx` supplies list navigation. Reads and writes remain
+  scoped to the selected remote; fixed backend actions validate IDs and payloads.
+- `src/commitDraft.ts`: message loading/restoration and deduplicated issue-closing
+  trailers. Draft storage is owned by `App.tsx`, independently of persistent view
+  preferences.
+- `src/images.ts`: image byte sizes and percentage differences;
+  `src-tauri/src/paths.rs`, `src/paths.ts`: reversible path encoding/display.
 - `src/graph.ts` and `src/diff.ts`: pure graph/diff algorithms with unit tests.
 - `src/historyIndex.ts`: reference grouping, loaded search indexes, graph lane
   widths and visible diff rows. Preserve original diff identities when virtualizing.
@@ -556,7 +580,7 @@ Text diff previews are limited to 2 MB. Supported image previews are limited to
 10 MB per image; other binary content is not rendered.
 
 File names that are not valid UTF-8 work on Linux, and are shown with escapes such as
-`café.txt`. `src-tauri/src/paths.rs` maps each invalid byte to a private-use
+`caf\xE9.txt`. `src-tauri/src/paths.rs` maps each invalid byte to a private-use
 character and back, so names survive the trip through the frontend. The path of the
 repository folder itself must be UTF-8. Windows cannot represent such names: they
 are listed in history there, but their diffs cannot be opened.
