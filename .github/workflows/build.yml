@@ -17,7 +17,8 @@ jobs:
           - os: windows-latest
             target: x86_64-pc-windows-msvc
             bundle: nsis
-          - os: macos-latest
+          # Share the release runner override so it can be tested before tagging.
+          - os: ${{ vars.GITKITTEN_MACOS_RUNNER || 'macos-15' }}
             target: aarch64-apple-darwin
             bundle: dmg
           - os: ubuntu-24.04

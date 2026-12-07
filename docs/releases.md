@@ -39,7 +39,8 @@ synchronize npm, Cargo and Tauri versions in their build checkout.
 Release targets run in parallel; separate release runs remain serialized so an
 older release cannot finish later and replace the latest update. Each target
 uploads only its own assets. The publish job alone writes `latest.json`, preventing
-concurrent manifest updates from losing platforms. Failed builds leave a draft.
+concurrent manifest updates from losing platforms. Failed builds leave a draft,
+unless the Mac runner acquisition fallback below succeeds.
 
 Both workflows use native runners for Windows x64, Apple Silicon macOS and
 Linux x64. Rust dependency caches use the same per-target key
@@ -51,10 +52,46 @@ compile dependencies. Manual Rust checks use the packaging target directory to
 avoid compiling the same dependencies in separate host and target directories.
 
 A queued job can still be waiting for GitHub-hosted runner capacity or account
-concurrency limits. Workflow edits affect future runs; re-running an existing tag
-uses that tag's workflow. Avoid cancelling and re-running a healthy queued release
-just to pick up these changes; use a new stable tag containing them for the next
-release.
+concurrency limits. In particular, repeated "Waiting for a runner" / "hosted runner
+to come online" messages before any steps run can end in a runner-acquisition
+failure. GitHub has tracked this [macOS hosting issue](https://github.com/actions/runner-images/issues/15291).
+Increasing `timeout-minutes` does not extend runner acquisition: it limits execution
+after the job starts.
+
+The release workflow automatically tries the other standard ARM64 image once:
+`macos-15` falls back to `macos-26`, and `macos-26` / `macos-latest` fall back to
+`macos-15`. It waits for the initial target jobs to finish, then checks GitHub's job
+metadata. Fallback requires successful Windows and Linux jobs, a completed failed
+or cancelled Mac job, no assigned runner and zero steps. Compilation, packaging,
+signing and notarization failures do not trigger it. Cancelling the whole workflow
+stops recovery. The fallback uses the same packaging and signature checks and uploads
+to the same draft; publication still requires all three signed update platforms.
+The original failed job remains visible, so GitHub can mark the overall run as
+failed even when fallback succeeds and the publish job completes. Check the
+**macos-fallback** and **publish** jobs to see whether recovery published the release.
+
+If both images fail acquisition, retry the Mac job from Actions while this is
+still the newest release run. Keep the successful Windows and Linux results and
+draft assets; do not publish the draft manually. Avoid repeatedly restarting a job
+that is still queued. Older release runs must not be retried after newer releases,
+because they could replace the latest update.
+
+Both workflows default to the explicit Apple Silicon image `macos-15`. To try a
+different hosted image, set repository **Settings → Secrets and variables → Actions
+→ Variables → New repository variable**: `GITKITTEN_MACOS_RUNNER`, for example
+`macos-26`. Use a supported standard ARM64 label from the
+[GitHub runner list](https://docs.github.com/en/actions/reference/runners/github-hosted-runners);
+Intel builds remain excluded. This selects an image, not reserved capacity, and
+the hosting issue can affect multiple images. Run the manual build to validate an
+alternative before the next release. Removing the variable restores `macos-15`.
+Pinning 15 makes the build environment explicit; it is not evidence of better
+runner availability than 26. The manual build workflow uses the primary image
+only, without the release fallback. Custom runner labels have no automatic fallback.
+
+Workflow edits affect future runs; re-running an existing tag uses that tag's
+workflow. The runner variable can be changed for retries of tags that already
+contain this override. Older tags with a literal `macos-latest` ignore it; use a
+new stable tag containing these changes for the next release.
 
 ## Local test builds
 

@@ -47,6 +47,7 @@ jobs:
           NODE
 
   release:
+    name: release-${{ matrix.target }}
     needs: prepare
     permissions:
       contents: write
@@ -60,20 +61,21 @@ jobs:
           - os: windows-latest
             target: x86_64-pc-windows-msvc
             bundle: nsis
-          - os: macos-latest
+          # Allow another hosted ARM64 image without editing a release tag.
+          - os: ${{ vars.GITKITTEN_MACOS_RUNNER || 'macos-15' }}
             target: aarch64-apple-darwin
             bundle: app,dmg
           - os: ubuntu-24.04
             target: x86_64-unknown-linux-gnu
             bundle: appimage,deb
     runs-on: ${{ matrix.os }}
-    env:
+    env: &release-env
       CARGO_BUILD_TARGET: ${{ matrix.target }}
       GITKITTEN_GITHUB_CLIENT_ID: ${{ vars.GITKITTEN_GITHUB_CLIENT_ID }}
       GITKITTEN_UPDATER_PUBLIC_KEY: ${{ vars.GITKITTEN_UPDATER_PUBLIC_KEY }}
       TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
       TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
-    steps:
+    steps: &release-steps
       - uses: actions/checkout@v5
       - uses: actions/setup-node@v5
         with:
@@ -181,8 +183,46 @@ jobs:
           xcrun stapler validate "$app"
           spctl --assess --type execute --verbose "$app"
 
-  publish:
+  runner-recovery:
     needs: release
+    if: ${{ !cancelled() && needs.release.result != 'success' }}
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      actions: read
+    outputs:
+      runner: ${{ steps.recovery.outputs.runner }}
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: '26'
+      - name: Check for a Mac runner acquisition failure
+        id: recovery
+        run: node scripts/release-runner-recovery.mjs
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          PRIMARY_MACOS_RUNNER: ${{ vars.GITKITTEN_MACOS_RUNNER || 'macos-15' }}
+
+  macos-fallback:
+    needs: [prepare, release, runner-recovery]
+    if: ${{ !cancelled() && needs.runner-recovery.outputs.runner != '' }}
+    permissions:
+      contents: write
+      id-token: write
+    strategy:
+      matrix:
+        include:
+          - os: ${{ needs.runner-recovery.outputs.runner }}
+            target: aarch64-apple-darwin
+            bundle: app,dmg
+    runs-on: ${{ matrix.os }}
+    env: *release-env
+    steps: *release-steps
+
+  publish:
+    needs: [release, runner-recovery, macos-fallback]
+    if: ${{ !cancelled() && (needs.release.result == 'success' || (needs.runner-recovery.result == 'success' && needs.macos-fallback.result == 'success')) }}
     runs-on: ubuntu-latest
     env:
       GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
