@@ -1,6 +1,7 @@
 // A simulated GitHub for the browser sandbox: repositories, pull requests,
 // reviews and merges, answering with the REST shapes the app reads.
 import { gitignores, licenses } from './templates';
+import { sampleAvatar, sampleUser } from './avatars';
 import type {
   Check,
   CreatedRepository,
@@ -158,6 +159,19 @@ export class GitHubServer {
     public viewer: { login: string } & Person,
   ) {}
 
+  authorAvatars(owner: string, name: string, from?: string | null) {
+    const repo = this.repo(owner, name);
+    const tip = from ?? repo.refs.get(repo.defaultBranch);
+    if (!tip) return {};
+    const avatars: Record<string, string> = {};
+    for (const oid of [...this.store.ancestors(tip)].slice(0, 100)) {
+      const { email } = this.store.get(oid);
+      const avatar = sampleAvatar(email);
+      if (avatar) avatars[email.toLowerCase()] = avatar;
+    }
+    return avatars;
+  }
+
   repo(owner?: string | null, name?: string | null) {
     return this.repos.get(`${owner}/${name}`) ?? rejected('Not Found', 404);
   }
@@ -208,7 +222,7 @@ export class GitHubServer {
         sha: pull.tips?.head ?? repo.refs.get(pull.head),
         repo: { full_name: repo.key },
       },
-      user: { login: pull.user },
+      user: sampleUser(pull.user),
       updated_at: new Date(pull.updated).toISOString(),
     };
   }
@@ -239,7 +253,7 @@ export class GitHubServer {
     number?: number | null,
   ) {
     if (resource === 'user')
-      return { login: this.viewer.login, name: this.viewer.name, id: 2026, avatar_url: null };
+      return { ...sampleUser(this.viewer.login), name: this.viewer.name, id: 2026 };
     if (resource === 'repos')
       return page > 1
         ? []
@@ -298,9 +312,17 @@ export class GitHubServer {
         // Copies, like a network response: the app must not share the server's list.
         return page > 1
           ? []
-          : (this.pull(repo, number).comments ?? []).map((item) => ({ ...item }));
+          : (this.pull(repo, number).comments ?? []).map((item) => ({
+              ...item,
+              user: item.user ? sampleUser(item.user.login) : null,
+            }));
       case 'pull_reviews':
-        return page > 1 ? [] : this.pull(repo, number).reviews.map((item) => ({ ...item }));
+        return page > 1
+          ? []
+          : this.pull(repo, number).reviews.map((item) => ({
+              ...item,
+              user: item.user ? sampleUser(item.user.login) : null,
+            }));
       case 'issues':
       case 'issues_closed': {
         this.closeFromCommits(repo);
@@ -333,7 +355,10 @@ export class GitHubServer {
         // A pull request's general comments are issue comments too.
         const pull = repo.pulls.find((item) => item.number === number);
         const comments = pull ? (pull.discussion ?? []) : this.findIssue(repo, number).comments;
-        return comments.map((comment) => ({ ...comment }));
+        return comments.map((comment) => ({
+          ...comment,
+          user: comment.user ? sampleUser(comment.user.login) : null,
+        }));
       }
       case 'runs': {
         const runs = page > 1 ? [] : (repo.runs ?? []);
@@ -387,7 +412,7 @@ export class GitHubServer {
       body: issue.body,
       state: issue.state,
       state_reason: issue.reason,
-      user: { login: issue.user },
+      user: sampleUser(issue.user),
       labels: issue.labels.map(labelled),
       assignees: (issue.assignees ?? []).map((login) => ({ login })),
       comments: issue.comments.length,
@@ -441,7 +466,7 @@ export class GitHubServer {
       const comment: IssueComment = {
         id: now + discussion.length,
         body: request.body,
-        user: { login: this.viewer.login },
+        user: sampleUser(this.viewer.login),
         created_at: new Date(now).toISOString(),
       };
       discussion.push(comment);
@@ -465,7 +490,7 @@ export class GitHubServer {
       const comment: IssueComment = {
         id: now + issue.comments.length,
         body: request.body,
-        user: { login: this.viewer.login },
+        user: sampleUser(this.viewer.login),
         created_at: new Date(now).toISOString(),
       };
       issue.comments.push(comment);
@@ -737,7 +762,7 @@ export class GitHubServer {
         line: parent?.line ?? request.line!,
         side: parent?.side ?? request.side!,
         ...(parent ? { in_reply_to_id: parent.id } : {}),
-        user: { login: this.viewer.login },
+        user: sampleUser(this.viewer.login),
         created_at: new Date(now).toISOString(),
       };
       comments.push(comment);
@@ -752,7 +777,7 @@ export class GitHubServer {
         );
       const review: PullRequestReview = {
         id: now + pull.reviews.length,
-        user: { login: this.viewer.login },
+        user: sampleUser(this.viewer.login),
         body: request.body,
         state: {
           APPROVE: 'APPROVED',

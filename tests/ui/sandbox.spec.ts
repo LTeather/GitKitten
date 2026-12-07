@@ -19,6 +19,38 @@ const toast = (page: Page, text: string | RegExp) =>
   page.getByRole('status').filter({ hasText: text }).first();
 const commitButton = (page: Page) => page.getByRole('button', { name: /^Commit \d+ files? to / });
 
+test('bundled kitten avatars load for the sandbox account, commit authors and reviewers', async ({
+  page,
+}) => {
+  const external: string[] = [];
+  page.on('request', (request) => {
+    if (!new URL(request.url()).hostname.match(/^(127\.0\.0\.1|localhost)$/))
+      external.push(request.url());
+  });
+  const errors = await openSample(page);
+  // The toolbar and commit footer share Demo Kitten's local portrait.
+  const demo = page.locator('img[src="/sandbox/avatars/demo-kitten.webp"]').first();
+  await expect(demo).toBeVisible();
+  await expect.poll(() => demo.evaluate((img) => (img as HTMLImageElement).naturalWidth)).toBe(256);
+  await expect(
+    page.locator('.graph-avatar[href="/sandbox/avatars/tabby-reviewer.webp"]').first(),
+  ).toBeVisible();
+  await page.getByRole('tab', { name: 'Branches', exact: true }).click();
+  await page.getByRole('button', { name: 'Pull requests', exact: true }).click();
+  await page.getByRole('button', { name: 'Light up the gates' }).click();
+  const detail = page.getByLabel('Pull request #14');
+  for (const name of ['tabby-reviewer', 'calico-ops']) {
+    const avatar = detail.locator(`img[src="/sandbox/avatars/${name}.webp"]`).first();
+    await expect(avatar).toBeVisible();
+    await expect
+      .poll(() => avatar.evaluate((img) => (img as HTMLImageElement).naturalWidth))
+      .toBe(256);
+  }
+  await page.screenshot({ path: 'test-results/sandbox-kitten-avatars.png' });
+  expect(errors).toEqual([]);
+  expect(external).toEqual([]);
+});
+
 test('commits one hunk of a file and keeps the other pending', async ({ page }) => {
   const errors = await openSample(page);
   await page.getByRole('button', { name: 'src/components/FlightBoard.tsx', exact: true }).click();

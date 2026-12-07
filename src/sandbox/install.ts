@@ -9,6 +9,7 @@ import type { Identity, Mutation, Settings, Signing, StarterFiles } from '../typ
 import { createSandbox, SAMPLE_PATH, TOOLS_PATH, viewer } from './seed';
 import { fail, SandboxRepo } from './repo';
 import { starterFiles } from './templates';
+import { sampleAvatar } from './avatars';
 
 type Args = Record<string, unknown>;
 
@@ -324,11 +325,19 @@ export function installSandbox() {
           return;
         }
         case 'commit_github':
-          return { avatarUrl: null, verified: false };
+          requireSignIn();
+          github.repo(String(args.owner), String(args.repo));
+          return { avatarUrl: sampleAvatar(store.get(String(args.oid)).email), verified: false };
         case 'author_avatars':
-          return {};
+          requireSignIn();
+          return github.authorAvatars(
+            String(args.owner),
+            String(args.repo),
+            args.from as string | null,
+          );
         case 'author_avatar':
-          return null;
+          requireSignIn();
+          return sampleAvatar(String(args.email));
         case 'open_terminal':
           requireSignIn();
           repoAt(args.path);
