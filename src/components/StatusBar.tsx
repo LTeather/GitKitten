@@ -28,7 +28,7 @@ export function StatusBar({
         {busy ? (
           <>
             <Spinner size={12} />
-            {busy}…
+            {busy}
           </>
         ) : null}
       </span>

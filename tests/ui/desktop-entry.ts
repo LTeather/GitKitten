@@ -127,6 +127,8 @@ const state = {
   /** Repository reads wait for this, so a test decides when a slow one ends. */
   refreshHold: null as Promise<void> | null,
   refreshDelay: 0,
+  /** Mutations wait for this, to show what is on screen meanwhile. */
+  mutateHold: null as Promise<void> | null,
   activeRefreshReads: 0,
   maxRefreshReads: 0,
   emitRepositoryChange: () => emit('repository-changed', '/projects/cat'),
@@ -460,6 +462,7 @@ mockIPC(
         return state.staleBranches;
       case 'mutate':
         state.mutations.push(args.request as Mutation);
+        await state.mutateHold;
         if (
           state.blockedPull &&
           (args.request as Mutation).action === 'pull' &&

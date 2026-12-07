@@ -32,6 +32,8 @@ interface Props {
   dialogValue: string;
   dialogBusy: boolean;
   operationBusy: boolean;
+  /** What the running action is doing, or empty. */
+  working: string;
   remotes?: string[];
   error: string;
   onSaveSettings: (settings: Settings) => Promise<void>;
@@ -57,6 +59,7 @@ export function CommandDialog({
   onSaveSettings,
   onSaveAppearance,
   onSaveEditor,
+  working,
   onSaveGitHubServer,
   onSaveNotifications,
   onError,
@@ -133,7 +136,7 @@ export function CommandDialog({
             >
               {dialogBusy && <Spinner />}
               {dialogBusy
-                ? 'Working…'
+                ? working || 'Working…'
                 : dialog.kind === 'confirm'
                   ? 'Confirm'
                   : dialog.kind === 'clone'

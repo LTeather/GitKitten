@@ -128,7 +128,7 @@ export function RewriteDialog({ commits, branch, pushed = 0, busy, onMutate, onC
             disabled={busy || !!problem || !changed || (pushed > 0 && !confirmed)}
           >
             {busy && <Spinner />}
-            {busy ? 'Working…' : 'Rewrite commits'}
+            {busy ? 'Rewriting…' : 'Rewrite commits'}
           </button>
         </div>
       </form>

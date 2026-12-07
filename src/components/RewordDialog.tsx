@@ -119,7 +119,7 @@ export function RewordDialog({ path, commit, busy, pushed = false, onMutate, onC
             disabled={busy || !loaded || !summary.trim() || (pushed && !confirmed)}
           >
             {busy && <Spinner />}
-            {busy ? 'Working…' : 'Save message'}
+            {busy ? 'Saving…' : 'Save message'}
           </button>
         </div>
       </form>

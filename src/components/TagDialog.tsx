@@ -77,7 +77,7 @@ export function TagDialog({ title, base, busy, onMutate, onClose }: Props) {
           </button>
           <button className="primary" disabled={busy || !valid}>
             {busy && <Spinner />}
-            {busy ? 'Working…' : 'Create tag'}
+            {busy ? 'Creating tag…' : 'Create tag'}
           </button>
         </div>
       </form>

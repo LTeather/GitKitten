@@ -15,6 +15,105 @@ const short = (value = '') =>
     ? value.slice(0, 7)
     : value.replace(/^refs\/(heads|remotes|tags)\//, '');
 
+/** What a running mutation is doing, for every place that shows it. `branch` is checked out. */
+export function mutationProgress(request: Mutation, branch: string): string {
+  const value = short(request.value);
+  const text = () => {
+    switch (request.action) {
+      case 'commit':
+      case 'commit_selected':
+        return request.amend ? 'Amending commit' : 'Committing';
+      case 'commit_fixup':
+        return `Adding changes to ${value}`;
+      case 'commit_reword':
+        return 'Updating message';
+      case 'commit_undo':
+        return 'Undoing commit';
+      case 'undo':
+        return 'Undoing';
+      case 'merge':
+        return `Merging ${value} into ${branch}`;
+      case 'merge_squash':
+        return `Squashing ${value} into ${branch}`;
+      case 'rebase':
+        return `Rebasing ${branch} onto ${value}`;
+      case 'rebase_interactive':
+        return 'Rewriting commits';
+      case 'cherry_pick':
+        return `Cherry-picking ${value}`;
+      case 'cherry_pick_many':
+        return `Cherry-picking ${plural(request.oids?.length ?? 0, 'commit')}`;
+      case 'revert':
+        return `Reverting ${value}`;
+      case 'reset_to':
+        return `Resetting to ${value}`;
+      case 'operation_continue':
+      case 'merge_continue':
+        return 'Continuing';
+      case 'operation_abort':
+      case 'merge_abort':
+        return 'Aborting';
+      case 'operation_skip':
+        return 'Skipping commit';
+      case 'checkout':
+      case 'checkout_remote':
+      case 'checkout_detached':
+        return value ? `Switching to ${value}` : 'Switching branch';
+      case 'branch_create':
+        return `Creating branch ${value}`;
+      case 'branch_rename':
+        return `Renaming ${value}`;
+      case 'branch_delete':
+      case 'remote_branch_delete':
+      case 'tag_delete':
+      case 'tag_remote_delete':
+        return `Deleting ${value}`;
+      case 'branches_delete':
+        return `Deleting ${plural(request.branches?.length ?? 0, 'branch', 'branches')}`;
+      case 'tag_create':
+        return `Creating tag ${value}`;
+      case 'tag_push':
+        return `Pushing tag ${value}`;
+      case 'fetch':
+        return 'Fetching';
+      case 'pull':
+      case 'pull_ff_only':
+        return 'Pulling';
+      case 'push':
+        return 'Pushing';
+      case 'push_force_lease':
+        return 'Force pushing';
+      case 'publish':
+        return 'Publishing branch';
+      case 'stash_save':
+        return 'Stashing changes';
+      case 'stash_apply':
+      case 'stash_pop':
+        return 'Applying stash';
+      case 'stash_drop':
+        return 'Deleting stash';
+      case 'discard':
+      case 'discard_file':
+      case 'discard_lines':
+        return 'Discarding changes';
+      case 'file_restore':
+        return `Restoring ${displayPath(value)}`;
+      case 'patch_apply':
+        return 'Applying patch';
+      case 'conflict_resolve':
+      case 'conflict_take':
+        return 'Resolving conflicts';
+      case 'submodule_update':
+        return 'Updating submodules';
+      case 'lfs_pull':
+        return 'Downloading LFS files';
+      default:
+        return 'Working';
+    }
+  };
+  return `${text()}…`;
+}
+
 /**
  * A short confirmation for a finished mutation, or null for routine actions
  * (staging, opening a merge tool) whose result is already visible in the UI.

@@ -31,7 +31,7 @@ import { NewRepositoryDialog } from './components/NewRepositoryDialog';
 import { Suggestions } from './components/SuggestField';
 import { TooltipLayer } from './components/TooltipLayer';
 import { useToast } from './components/Toasts';
-import { mutationSuccess, trashName } from './notifications';
+import { mutationProgress, mutationSuccess, trashName } from './notifications';
 import { addPendingTag, pendingTags, removePendingTags } from './pendingTags';
 import { loadView, saveView } from './session';
 import { repositoryName } from './paths';
@@ -51,7 +51,7 @@ import {
   X,
 } from 'lucide-react';
 import { api, desktop } from './api';
-import { useRepository } from './hooks/useRepository';
+import { TRANSFERS, useRepository } from './hooks/useRepository';
 import { sameDiff } from './historyIndex';
 import { useGitHubAuth } from './hooks/useGitHubAuth';
 import { useRemoteStatus } from './hooks/useRemoteStatus';
@@ -304,6 +304,10 @@ export default function App() {
     snapshot,
     show: toast.info,
   });
+  const working = repo.running ? mutationProgress(repo.running, snapshot?.branch ?? '') : '';
+  // The sync button shows its own progress, with a way to cancel.
+  const syncing = !!repo.running && TRANSFERS.includes(repo.running.action);
+  useEffect(() => toast.working(syncing ? null : working || null), [toast, working, syncing]);
   const amending = amendment?.root === snapshot?.root ? amendment : null;
   const branchPolicy = useBranchPolicy(snapshot);
   const [protectedAction, setProtectedAction] = useState<Mutation | null>(null);
@@ -1294,20 +1298,24 @@ export default function App() {
     event.preventDefault();
     if (!dialog) return;
     if (!requireAccount()) return;
+    if (dialog.kind === 'confirm') {
+      // Nothing to correct here if it fails, so make way for the progress and result.
+      setDialog(null);
+      await mutate(dialog.request);
+      return;
+    }
     setDialogBusy(true);
     try {
-      if (dialog.kind === 'input' || dialog.kind === 'confirm') {
+      if (dialog.kind === 'input') {
         const success = await mutate(
-          dialog.kind === 'input'
-            ? dialog.rename
-              ? { action: dialog.action, value: dialog.rename, target: dialogValue.trim() }
-              : {
-                  action: dialog.action,
-                  value: dialogValue,
-                  ...(dialog.base ? { base: dialog.base } : {}),
-                  ...(dialog.paths ? { paths: dialog.paths } : {}),
-                }
-            : dialog.request,
+          dialog.rename
+            ? { action: dialog.action, value: dialog.rename, target: dialogValue.trim() }
+            : {
+                action: dialog.action,
+                value: dialogValue,
+                ...(dialog.base ? { base: dialog.base } : {}),
+                ...(dialog.paths ? { paths: dialog.paths } : {}),
+              },
         );
         if (success) setDialog(null);
       }
@@ -1321,7 +1329,7 @@ export default function App() {
   const statusBar = (
     <StatusBar
       snapshot={snapshot}
-      busy={repo.busy || (dialogBusy ? 'Working' : '')}
+      busy={working || (dialogBusy ? 'Working…' : '')}
       sandbox={inSandbox()}
     />
   );
@@ -2141,6 +2149,7 @@ export default function App() {
               dialogValue={dialogValue}
               dialogBusy={dialogBusy}
               operationBusy={!!repo.busy}
+              working={working}
               remotes={snapshot?.remotes}
               error={error}
               onSaveSettings={(settings) =>

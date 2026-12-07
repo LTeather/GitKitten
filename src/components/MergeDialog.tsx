@@ -55,7 +55,6 @@ export function MergeDialog({ snapshot, busy, onMutate, onClose }: Props) {
   const [count, setCount] = useState<Count | null>(null);
   const [method, setMethod] = useState<Method>('merge');
   const [choosing, setChoosing] = useState(false);
-  const [merging, setMerging] = useState(false);
   const filter = useRef<HTMLInputElement>(null);
   const methodMenu = useRef<HTMLDivElement>(null);
   const methodToggle = useRef<HTMLButtonElement>(null);
@@ -104,13 +103,11 @@ export function MergeDialog({ snapshot, busy, onMutate, onClose }: Props) {
   }, [previewKey, snapshot.operation]);
   const shownPreview = preview?.key === previewKey ? preview : null;
 
-  async function merge() {
+  function merge() {
     if (!selected) return;
-    setMerging(true);
-    // Conflicts and failures surface in the workspace and toasts, not here.
-    await onMutate({ action: method, value: selected.name });
-    setMerging(false);
+    // Progress, conflicts and failures show in the workspace and toasts, not here.
     onClose();
+    void onMutate({ action: method, value: selected.name });
   }
 
   const name = selected ? shortRef(selected.name) : '';
@@ -120,7 +117,7 @@ export function MergeDialog({ snapshot, busy, onMutate, onClose }: Props) {
       ? `${count.commits} ${count.commits === 1 ? 'commit' : 'commits'}`
       : '';
   const chosen = METHODS.find((item) => item.method === method)!;
-  const disabled = !selected || busy || merging || upToDate || count?.status === 'loading';
+  const disabled = !selected || busy || upToDate || count?.status === 'loading';
   return (
     <Modal title={`Merge into ${snapshot.branch}`} className="merge-dialog" onClose={onClose}>
       <div className="merge-dialog-body">
@@ -131,7 +128,7 @@ export function MergeDialog({ snapshot, busy, onMutate, onClose }: Props) {
           label="Branch to merge"
           isSelected={(ref) => ref.name === selected?.name}
           // A branch cannot merge into itself.
-          isDisabled={(ref) => ref.current || busy || merging}
+          isDisabled={(ref) => ref.current || busy}
           onPick={setSelected}
         />
       </div>
@@ -220,17 +217,14 @@ export function MergeDialog({ snapshot, busy, onMutate, onClose }: Props) {
               ))}
             </div>
           )}
-          <button className="primary" disabled={disabled} onClick={() => void merge()}>
-            {merging && <Spinner />}
-            {merging
-              ? 'Working…'
-              : selected && !upToDate
-                ? method === 'rebase'
-                  ? `Rebase ${snapshot.branch} onto ${name}`
-                  : method === 'merge_squash'
-                    ? `Squash and merge ${name} into ${snapshot.branch}`
-                    : `Merge ${name} into ${snapshot.branch}`
-                : chosen.label}
+          <button className="primary" disabled={disabled} onClick={merge}>
+            {selected && !upToDate
+              ? method === 'rebase'
+                ? `Rebase ${snapshot.branch} onto ${name}`
+                : method === 'merge_squash'
+                  ? `Squash and merge ${name} into ${snapshot.branch}`
+                  : `Merge ${name} into ${snapshot.branch}`
+              : chosen.label}
           </button>
           <button
             className="primary merge-method-toggle"

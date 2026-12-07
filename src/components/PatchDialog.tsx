@@ -96,7 +96,7 @@ export function PatchDialog({ busy, onMutate, onClose }: Props) {
           </button>
           <button className="primary" disabled={busy || !looksLikePatch}>
             {busy && <Spinner />}
-            {busy ? 'Working…' : 'Apply patch'}
+            {busy ? 'Applying…' : 'Apply patch'}
           </button>
         </div>
       </form>

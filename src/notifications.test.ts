@@ -1,5 +1,19 @@
 import { describe, expect, it } from 'vitest';
-import { mutationSuccess } from './notifications';
+import { mutationProgress, mutationSuccess } from './notifications';
+
+describe('mutationProgress', () => {
+  it('names what is happening and where', () => {
+    const merge = { action: 'merge', value: 'refs/heads/feature/x' };
+    expect(mutationProgress(merge, 'main')).toBe('Merging feature/x into main…');
+    expect(mutationProgress({ ...merge, action: 'rebase' }, 'main')).toBe(
+      'Rebasing main onto feature/x…',
+    );
+    expect(mutationProgress({ action: 'revert', value: 'a'.repeat(40) }, 'main')).toBe(
+      'Reverting aaaaaaa…',
+    );
+    expect(mutationProgress({ action: 'lfs_track' }, 'main')).toBe('Working…');
+  });
+});
 
 describe('mutationSuccess', () => {
   it('describes user-facing actions', () => {

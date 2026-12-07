@@ -95,3 +95,68 @@ test('operations GitKitten cannot resume point to the terminal', async ({ page }
   await expect(notice).toContainText('Complete or abort this operation in your terminal.');
   await expect(notice.getByRole('button')).toHaveCount(0);
 });
+
+/** Hold Git, then the refresh after it, until the test releases each. */
+const holdOperation = (page: import('@playwright/test').Page) =>
+  page.evaluate(() => {
+    const state = (window as any).__gitkittenTest;
+    state.mutateHold = new Promise((resolve) => (state.releaseMutation = resolve));
+  });
+const finishGit = (page: import('@playwright/test').Page) =>
+  page.evaluate(() => {
+    const state = (window as any).__gitkittenTest;
+    state.refreshHold = new Promise((resolve) => (state.releaseRefresh = resolve));
+    state.commands = [];
+    state.releaseMutation();
+  });
+const commands = (page: import('@playwright/test').Page) =>
+  page.evaluate(() => (window as any).__gitkittenTest.commands as string[]);
+
+test('a merge shows what it is doing until its result is on screen', async ({ page }) => {
+  await openWorkspace(page);
+  await holdOperation(page);
+  await page.getByLabel('Current branch', { exact: true }).click();
+  await page.getByRole('button', { name: 'Choose a branch to merge into main' }).click();
+  const dialog = page.getByRole('dialog', { name: 'Merge into main' });
+  await dialog.getByRole('option', { name: /feature\/flight-board/ }).click();
+  await dialog.getByRole('button', { name: 'Merge feature/flight-board into main' }).click();
+  // The dialog makes way at once, and nothing half merged is read meanwhile.
+  await expect(dialog).toBeHidden();
+  const working = page.locator('.toast.working');
+  await expect(working).toHaveText('Merging feature/flight-board into main…');
+  await expect(page.locator('.status-bar')).toContainText('Merging feature/flight-board');
+  await page.waitForTimeout(500);
+  await page.screenshot({ path: 'test-results/merge-working.png' });
+  await page.evaluate(async () => {
+    const state = (window as any).__gitkittenTest;
+    state.commands = [];
+    await state.emitRepositoryChange();
+    await new Promise((resolve) => setTimeout(resolve, 600));
+  });
+  expect(await commands(page)).not.toContain('repository');
+  // Git is done, but the old state is still shown: it keeps saying so.
+  await finishGit(page);
+  await expect.poll(() => commands(page)).toContain('repository');
+  await expect(working).toBeVisible();
+  await expect(page.locator('.toast.success')).toHaveCount(0);
+  await page.evaluate(() => (window as any).__gitkittenTest.releaseRefresh());
+  await expect(page.locator('.toast.success')).toContainText('Merged feature/flight-board.');
+  await expect(working).toHaveCount(0);
+});
+
+test('conflicts are announced together with the files to resolve', async ({ page }) => {
+  await openWorkspace(page, { mode: 'conflict' });
+  await holdOperation(page);
+  const menu = await commitMenu(page, /Add live departure status/);
+  await menu.getByRole('menuitem', { name: 'Cherry-pick commit…' }).click();
+  await page.getByRole('button', { name: 'Confirm' }).click();
+  await expect(page.getByRole('dialog')).toBeHidden();
+  await expect(page.locator('.toast.working')).toContainText('Cherry-picking');
+  await finishGit(page);
+  await expect.poll(() => commands(page)).toContain('repository');
+  await expect(page.getByRole('alert')).toHaveCount(0);
+  await page.evaluate(() => (window as any).__gitkittenTest.releaseRefresh());
+  await expect(page.getByRole('alert')).toContainText('CONFLICT');
+  await expect(page.locator('.operation-notice')).toContainText('Cherry-pick in progress');
+  await expect(page.locator('.toast.working')).toHaveCount(0);
+});

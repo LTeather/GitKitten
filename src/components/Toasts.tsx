@@ -11,6 +11,7 @@ import {
 import { CircleAlert, CircleCheck, Info, X } from 'lucide-react';
 import { describeError } from '../gitErrors';
 import { capitalize } from '../types';
+import { Spinner } from './Spinner';
 
 export type ToastKind = 'error' | 'success' | 'info';
 
@@ -31,6 +32,8 @@ interface ToastApi {
   success: Notify;
   info: Notify;
   dismiss: (id: number) => void;
+  /** Show what is running, until it is null and a result takes its place. */
+  working: (message: string | null) => void;
 }
 
 const DURATION: Record<ToastKind, number> = { error: 8000, success: 4000, info: 5000 };
@@ -45,6 +48,7 @@ export function useToast() {
 
 export function ToastProvider({ children }: { children: ReactNode }) {
   const [toasts, setToasts] = useState<Toast[]>([]);
+  const [working, setWorking] = useState<string | null>(null);
   const nextId = useRef(0);
 
   const dismiss = useCallback(
@@ -78,6 +82,7 @@ export function ToastProvider({ children }: { children: ReactNode }) {
       success: (message) => push('success', message),
       info: (message) => push('info', message),
       dismiss,
+      working: setWorking,
     }),
     [push, dismiss],
   );
@@ -89,6 +94,16 @@ export function ToastProvider({ children }: { children: ReactNode }) {
         {toasts.map((toast) => (
           <ToastItem key={toast.id} toast={toast} onDismiss={() => dismiss(toast.id)} />
         ))}
+        {working && (
+          <div className="toast working" role="status">
+            <span className="toast-icon">
+              <Spinner size={16} />
+            </span>
+            <div className="toast-body">
+              <strong>{working}</strong>
+            </div>
+          </div>
+        )}
       </section>
     </ToastContext.Provider>
   );

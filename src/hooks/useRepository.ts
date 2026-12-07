@@ -5,6 +5,8 @@ import { errorMessage, isCancelled, type Commit, type Mutation, type Snapshot } 
 import { arrivedCommits, sameHistory, sameSnapshot } from '../historyIndex';
 import { useBrief } from './useBrief';
 
+/** Shown on the sync button. They can take minutes, so edits made meanwhile still appear. */
+export const TRANSFERS = ['fetch', 'pull', 'pull_ff_only', 'push', 'push_force_lease'];
 const NONE: ReadonlySet<string> = new Set();
 /** Identifies a view of history: new commits only count within the same one. */
 const viewKey = (view: { path: string; reference: string; historyFile: string }) =>
@@ -25,7 +27,8 @@ export function useRepository(
   const [historyFile, setHistoryFile] = useState('');
   const [limit, setLimit] = useState(250);
   const [loading, setLoading] = useState(false);
-  const [busy, setBusy] = useState('');
+  // The mutation being run, until the view shows its result.
+  const [running, setRunning] = useState<Mutation | null>(null);
   // Counts completed refreshes: working-tree contents can change while the snapshot does not.
   const [revision, setRevision] = useState(0);
   // Long enough for their animations in _motion.scss to finish.
@@ -34,23 +37,26 @@ export function useRepository(
   const active = useRef({ path, reference, limit, historyFile });
   active.current = { path, reference, limit, historyFile };
   const generation = useRef(0);
-  const mutationRunning = useRef(false);
+  const mutationRunning = useRef<Mutation | null>(null);
   const opening = useRef(false);
   const navigation = useRef(0);
 
-  const refreshTask = useRef<Promise<void> | null>(null);
-  const refreshPending = useRef(false);
+  const refreshing = useRef(false);
+  // Callers waiting for a read that starts after they asked.
+  const waiting = useRef<(() => void)[]>([]);
+  /** Resolves once a read started after this call has landed, whatever follows it. */
   const refresh = useCallback((): Promise<void> => {
     if (!active.current.path || !desktop || opening.current) return Promise.resolve();
-    refreshPending.current = true;
-    if (refreshTask.current) return refreshTask.current;
+    const landed = new Promise<void>((resolve) => waiting.current.push(resolve));
+    if (refreshing.current) return landed;
+    refreshing.current = true;
     const run = async () => {
       setLoading(true);
       try {
         do {
-          refreshPending.current = false;
           const current = active.current;
           if (!current.path || opening.current) break;
+          const served = waiting.current.splice(0);
           const request = ++generation.current;
           const isCurrent = () =>
             request === generation.current &&
@@ -76,15 +82,18 @@ export function useRepository(
             }
           } catch (error) {
             if (isCurrent()) reportError(errorMessage(error));
+          } finally {
+            served.forEach((resolve) => resolve());
           }
-        } while (refreshPending.current);
+        } while (waiting.current.length);
       } finally {
-        refreshTask.current = null;
+        refreshing.current = false;
+        waiting.current.splice(0).forEach((resolve) => resolve());
         if (!opening.current) setLoading(false);
       }
     };
-    refreshTask.current = run();
-    return refreshTask.current;
+    void run();
+    return landed;
   }, [reportError, setArrived]);
 
   useEffect(() => {
@@ -95,7 +104,11 @@ export function useRepository(
     let timeout: ReturnType<typeof setTimeout>;
     const schedule = () => {
       clearTimeout(timeout);
-      timeout = setTimeout(() => void refresh(), 400);
+      timeout = setTimeout(() => {
+        // Half of a merge or rebase is not worth showing: it refreshes when it ends.
+        const action = mutationRunning.current?.action;
+        if (!action || TRANSFERS.includes(action)) void refresh();
+      }, 400);
     };
     const unlisten = listen<string>('repository-changed', (event) => {
       if (event.payload === path) schedule();
@@ -148,20 +161,24 @@ export function useRepository(
   const mutate = useCallback(
     async (request: Mutation): Promise<boolean> => {
       if (mutationRunning.current || !active.current.path) return false;
-      mutationRunning.current = true;
-      setBusy(request.action.replaceAll('_', ' '));
+      mutationRunning.current = request;
+      setRunning(request);
+      let failure: { error: unknown } | null = null;
       try {
         await api.mutate(active.current.path, request);
-        return true;
       } catch (error) {
-        if (isCancelled(error)) onCancelled(request.action.split('_')[0]);
-        else if (!onFailure(request, errorMessage(error))) reportError(errorMessage(error));
-        return false;
-      } finally {
-        mutationRunning.current = false;
-        setBusy('');
-        await refresh();
+        failure = { error };
       }
+      // Stay busy until the result is on screen, then report it: never an idle-looking
+      // app with the old state, or an error about conflicts that are not listed yet.
+      await refresh();
+      mutationRunning.current = null;
+      setRunning(null);
+      if (!failure) return true;
+      const { error } = failure;
+      if (isCancelled(error)) onCancelled(request.action.split('_')[0]);
+      else if (!onFailure(request, errorMessage(error))) reportError(errorMessage(error));
+      return false;
     },
     [refresh, reportError, onCancelled, onFailure],
   );
@@ -170,7 +187,6 @@ export function useRepository(
     ++generation.current;
     ++navigation.current;
     opening.current = false;
-    refreshPending.current = false;
     active.current = { path: '', reference: '', limit: 250, historyFile: '' };
     setPath('');
     setSnapshot(null);
@@ -191,7 +207,8 @@ export function useRepository(
     historyFile,
     setHistoryFile,
     loading,
-    busy,
+    running,
+    busy: running?.action.replaceAll('_', ' ') ?? '',
     open,
     close,
     mutate,

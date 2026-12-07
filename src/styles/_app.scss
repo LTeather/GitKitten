@@ -3320,6 +3320,22 @@ span.line-toggle {
 .toast.info {
   --toast-tone: var(--tone-7cb4ff);
 }
+.toast.working {
+  align-items: center;
+  padding-bottom: 11px;
+  cursor: default;
+  /* Quick actions finish before this appears. */
+  animation-delay: var(--loading-delay);
+  animation-fill-mode: backwards;
+}
+.toast.working .toast-icon {
+  display: flex;
+  margin-top: 0;
+}
+.toast.working strong {
+  display: block;
+  overflow-wrap: anywhere;
+}
 .toast.leaving {
   animation: toast-out var(--motion-base) ease-in forwards;
 }

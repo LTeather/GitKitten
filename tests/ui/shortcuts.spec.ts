@@ -97,12 +97,12 @@ test('sync shortcuts reuse push and pull and respect operation and upstream guar
   await expect
     .poll(async () => (await mutations(page)).filter((m: any) => m.action === 'push'))
     .toEqual([{ action: 'push', value: 'origin' }]);
-  await expect(page.locator('.status-bar')).not.toContainText('push');
+  await expect(page.locator('.status-bar')).not.toContainText('Pushing');
   await page.keyboard.press('Control+Shift+p');
   await expect
     .poll(async () => (await mutations(page)).filter((m: any) => m.action === 'pull'))
     .toEqual([{ action: 'pull' }]);
-  await expect(page.locator('.status-bar')).not.toContainText('pull');
+  await expect(page.locator('.status-bar')).not.toContainText('Pulling');
   await page.evaluate(() => {
     (window as any).__gitkittenTest.operation = 'merge';
   });
