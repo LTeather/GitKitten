@@ -21,6 +21,7 @@ import { readDrag, type DragPayload } from '../dragging';
 import { Spinner } from './Spinner';
 import { TransferBar, transferText } from './TransferBar';
 import { useTransfer } from '../hooks/useTransfer';
+import { api } from '../api';
 
 interface Props {
   snapshot: Snapshot;
@@ -213,10 +214,44 @@ export function RepositoryToolbar({
   }, [hasBrand, hasActions]);
 
   // Like GitHub Desktop's grouped list: pinned repositories, the active one's
-  // workspaces, then the remaining recent repositories.
+  // workspaces, then the remaining repositories grouped by their remote owner.
   const pinned = usePins().repositories;
+  const [pickerOpen, setPickerOpen] = useState(false);
+  const [owners, setOwners] = useState<Record<string, string>>({});
+  const repositoryPaths = JSON.stringify([
+    ...new Set([...recentRepositories, ...pinned, ...workspaces.flatMap((item) => item.paths)]),
+  ]);
+  // Resolve local remotes only while the menu is open. No GitHub API permission
+  // is needed, and one read at a time keeps a long recent list inexpensive.
+  useEffect(() => {
+    if (!pickerOpen) return;
+    let stopped = false;
+    void (async () => {
+      for (const path of JSON.parse(repositoryPaths) as string[]) {
+        const remote = await api.githubRemote(path).catch(() => null);
+        if (stopped) return;
+        setOwners((previous) => ({ ...previous, [path]: remote?.owner ?? '' }));
+      }
+    })();
+    return () => {
+      stopped = true;
+    };
+  }, [pickerOpen, repositoryPaths]);
   const active = workspaces.filter((item) => item.paths.includes(snapshot.root));
   const grouped = new Set([...pinned, ...active.flatMap((item) => item.paths)]);
+  const byOwner = new Map<string, { owner: string; paths: string[] }>();
+  const otherPaths: string[] = [];
+  for (const path of recentRepositories) {
+    if (grouped.has(path)) continue;
+    const owner = owners[path];
+    if (!owner) {
+      otherPaths.push(path);
+      continue;
+    }
+    const key = owner.toLowerCase();
+    if (!byOwner.has(key)) byOwner.set(key, { owner, paths: [] });
+    byOwner.get(key)!.paths.push(path);
+  }
   const groups = [
     { key: 'pinned', label: 'Pinned repositories', name: 'Pinned', paths: pinned },
     ...active.map((item) => ({
@@ -225,17 +260,28 @@ export function RepositoryToolbar({
       name: item.name as string | null,
       paths: item.paths.filter((path) => !pinned.includes(path)),
     })),
+    ...[...byOwner.values()]
+      .sort((a, b) => a.owner.localeCompare(b.owner))
+      .map(({ owner, paths }) => ({
+        key: `owner ${owner.toLowerCase()}`,
+        label: `${owner} repositories`,
+        name: owner,
+        paths,
+      })),
     {
       key: 'others',
       label: 'Other repositories',
-      name: null,
-      paths: recentRepositories.filter((path) => !grouped.has(path)),
+      name: 'Other repositories',
+      paths: otherPaths,
     },
   ].filter((group) => group.paths.length);
 
   return (
     <div className="workspace-toolbar desktop-toolbar" ref={toolbar}>
-      <details className="repo-picker">
+      <details
+        className="repo-picker"
+        onToggle={(event) => setPickerOpen(event.currentTarget.open)}
+      >
         <summary>
           <FolderOpen size={18} />
           <div>

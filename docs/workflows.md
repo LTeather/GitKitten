@@ -308,7 +308,10 @@ limits.
 ## Projects and activity
 
 Switch repositories from the **Current repository** menu, where a pin keeps one at
-the top. Right-click one to copy its path, open its folder or choose **Remove from
+the top. Repositories are grouped by the organisation or personal account in their
+GitHub remote; those without a recognised GitHub remote appear under **Other repositories**.
+The clone dialog also groups available GitHub repositories by owner, and its filter
+matches both owner and repository names. Right-click a local repository to copy its path, open its folder or choose **Remove from
 GitKitten**, which takes it off the lists and out of workspaces without deleting its folder.
 If a repository's folder has moved, opening it offers **Locate…**, which keeps its pins,
 workspaces and unfinished commit message. Ctrl+K (⌘K) opens the command palette, which finds actions, branches and

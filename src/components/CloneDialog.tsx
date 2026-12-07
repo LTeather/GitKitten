@@ -118,6 +118,16 @@ export function CloneDialog({ initialUrl, recentRepositories, busy, onClose, onC
     () => repos.filter((repo) => repo.full_name.toLowerCase().includes(filter.toLowerCase())),
     [repos, filter],
   );
+  const groups = useMemo(() => {
+    const owners = new Map<string, { owner: string; repos: Repository[] }>();
+    for (const repo of shown) {
+      const owner = repo.full_name.split('/')[0];
+      const key = owner.toLowerCase();
+      if (!owners.has(key)) owners.set(key, { owner, repos: [] });
+      owners.get(key)!.repos.push(repo);
+    }
+    return [...owners.values()].sort((a, b) => a.owner.localeCompare(b.owner));
+  }, [shown]);
   const choose = (repo: Repository) => {
     setSelected(repo.full_name);
     setUrl(transport === 'ssh' ? repo.ssh_url : repo.clone_url);
@@ -174,20 +184,36 @@ export function CloneDialog({ initialUrl, recentRepositories, busy, onClose, onC
         </div>
         <h3 className="clone-heading">Your repositories</h3>
         <ul className="clone-list" aria-label="Your repositories" aria-busy={loading}>
-          {shown.map((repo) => (
-            <li key={repo.full_name}>
-              <button
-                type="button"
-                aria-pressed={selected === repo.full_name}
-                onClick={() => choose(repo)}
-              >
-                {repo.private ? (
-                  <LockKeyhole size={14} aria-label="Private" />
-                ) : (
-                  <BookMarked size={14} aria-label="Public" />
-                )}
-                <span>{repo.full_name}</span>
-              </button>
+          {groups.map(({ owner, repos }) => (
+            <li key={owner} className="clone-owner-group">
+              <h4>{owner}</h4>
+              <ul aria-label={`${owner} repositories`}>
+                {repos.map((repo) => (
+                  <li key={repo.full_name}>
+                    <button
+                      type="button"
+                      aria-pressed={selected === repo.full_name}
+                      aria-label={repo.full_name}
+                      onClick={() => choose(repo)}
+                    >
+                      {repo.private ? (
+                        <LockKeyhole
+                          size={14}
+                          aria-label="Private"
+                          data-tooltip="Private repository"
+                        />
+                      ) : (
+                        <BookMarked
+                          size={14}
+                          aria-label="Public"
+                          data-tooltip="Public repository"
+                        />
+                      )}
+                      <span>{repo.full_name.slice(owner.length + 1)}</span>
+                    </button>
+                  </li>
+                ))}
+              </ul>
             </li>
           ))}
           {!shown.length && (

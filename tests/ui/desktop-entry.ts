@@ -43,6 +43,11 @@ const largerImageData =
   );
 
 const state = {
+  repositoryRemotes: null as Record<
+    string,
+    { owner: string; repo: string; remote: string } | null
+  > | null,
+  cloneRepositories: null as Record<string, unknown>[] | null,
   historyCommits: null as Commit[] | null,
   avatarsFrom: null as string | null,
   profileAvatar: null as string | null,
@@ -572,15 +577,22 @@ mockIPC(
             code: 'github_access',
             message: 'API rate limit exceeded (HTTP 403). Try again later.',
           };
-        if (args.resource === 'repos')
-          return Array.from({ length: args.page === 1 ? 50 : 1 }, (_, index) => ({
-            id: index,
-            full_name: `kitten/private-${args.page}-${index}`,
-            private: true,
-            clone_url: `https://github.com/kitten/private-${index}.git`,
-            ssh_url: `git@github.com:kitten/private-${index}.git`,
-            description: 'Internal repository',
-          }));
+        if (args.resource === 'repos') {
+          if (state.cloneRepositories)
+            return state.cloneRepositories.slice(
+              (Number(args.page) - 1) * 50,
+              Number(args.page) * 50,
+            );
+          if (args.resource === 'repos')
+            return Array.from({ length: args.page === 1 ? 50 : 1 }, (_, index) => ({
+              id: index,
+              full_name: `kitten/private-${args.page}-${index}`,
+              private: true,
+              clone_url: `https://github.com/kitten/private-${index}.git`,
+              ssh_url: `git@github.com:kitten/private-${index}.git`,
+              description: 'Internal repository',
+            }));
+        }
         if (args.resource === 'repo')
           return {
             default_branch: 'main',
@@ -782,6 +794,7 @@ mockIPC(
       case 'commit_patch':
         return `From ${args.oid} Mon Sep 17 00:00:00 2001\nSubject: [PATCH] Fixture\n---\ndiff --git a/a b/a\n`;
       case 'github_remote':
+        if (state.repositoryRemotes) return state.repositoryRemotes[String(args.path)] ?? null;
         return { owner: 'kitten', repo: 'cat', remote: 'origin' };
       case 'github_begin':
         state.pending = true;

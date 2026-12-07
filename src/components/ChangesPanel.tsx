@@ -19,7 +19,7 @@ import {
   Wrench,
 } from 'lucide-react';
 import { FileStatusIcon } from './FileStatusIcon';
-import { LineCounts } from './LineCounts';
+import { LineCounts, totalLines } from './LineCounts';
 import { trashName } from '../notifications';
 import {
   capitalize,
@@ -127,6 +127,7 @@ export function ChangesPanel({
     () => snapshot.files.filter((file) => file.path.toLowerCase().includes(filter.toLowerCase())),
     [snapshot.files, filter],
   );
+  const totals = useMemo(() => totalLines(snapshot.files), [snapshot.files]);
   const selectable = visible.filter((file) => !isConflicted(file));
   const selectedCount = snapshot.files.filter(
     (file) => selected.has(file.path) && !isConflicted(file),
@@ -294,6 +295,7 @@ ${description.trimEnd()}`
           {snapshot.files.length} changed {snapshot.files.length === 1 ? 'file' : 'files'}
         </strong>
         {filter && <span>{visible.length} shown</span>}
+        <LineCounts {...totals} />
       </label>
       {snapshot.operation && (
         <div className="operation-notice" role="status">

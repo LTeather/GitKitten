@@ -875,6 +875,7 @@ summary::-webkit-details-marker {
   flex: 1;
   min-height: 100px;
   overflow-y: auto;
+  scrollbar-gutter: stable;
 }
 .file-section {
   margin-top: 10px;
@@ -1690,6 +1691,16 @@ summary::-webkit-details-marker {
   font-size: 12px;
   text-align: left;
 }
+.clone-owner-group > h4 {
+  margin: 12px 8px 5px;
+  font-size: 12px;
+  font-weight: 600;
+}
+.clone-owner-group > ul {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
 .clone-list button > svg {
   flex-shrink: 0;
   color: var(--tone-8190a8);
@@ -2142,7 +2153,8 @@ summary::-webkit-details-marker {
   align-items: center;
   /* Match .change-item so the checkboxes and labels line up in one column. */
   gap: 9px;
-  padding: 7px 10px 7px 14px;
+  /* Reserve the row's right padding, status icon, gap and scrollbar gutter. */
+  padding: 7px calc(14px + 16px + 9px + 7px) 7px 14px;
   border-left: 2px solid transparent;
   border-bottom: 1px solid var(--line);
   background: var(--tone-1c2230);
@@ -2151,11 +2163,14 @@ summary::-webkit-details-marker {
 }
 .changes-select-all strong {
   font-weight: 550;
+  margin-right: auto;
 }
 .changes-select-all > span {
-  margin-left: auto;
   font-size: 9px;
   color: var(--tone-7989a3);
+}
+.changes-select-all > .line-counts {
+  font-size: 10px;
 }
 /* Themed checkboxes everywhere, including disabled and mixed states. */
 input[type='checkbox'] {
