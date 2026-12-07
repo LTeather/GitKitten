@@ -297,6 +297,15 @@ async fn read_response(response: reqwest::Response) -> Result<Value> {
     Ok(value)
 }
 
+/// Request organisation access in the same authorization as repository access.
+/// GitHub still enforces organisation OAuth restrictions and SAML authorization.
+fn device_login_request(client_id: &str) -> reqwest::RequestBuilder {
+    client()
+        .post(format!("https://{}/login/device/code", host()))
+        .header("Accept", "application/json")
+        .json(&json!({"client_id":client_id,"scope":"repo read:user read:org"}))
+}
+
 impl GitHub {
     pub async fn begin(&self, client_id: String) -> Result<DeviceLogin> {
         if client_id.trim().is_empty() {
@@ -305,10 +314,7 @@ impl GitHub {
                 "GitHub sign-in is not configured in this build. Set GITKITTEN_GITHUB_CLIENT_ID when building GitKitten. See the README for the one-time app setup.",
             ));
         }
-        let response = client()
-            .post(format!("https://{}/login/device/code", host()))
-            .header("Accept", "application/json")
-            .json(&json!({"client_id":client_id,"scope":"repo read:user"}))
+        let response = device_login_request(&client_id)
             .send()
             .await
             .map_err(|e| AppError::new("network", e))?;
@@ -834,7 +840,9 @@ fn read_path(
     let page = page.clamp(1, 10000);
     Ok(match resource {
         "user" => "/user".to_string(),
-        "repos" => format!("/user/repos?sort=updated&per_page=50&page={page}"),
+        "repos" => format!(
+            "/user/repos?affiliation=owner,collaborator,organization_member&sort=updated&per_page=50&page={page}"
+        ),
         "repo" => repo_path(owner, repo)?,
         "pulls" | "pulls_closed" => format!(
             "{}/pulls?state={}&sort=updated&direction=desc&per_page=50&page={page}",
@@ -1912,6 +1920,36 @@ mod tests {
         assert!(read_path("pull", 1, Some("cat"), Some("kitten"), Some(0)).is_err());
         assert!(read_path("pull", 1, Some("../x"), Some("kitten"), Some(1)).is_err());
         assert!(read_path("secrets", 1, Some("cat"), Some("kitten"), None).is_err());
+    }
+
+    #[test]
+    fn sign_in_requests_repository_and_organisation_access_together() {
+        let request = device_login_request("public-client-id").build().unwrap();
+        let body: Value =
+            serde_json::from_slice(request.body().unwrap().as_bytes().unwrap()).unwrap();
+        assert_eq!(body["client_id"], "public-client-id");
+        let scopes: Vec<_> = body["scope"].as_str().unwrap().split_whitespace().collect();
+        assert!(scopes.contains(&"repo"));
+        assert!(scopes.contains(&"read:user"));
+        assert!(scopes.contains(&"read:org"));
+        assert_eq!(request.method(), reqwest::Method::POST);
+        assert_eq!(request.url().path(), "/login/device/code");
+    }
+
+    #[test]
+    fn clone_list_includes_organisation_memberships_on_every_page() {
+        for page in [1, 2, 10] {
+            let path = read_path("repos", page, None, None, None).unwrap();
+            let url = url::Url::parse(&format!("https://api.github.com{path}")).unwrap();
+            let query: std::collections::HashMap<_, _> = url.query_pairs().collect();
+            assert_eq!(url.path(), "/user/repos");
+            assert_eq!(
+                query["affiliation"],
+                "owner,collaborator,organization_member"
+            );
+            assert_eq!(query["page"], page.to_string());
+            assert_eq!(query["per_page"], "50");
+        }
     }
 
     #[test]

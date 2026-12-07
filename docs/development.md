@@ -289,8 +289,16 @@ Secret Service/keyring is required for GitHub sign-in on Linux. Sign-out removes
 local token; revoke server-side access in GitHub's authorized-app settings if needed.
 
 GitHub API tokens and Git transport credentials are separate. For cloning/pushing,
-use an existing SSH setup or Git credential helper. OAuth requests `repo read:user`
+use an existing SSH setup or Git credential helper. OAuth requests `repo read:user read:org`
 to support private repositories and pull request writes (create, review, merge).
+Organisation access is requested during the same sign-in. The clone list includes
+repositories available through ownership, collaboration and organisation membership.
+Existing users should sign out and sign in again to authorize the additional scope.
+GitKitten cannot grant access on an organisation's behalf: if its OAuth app policy
+restricts access, grant or request GitKitten access in GitHub's authorized OAuth apps
+settings. For SAML organisations, establish an active SSO session before authorizing
+GitKitten; GitHub may require revoking the old authorization and signing in again.
+See [GitHub's OAuth authorization guide](https://docs.github.com/en/apps/oauth-apps/using-oauth-apps/authorizing-oauth-apps).
 
 ### GitHub Enterprise Server and token renewal
 
