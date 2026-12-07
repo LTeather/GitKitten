@@ -931,7 +931,7 @@ summary::-webkit-details-marker {
 }
 .commit-composer {
   border-top: 1px solid var(--line);
-  padding: 20px 17px;
+  padding: 16px 17px;
   background: var(--tone-171d28);
 }
 .commit-composer label {
@@ -3570,7 +3570,7 @@ span.line-toggle {
   display: flex;
   flex-direction: column;
   gap: 4px;
-  padding: 8px 18px 10px;
+  padding: 7px 17px;
   border-bottom: 1px solid var(--line);
 }
 .last-commit-top {
@@ -3579,8 +3579,15 @@ span.line-toggle {
   gap: 8px;
 }
 .last-commit-top small {
+  display: flex;
+  align-items: center;
+  gap: 5px;
   flex: 1;
   min-width: 0;
+}
+.last-commit-top small > svg {
+  flex-shrink: 0;
+  color: var(--tone-8cc6a9);
 }
 /* Amend mode reuses the last-commit bar, tinted so the change of mode is clear. */
 .last-commit.amending {
@@ -3594,10 +3601,14 @@ span.line-toggle {
   font-size: 11px;
 }
 .last-commit strong {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
   font-size: 12px;
+  line-height: 17px;
+  font-weight: 600;
   overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  overflow-wrap: anywhere;
 }
 .last-commit button {
   flex-shrink: 0;

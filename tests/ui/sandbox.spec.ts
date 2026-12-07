@@ -306,6 +306,7 @@ test('the last unpushed commit can be undone from under the changes', async ({ p
   await page.getByRole('button', { name: /^Commit \d+ files? to / }).click();
   await expect(bar).toContainText('Committed just now');
   await expect(bar).toContainText('Add an arrivals board');
+  await bar.screenshot({ path: 'test-results/last-commit-fresh.png' });
 });
 
 test('commits single lines of a change and keeps the rest pending', async ({ page }) => {

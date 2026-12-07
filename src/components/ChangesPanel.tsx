@@ -11,6 +11,7 @@ import { SuggestField } from './SuggestField';
 import {
   Archive,
   Check,
+  CircleCheck,
   Info,
   Search,
   ShieldOff,
@@ -617,24 +618,27 @@ ${description.trimEnd()}`
           <span className="badge">{snapshot.stashes.length}</span>
         </button>
       )}
-      {/* The buttons share the top row with "Committed …"; the title gets the
-          full width below. */}
+      {/* Put the commit message first, with timing and actions below it. */}
       {amending ? (
         <div className="last-commit amending" role="group" aria-label="Amending">
+          <strong data-tooltip={amending.subject}>{amending.subject}</strong>
           <div className="last-commit-top">
             <small>Amending the last commit</small>
             <button disabled={busy} onClick={onCancelAmend}>
               Cancel
             </button>
           </div>
-          <strong data-tooltip={amending.subject}>{amending.subject}</strong>
         </div>
       ) : (
         lastCommit &&
         onUndo && (
           <div className="last-commit" role="group" aria-label="Last commit">
+            <strong data-tooltip={lastCommit.subject}>{lastCommit.subject}</strong>
             <div className="last-commit-top">
-              <small>Committed {committedAgo(lastCommit.date)}</small>
+              <small>
+                <CircleCheck size={13} aria-hidden="true" />
+                Committed {committedAgo(lastCommit.date)}
+              </small>
               {onAmend && (
                 <button
                   disabled={busy || !!snapshot.operation}
@@ -652,7 +656,6 @@ ${description.trimEnd()}`
                 Undo
               </button>
             </div>
-            <strong data-tooltip={lastCommit.subject}>{lastCommit.subject}</strong>
           </div>
         )
       )}
