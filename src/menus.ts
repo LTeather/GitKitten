@@ -38,6 +38,38 @@ export interface MenuActions {
   pins?: { names: string[]; toggle: (name: string) => void };
 }
 
+export interface RepositoryMenu {
+  pinned: boolean;
+  editorName: string;
+  /** Why its folder cannot be opened, or the repository removed, right now. */
+  openDisabled: string | false;
+  removeDisabled: string | false;
+  togglePin: () => void;
+  copyPath: () => void;
+  open: (action: 'reveal' | 'editor') => void;
+  remove: () => void;
+}
+
+/** The menu of a repository in the app's lists. */
+export function repositoryMenu(menu: RepositoryMenu): MenuItem[] {
+  return [
+    { label: menu.pinned ? 'Unpin' : 'Pin to the top', onSelect: menu.togglePin },
+    { label: 'Copy path', onSelect: menu.copyPath },
+    {
+      label: 'Show in file manager',
+      disabled: menu.openDisabled,
+      onSelect: () => menu.open('reveal'),
+    },
+    {
+      label: `Open in ${menu.editorName}`,
+      disabled: menu.openDisabled,
+      onSelect: () => menu.open('editor'),
+    },
+    'separator',
+    { label: 'Remove from GitKitten', disabled: menu.removeDisabled, onSelect: menu.remove },
+  ];
+}
+
 const DETACHED = 'Detached HEAD';
 
 function blocked(snapshot: Snapshot, busy: boolean): string | false {

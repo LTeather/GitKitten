@@ -1,4 +1,5 @@
 // GitHub REST shapes GitKitten reads, and the pull request writes it can send.
+import type { Snapshot } from './types';
 
 export interface GitHubRemote {
   owner: string;
@@ -55,10 +56,50 @@ export interface PullRequest {
   additions?: number;
   deletions?: number;
   changed_files?: number;
-  head: { ref: string; sha?: string };
+  /** `repo` is null when the fork it came from was deleted. */
+  head: { ref: string; sha?: string; repo?: { full_name: string } | null };
   base?: { ref: string };
   user: { login: string };
   updated_at: string;
+}
+
+/**
+ * Branches a merged pull request no longer needs: local ones (its own, or the one
+ * checked out for review) and its branch on GitHub, as full refs. Only those still at
+ * the merged commit count, and never the default branch.
+ */
+export function mergedBranches(
+  pr: PullRequest,
+  snapshot: Pick<Snapshot, 'references' | 'defaultBranch'>,
+  remote: GitHubRemote,
+): string[] {
+  const { ref, sha, repo } = pr.head;
+  if (!sha) return [];
+  const names = [`refs/heads/pr/${pr.number}`];
+  if (![snapshot.defaultBranch, pr.base?.ref, 'main', 'master'].includes(ref)) {
+    names.push(`refs/heads/${ref}`);
+    // A fork's branch is not on this remote, whatever its name.
+    if (repo?.full_name.toLowerCase() === `${remote.owner}/${remote.repo}`.toLowerCase())
+      names.push(`refs/remotes/${remote.remote}/${ref}`);
+  }
+  return snapshot.references
+    .filter((item) => item.oid === sha && names.includes(item.name))
+    .map((item) => item.name);
+}
+
+/** Branches in words: "topic and pr/7 here, and topic on GitHub". */
+export function branchPlaces(refs: string[]): string {
+  const local = refs.filter((ref) => ref.startsWith('refs/heads/')).map((ref) => ref.slice(11));
+  const remote = refs
+    .filter((ref) => ref.startsWith('refs/remotes/'))
+    .map((ref) => ref.split('/').slice(3).join('/'));
+  if (local.length === 1 && local[0] === remote[0]) return `${local[0]} here and on GitHub`;
+  return [
+    local.length && `${local.join(' and ')} here`,
+    remote.length && `${remote.join(' and ')} on GitHub`,
+  ]
+    .filter(Boolean)
+    .join(', and ');
 }
 
 export function pullState(pr: PullRequest): 'Merged' | 'Closed' | 'Draft' | 'Open' {

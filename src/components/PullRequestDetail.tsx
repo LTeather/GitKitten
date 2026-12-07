@@ -34,6 +34,7 @@ import {
   type PullRequestFile,
   type PullRequestReview,
   type ReviewEvent,
+  branchPlaces,
 } from '../github';
 import type { IssueComment } from '../issues';
 import { loadPages, PAGE_SIZE } from '../paging';
@@ -46,6 +47,17 @@ import { Markdown } from './Markdown';
 import { ToggleList } from './ToggleList';
 import { useRepositoryNames } from '../hooks/useRepositoryNames';
 
+/** Catching the local repository up with a merged pull request. */
+export interface FinishPull {
+  /** The branch that is checked out. */
+  current?: string;
+  /** Full refs of the branches it no longer needs. */
+  branches: (pr: PullRequest) => string[];
+  /** Why that cannot happen now. */
+  blocker: (pr: PullRequest) => string | false;
+  run: (pr: PullRequest, remove: string[]) => Promise<boolean>;
+}
+
 interface Props {
   remote: GitHubRemote;
   repository: GitHubRepository | null;
@@ -53,6 +65,9 @@ interface Props {
   viewer: string | null;
   onCheckout: () => void;
   onChanged: () => void;
+  /** It was merged here, and is about to leave the list of open ones. */
+  onMerged: (pr: PullRequest) => void;
+  finish?: FinishPull;
   onError: (message: string) => void;
 }
 
@@ -101,6 +116,8 @@ export function PullRequestDetail({
   viewer,
   onCheckout,
   onChanged,
+  onMerged,
+  finish,
   onError,
 }: Props) {
   const [pr, setPr] = useState<PullRequest | null>(null);
@@ -125,6 +142,8 @@ export function PullRequestDetail({
   const [confirming, setConfirming] = useState(false);
   const [busy, setBusy] = useState('');
   const [editing, setEditing] = useState(false);
+  // Merged just now, so the local repository does not have it yet.
+  const [justMerged, setJustMerged] = useState(false);
   const people = useRepositoryNames('assignees', remote, onError);
   const toast = useToast();
   const request = useRef(0);
@@ -587,14 +606,17 @@ export function PullRequestDetail({
                     onClick={() =>
                       void send(
                         'merge',
-                        () =>
-                          api.githubPull(remote.owner, remote.repo, {
+                        async () => {
+                          await api.githubPull(remote.owner, remote.repo, {
                             action: 'merge',
                             number,
                             method,
                             sha: pr.head.sha ?? '',
-                          }),
-                        `Merged into ${pr.base?.ref}. Fetch to bring it into your local repository.`,
+                          });
+                          setJustMerged(true);
+                          onMerged({ ...pr, state: 'closed', merged: true });
+                        },
+                        `Merged into ${pr.base?.ref} on GitHub.`,
                       )
                     }
                   >
@@ -614,6 +636,10 @@ export function PullRequestDetail({
             )}
           </div>
         </>
+      )}
+
+      {pr.merged && finish && (justMerged || finish.branches(pr).length > 0) && (
+        <FinishUp pr={pr} own={own} finish={finish} onDone={() => setJustMerged(false)} />
       )}
 
       <div className="button-row pr-actions">
@@ -652,6 +678,70 @@ export function PullRequestDetail({
         </button>
       </div>
     </div>
+  );
+}
+
+/** What the local repository still needs once a pull request is merged. */
+function FinishUp({
+  pr,
+  own,
+  finish,
+  onDone,
+}: {
+  pr: PullRequest;
+  own: boolean;
+  finish: FinishPull;
+  onDone: () => void;
+}) {
+  const branches = finish.branches(pr);
+  // Someone else's branch, or one that seems to be kept for good, is left by default.
+  const [remove, setRemove] = useState(
+    own && !/^(dev|develop|development|staging|production|release)\b/i.test(pr.head.ref),
+  );
+  const [running, setRunning] = useState(false);
+  const blocker = finish.blocker(pr);
+  const action = finish.current === pr.base?.ref ? 'Pull' : 'Switch to';
+  return (
+    <>
+      <div className="section-heading">FINISH UP</div>
+      <div className="pr-section" role="group" aria-label="Finish up">
+        <p className={blocker ? 'pr-blocker' : 'pr-note'}>
+          {blocker || (
+            <>
+              {action} <code>{pr.base?.ref}</code>
+              {action === 'Pull' ? '' : ' and pull'} to get the merged work on this computer.
+            </>
+          )}
+        </p>
+        {branches.length > 0 && (
+          <label className="pr-remove-branch">
+            <input
+              type="checkbox"
+              checked={remove}
+              disabled={running}
+              onChange={(event) => setRemove(event.target.checked)}
+            />
+            <span>Then delete {branchPlaces(branches)}</span>
+          </label>
+        )}
+        <button
+          className="primary"
+          disabled={running || !!blocker}
+          onClick={() => {
+            setRunning(true);
+            void finish
+              .run(pr, remove ? branches : [])
+              .then((done) => done && onDone())
+              .finally(() => setRunning(false));
+          }}
+        >
+          {running && <Spinner />}
+          {running
+            ? 'Finishing up…'
+            : `${action} ${pr.base?.ref}${action === 'Pull' ? '' : ' and pull'}`}
+        </button>
+      </div>
+    </>
   );
 }
 

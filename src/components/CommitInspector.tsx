@@ -1,11 +1,18 @@
 import { DateText } from './DateText';
 import { ChecksBadge } from './ChecksBadge';
-import { useEffect, useState } from 'react';
+import { useEffect, useState, type MouseEvent } from 'react';
 import { api, type CommitGitHub } from '../api';
 import { GitCommitHorizontal, ShieldCheck, X } from 'lucide-react';
 import { FileStatusIcon } from './FileStatusIcon';
 import { LineCounts, totalLines } from './LineCounts';
-import { errorMessage, type Commit, type CommitDetails, type FileSelection } from '../types';
+import {
+  errorMessage,
+  type Commit,
+  type CommitDetails,
+  type FileChange,
+  type FileSelection,
+} from '../types';
+import { ContextMenu, useContextMenu } from './ContextMenu';
 import { inSandbox } from '../sandbox/flag';
 import { FileIcon } from './FileIcon';
 import { CommitDescription } from './CommitDescription';
@@ -21,8 +28,70 @@ interface Props {
   onClose: () => void;
   /** Reports a file that could not be opened. */
   onError?: (message: string) => void;
+  onCopy: (text: string, what: string) => void;
+  /** The file's history, and who changed its lines as of this commit. */
+  onHistory: (file: string) => void;
+  onBlame: (file: string, oid: string) => void;
+  /** Bring back the file as it was in commit `oid`. */
+  onRestore: (file: string, oid: string) => void;
+  editorName: string;
+  /** Why files cannot be restored now. */
+  blocked: string | false;
 }
-export function CommitInspector({ path, commit, details, onFile, onClose, onError }: Props) {
+export function CommitInspector({
+  path,
+  commit,
+  details,
+  onFile,
+  onClose,
+  onError,
+  onCopy,
+  onHistory,
+  onBlame,
+  onRestore,
+  editorName,
+  blocked,
+}: Props) {
+  const menus = useContextMenu();
+  function fileMenu(file: FileChange, event: MouseEvent<HTMLElement>) {
+    const external = (action: 'reveal' | 'editor' | 'open') => () =>
+      void api.fileAction(path, file.path, action).catch((error) => onError?.(errorMessage(error)));
+    const desktopOnly = inSandbox() && 'Available in the desktop app.';
+    const deleted = file.index === 'D';
+    // A deleted file's last version is in the commit before.
+    const source = deleted ? commit.parents[0] : commit.oid;
+    menus.open(event, `Actions for ${displayPath(file.path)}`, [
+      { label: 'Show file history', onSelect: () => onHistory(file.path) },
+      {
+        label: 'Blame at this commit',
+        disabled: deleted && 'This commit deleted the file.',
+        onSelect: () => onBlame(file.path, commit.oid),
+      },
+      { label: 'Copy file path', onSelect: () => onCopy(displayPath(file.path), 'file path') },
+      'separator',
+      {
+        label: 'Show in file manager',
+        disabled: desktopOnly,
+        onSelect: external('reveal'),
+      },
+      {
+        label: `Open current version in ${editorName}`,
+        disabled: desktopOnly,
+        onSelect: external('editor'),
+      },
+      {
+        label: 'Open with default program',
+        disabled: desktopOnly,
+        onSelect: external('open'),
+      },
+      'separator',
+      {
+        label: deleted ? 'Restore deleted file…' : 'Restore this version…',
+        disabled: blocked,
+        onSelect: () => onRestore(file.path, source),
+      },
+    ]);
+  }
   /** Double-click opens the file as it is now in the working tree. */
   const openFile = (file: string) => {
     if (inSandbox()) return onError?.('Opening files is available in the desktop app.');
@@ -78,14 +147,14 @@ export function CommitInspector({ path, commit, details, onFile, onClose, onErro
       <div className="inspector-title">
         <GitCommitHorizontal size={17} />
         <h3>Commit details</h3>
-        <code
+        <button
           className="commit-sha"
-          tabIndex={0}
-          data-tooltip={commit.oid}
-          aria-label={`Commit ID: ${commit.oid}`}
+          data-tooltip={`Copy ${commit.oid}`}
+          aria-label={`Copy commit ID ${commit.oid}`}
+          onClick={() => onCopy(commit.oid, 'commit ID')}
         >
-          {commit.oid.slice(0, 8)}
-        </code>
+          <code>{commit.oid.slice(0, 8)}</code>
+        </button>
         <ChecksBadge remote={remote} sha={commit.oid} />
         <button
           data-tooltip="Show working changes"
@@ -144,6 +213,7 @@ export function CommitInspector({ path, commit, details, onFile, onClose, onErro
               key={file.path}
               onClick={() => onFile({ file, source: 'commit', oid: commit.oid })}
               onDoubleClick={() => openFile(file.path)}
+              onContextMenu={(event) => fileMenu(file, event)}
             >
               <FileIcon path={file.path} />
               <span className="historical-file-name">{displayPath(file.path)}</span>
@@ -155,6 +225,7 @@ export function CommitInspector({ path, commit, details, onFile, onClose, onErro
           <p className="subtle-empty loading-message">Loading changes…</p>
         )}
       </div>
+      <ContextMenu menu={menus.menu} onClose={menus.close} />
     </div>
   );
 }

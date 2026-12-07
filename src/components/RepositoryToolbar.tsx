@@ -41,6 +41,7 @@ interface Props {
   /** Named groups of repositories, listed as sections of the repository menu. */
   workspaces?: { name: string; paths: string[] }[];
   onRecent: (path: string) => Promise<void>;
+  onRepositoryMenu?: (path: string, event: MouseEvent<HTMLElement>) => void;
   onMutate: (request: Mutation) => Promise<boolean>;
   onInput: (action: string, title: string, placeholder: string) => void;
   onRefMenu: (ref: Reference, event: MouseEvent<HTMLElement>) => void;
@@ -76,6 +77,7 @@ export function RepositoryToolbar({
   onWorkspaces,
   workspaces = [],
   onRecent,
+  onRepositoryMenu,
   onMutate,
   onInput,
   onRefMenu,
@@ -259,6 +261,7 @@ export function RepositoryToolbar({
                     aria-current={path === snapshot.root ? 'true' : undefined}
                     data-tooltip={displayPath(path)}
                     onClick={() => void onRecent(path)}
+                    onContextMenu={onRepositoryMenu && ((event) => onRepositoryMenu(path, event))}
                   >
                     <span>{repositoryName(path)}</span>
                     {path === snapshot.root ? (

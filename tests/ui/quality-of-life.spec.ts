@@ -312,3 +312,149 @@ test('pins repositories and branches to the top of their lists', async ({ page }
   await page.getByRole('button', { name: 'Unpin fix/passenger-routing' }).click();
   await expect(page.getByRole('option').first()).toContainText('main');
 });
+
+test('removes repositories from the lists by right-click', async ({ page }) => {
+  await openSample(page);
+  const repositories = page.locator('.repo-picker summary');
+  const remove = page.getByRole('menuitem', { name: 'Remove from GitKitten' });
+  await repositories.click();
+  await page.getByRole('button', { name: 'Pin runway-tools' }).click();
+  await page.locator('.recent-menu-item', { hasText: 'runway-tools' }).click({ button: 'right' });
+  await expect(page.getByRole('menuitem', { name: 'Unpin' })).toBeFocused();
+  await page.screenshot({ path: 'test-results/repository-menu.png' });
+  await remove.click();
+  await expect(page.getByText('Removed runway-tools from GitKitten.')).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Commit history' })).toBeVisible();
+  await repositories.click();
+  await expect(page.locator('.recent-menu-item')).toHaveCount(1);
+
+  // Removing the open one closes it, and opening its folder brings it back.
+  await page.locator('.recent-menu-item', { hasText: 'idle-airways' }).click({ button: 'right' });
+  await remove.click();
+  await expect(page.getByText('Your recently opened repositories will appear here.')).toBeVisible();
+  await page.getByRole('button', { name: /Open a repository/ }).click();
+  await expect(page.getByRole('heading', { name: 'Commit history' })).toBeVisible();
+  await repositories.click();
+  await expect(page.locator('.recent-menu-item')).toHaveText([/idle-airways/]);
+});
+
+test('restores a file from a commit and looks further back in blame', async ({ page, context }) => {
+  await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+  await openSample(page);
+  await page.getByRole('button', { name: /Rename the departure board/ }).click();
+  await page.getByRole('button', { name: /^Copy commit ID/ }).click();
+  await expect(page.getByText('Copied the commit ID.')).toBeVisible();
+  const oid = await page.evaluate(() => navigator.clipboard.readText());
+  expect(oid).toMatch(/^[0-9a-f]{40}$/);
+
+  const committed = page.getByRole('region', { name: 'Committed files' }).getByRole('button');
+  await committed.first().click({ button: 'right' });
+  await page.screenshot({ path: 'test-results/committed-file-menu.png' });
+  await page.getByRole('menuitem', { name: 'Blame at this commit' }).click();
+  const blame = page.getByRole('region', { name: 'Blame' });
+  await expect(blame).toContainText('Blame as of');
+  const heading = await blame.locator('.diff-subtitle').textContent();
+  // A line this commit changed.
+  await blame
+    .locator('.blame-line', { hasText: oid.slice(0, 7) })
+    .first()
+    .click({ button: 'right' });
+  await page.getByRole('menuitem', { name: 'Blame before this change' }).click();
+  await expect(blame.locator('.diff-subtitle')).not.toHaveText(heading!);
+  await expect(blame.locator('.blame-line').first()).toBeVisible();
+  await page.screenshot({ path: 'test-results/blame-before.png' });
+  await blame.getByRole('button', { name: 'Back to the later version' }).click();
+  await expect(blame.locator('.diff-subtitle')).toHaveText(heading!);
+  await blame.getByRole('button', { name: 'Close blame' }).click();
+
+  await page.getByRole('button', { name: /Add gates to the departure board/ }).click();
+  await committed.first().click({ button: 'right' });
+  await page.getByRole('menuitem', { name: 'Restore this version…' }).click();
+  await page.getByRole('button', { name: 'Confirm' }).click();
+  await expect(page.getByText(/^Restored .* Review it in Changes\.$/)).toBeVisible();
+});
+
+test('finishes up after merging a pull request', async ({ page }) => {
+  await openSample(page);
+  const sync = page.locator('.sync-menu');
+  await page.getByLabel('Sync options').click();
+  await sync.getByRole('button', { name: 'Fetch origin', exact: true }).click();
+  await expect(page.getByText('Fetched from remote.')).toBeVisible();
+  // Checking out a pull request needs a clean working folder.
+  await page.getByLabel('Sync options').click();
+  await sync.getByRole('button', { name: 'Stash changes…' }).click();
+  await page.getByRole('dialog').getByRole('textbox').fill('Later');
+  await page.getByRole('button', { name: 'Continue' }).click();
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  await page.getByRole('tab', { name: 'Branches', exact: true }).click();
+  await page.getByRole('button', { name: 'Pull requests', exact: true }).click();
+  await page.getByRole('button', { name: 'Light up the gates', exact: true }).click();
+  const detail = page.getByLabel('Pull request #14');
+  await detail.getByRole('button', { name: 'Check out locally' }).click();
+  const branch = page.getByLabel('Current branch', { exact: true });
+  await expect(branch).toContainText('pr/14');
+  await detail.getByRole('button', { name: 'Merge pull request' }).click();
+  await detail.getByRole('button', { name: 'Confirm merge' }).click();
+  const finish = detail.getByRole('group', { name: 'Finish up' });
+  await expect(finish).toBeVisible();
+  // It is someone else's branch, so deleting it is a choice.
+  const remove = finish.getByRole('checkbox');
+  await expect(remove).not.toBeChecked();
+  await expect(finish).toContainText('pr/14 here, and feature/gate-lights on GitHub');
+  await remove.check();
+  await page.screenshot({ path: 'test-results/finish-up.png' });
+  await finish.getByRole('button', { name: 'Switch to main and pull' }).click();
+  await expect(
+    page.getByText(
+      'You are on main with the merged work. Deleted pr/14 here, and feature/gate-lights on GitHub.',
+    ),
+  ).toBeVisible();
+  await expect(branch).toContainText('main');
+  await expect(finish).toHaveCount(0);
+  await expect(detail.locator('.pr-state')).toHaveText('Merged');
+});
+
+test('counts long commit summaries', async ({ page }) => {
+  await openSample(page);
+  const summary = page.getByRole('textbox', { name: 'Commit summary' });
+  const count = page.locator('.summary-length');
+  await summary.fill('x'.repeat(50));
+  await expect(count).toHaveCount(0);
+  await summary.fill('x'.repeat(51));
+  await expect(count).toHaveText('51/72');
+  await expect(count).not.toHaveClass(/long/);
+  await summary.fill('x'.repeat(73));
+  await expect(count).toHaveClass(/long/);
+  await page.screenshot({ path: 'test-results/summary-length.png' });
+});
+
+test('offers to locate or remove a repository whose folder is gone', async ({ page }) => {
+  await openWorkspace(page);
+  await page.locator('.repo-picker summary').click();
+  await page.getByRole('button', { name: 'Pin cat' }).click();
+  await page.evaluate(() =>
+    Object.assign((window as any).__gitkittenTest, {
+      missing: ['/projects/cat'],
+      chosenFolder: '/moved/cat',
+    }),
+  );
+  await page.locator('.recent-menu-item').click();
+  const dialog = page.getByRole('dialog', { name: 'Can’t find cat' });
+  await expect(dialog).toContainText('/projects/cat');
+  await page.screenshot({ path: 'test-results/missing-repository.png' });
+  await dialog.getByRole('button', { name: 'Locate…' }).click();
+  await expect(dialog).toBeHidden();
+  expect(
+    await page.evaluate(() => (window as any).__gitkittenTest.settings.recentRepositories),
+  ).toEqual(['/moved/cat']);
+  // It keeps its pin under the new folder.
+  await page.locator('.repo-picker summary').click();
+  await expect(page.getByRole('button', { name: 'Unpin cat' })).toHaveCount(1);
+
+  await page.evaluate(() =>
+    Object.assign((window as any).__gitkittenTest, { missing: ['/moved/cat'] }),
+  );
+  await page.locator('.recent-menu-item').click();
+  await dialog.getByRole('button', { name: 'Remove from GitKitten' }).click();
+  await expect(page.getByText('Your recently opened repositories will appear here.')).toBeVisible();
+});

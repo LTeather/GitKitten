@@ -601,12 +601,12 @@ export class SandboxRepo {
     };
   }
 
-  /** Who last changed each line of a working file, following first parents. */
-  blame(path: string): Blame {
+  /** Who last changed each line of a file, now or in commit `at`, following first parents. */
+  blame(path: string, at?: string): Blame {
     const zero = '0'.repeat(40);
     const chain: string[] = [];
-    for (let oid = this.headOid(); oid; oid = this.store.get(oid).parents[0] ?? null)
-      chain.unshift(oid);
+    const tip = at ?? this.headOid();
+    for (let oid = tip; oid; oid = this.store.get(oid).parents[0] ?? null) chain.unshift(oid);
     let text = '';
     let owners: string[] = [];
     const advance = (next: string, owner: string) => {
@@ -623,8 +623,11 @@ export class SandboxRepo {
       owners = kept;
     };
     for (const oid of chain) advance(this.store.get(oid).tree[path] ?? '', oid);
-    const current = this.worktree[path] ?? fail(`fatal: no such path '${path}' in HEAD`);
-    advance(current, zero);
+    const version = at ? this.store.get(at).tree[path] : this.worktree[path];
+    const current = version ?? fail(`fatal: no such path '${path}' in ${at ?? 'HEAD'}`);
+    if (!at) advance(current, zero);
+    const previous = (oid: string | null | undefined) =>
+      oid && this.store.get(oid).tree[path] !== undefined ? { oid, file: path } : null;
     const commits: Blame['commits'] = {};
     for (const oid of new Set(owners)) {
       if (oid === zero) {
@@ -632,6 +635,7 @@ export class SandboxRepo {
           author: 'Not Committed Yet',
           time: Math.floor(Date.now() / 1000),
           summary: 'Version of ' + path + ' from the working tree',
+          previous: previous(tip),
         };
         continue;
       }
@@ -640,6 +644,7 @@ export class SandboxRepo {
         author: commit.author,
         time: Math.floor(commit.date / 1000),
         summary: subject(commit.message),
+        previous: previous(commit.parents[0]),
       };
     }
     return {
@@ -1933,6 +1938,8 @@ error: failed to push some refs`,
       case 'branch_delete': {
         const name = `refs/heads/${value}`;
         const oid = this.refs.get(name) ?? fail(`error: branch '${value}' not found`);
+        if (request.base && request.base !== oid)
+          fail(`${value} has changed, so it was not deleted.`, 'stale_request');
         if (this.branch() === value)
           fail(`error: cannot delete branch '${value}' used by the current worktree`);
         if (!request.force && !this.store.isAncestor(oid, head()))
@@ -1967,11 +1974,23 @@ error: failed to push some refs`,
         if (!this.refs.has(value)) fail('Choose an existing remote branch.', 'invalid_ref');
         if (!this.remote) fail("fatal: 'origin' does not appear to be a git repository");
         const branch = value.slice('refs/remotes/origin/'.length);
+        if (request.base && this.remote!.refs.get(branch) !== request.base)
+          fail(`! [rejected] ${branch} (stale info)\nerror: failed to push some refs`);
         if (!this.remote!.refs.delete(branch))
           fail(
             `error: unable to delete '${branch}': remote ref does not exist\nerror: failed to push some refs`,
           );
         this.refs.delete(value);
+        return '';
+      }
+      case 'file_restore': {
+        const source = start() ?? fail('Expected a full commit object ID', 'invalid_oid');
+        const version =
+          this.store.get(source).tree[value] ??
+          fail('That commit has no regular file with this name.', 'invalid_path');
+        if (this.worktree[value] === version)
+          fail('This file is already the same as that version.', 'invalid_request');
+        this.worktree[value] = version;
         return '';
       }
       case 'discard_lines': {

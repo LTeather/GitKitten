@@ -860,7 +860,7 @@ summary::-webkit-details-marker {
   font-size: 9px;
   letter-spacing: 0.05em;
 }
-.commit-inspector > .inspector-title button {
+.commit-inspector > .inspector-title button:not(.commit-sha) {
   margin-left: 0;
 }
 .changes-panel {
@@ -2192,6 +2192,15 @@ input[type='checkbox']:disabled {
   font-size: 11px;
   padding: 9px 10px;
 }
+.summary-length {
+  flex-shrink: 0;
+  font-size: 10px;
+  font-variant-numeric: tabular-nums;
+  color: var(--tone-8d9db6);
+}
+.summary-length.long {
+  color: var(--tone-f0a3ab);
+}
 .commit-avatar {
   width: 25px;
   height: 25px;
@@ -2953,6 +2962,13 @@ span.line-toggle {
   font-size: 11px;
   padding: 7px 9px;
 }
+.pr-note {
+  margin: 0;
+  font-size: 11px;
+  line-height: 1.5;
+  color: var(--tone-b7c2d3);
+}
+.pr-section label.pr-remove-branch,
 .pr-form label.pr-draft {
   flex-direction: row;
   align-items: center;

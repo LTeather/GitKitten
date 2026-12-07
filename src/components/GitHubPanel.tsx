@@ -18,7 +18,7 @@ import { IssuesPanel } from './IssuesPanel';
 import { Pagination } from './Pagination';
 import { headBranch, PullRequestCreate, remoteBranches } from './PullRequestCreate';
 import { ChecksBadge } from './ChecksBadge';
-import { PullRequestDetail } from './PullRequestDetail';
+import { PullRequestDetail, type FinishPull } from './PullRequestDetail';
 
 interface Repository {
   id: number;
@@ -50,6 +50,8 @@ interface Props {
   onIssueBranch?: (issue: Issue) => void;
   /** Close an issue with the next commit; absent while amending. */
   onCloseWithCommit?: (issue: Issue) => void;
+  /** Catch up with a pull request merged through `remote`. */
+  finishPull?: (remote: GitHubRemote) => FinishPull;
 }
 
 export function GitHubPanel({
@@ -66,6 +68,7 @@ export function GitHubPanel({
   openTab,
   onIssueBranch,
   onCloseWithCommit,
+  finishPull,
 }: Props) {
   const [tab, setTab] = useState<GitHubTab>(path ? (openTab?.tab ?? 'pulls') : 'repos');
   const [repos, setRepos] = useState<Repository[]>([]);
@@ -79,6 +82,12 @@ export function GitHubPanel({
   const [error, setError] = useState('');
   const [selected, setSelected] = useState<number | null>(path ? pullRequest : null);
   const [creating, setCreating] = useState(false);
+  // A pull request merged here stays in view while it is open, to finish up.
+  const [merged, setMerged] = useState<PullRequest | null>(null);
+  const listed =
+    merged && merged.number === selected && !pulls.some((pr) => pr.number === merged.number)
+      ? [merged, ...pulls]
+      : pulls;
   const [transport, setTransport] = useState<'https' | 'ssh'>('https');
   const [generation, setGeneration] = useState(0);
   const requestId = useRef(0);
@@ -298,7 +307,7 @@ export function GitHubPanel({
               }}
             />
           )}
-          {pulls.map((pr) => (
+          {listed.map((pr) => (
             <article
               className={`github-card ${selected === pr.number ? 'expanded' : ''}`}
               key={pr.number}
@@ -325,18 +334,22 @@ export function GitHubPanel({
                     viewer={viewer}
                     onCheckout={() => checkout(pr.number)}
                     onChanged={reloadList}
+                    onMerged={setMerged}
+                    finish={finishPull?.(remote)}
                     onError={onError}
                   />
                   {checkingOut && <small>Checking out pr/{pr.number}…</small>}
-                  <small>
-                    Existing pr/{pr.number} branches are preserved; merge fetched updates
-                    explicitly.
-                  </small>
+                  {pullState(pr) !== 'Merged' && (
+                    <small>
+                      Existing pr/{pr.number} branches are preserved; merge fetched updates
+                      explicitly.
+                    </small>
+                  )}
                 </>
               )}
             </article>
           ))}
-          {!pulls.length && !error && !loading && (
+          {!listed.length && !error && !loading && (
             <p className="subtle-empty">
               {pullFilter === 'pulls' ? 'No open pull requests.' : 'No closed pull requests.'}
             </p>

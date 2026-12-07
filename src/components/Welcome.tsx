@@ -1,3 +1,4 @@
+import type { MouseEvent } from 'react';
 import { Download, FolderOpen, Github, Pin, Plus } from 'lucide-react';
 import { desktop } from '../api';
 import type { GitHubAuth } from '../hooks/useGitHubAuth';
@@ -17,6 +18,7 @@ interface Props {
   onClone: () => void;
   onInitialize: () => Promise<void>;
   onRecent: (path: string) => Promise<void>;
+  onRepositoryMenu: (path: string, event: MouseEvent<HTMLElement>) => void;
   onGitHub: () => void;
 }
 
@@ -28,6 +30,7 @@ export function Welcome({
   onClone,
   onInitialize,
   onRecent,
+  onRepositoryMenu,
   onGitHub,
 }: Props) {
   const locked = !auth.account;
@@ -77,7 +80,12 @@ export function Welcome({
             {repositories.length ? (
               <div className="recent-list">
                 {repositories.map((path) => (
-                  <button className="recent-repo" key={path} onClick={() => void onRecent(path)}>
+                  <button
+                    className="recent-repo"
+                    key={path}
+                    onClick={() => void onRecent(path)}
+                    onContextMenu={(event) => onRepositoryMenu(path, event)}
+                  >
                     <FolderOpen size={17} />
                     <div>
                       <strong>{repositoryName(path)}</strong>

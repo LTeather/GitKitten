@@ -151,7 +151,7 @@ export function installSandbox() {
           requireSignIn();
           return { protected: false, rules: [], rulesAvailable: true, rulesTruncated: false };
         case 'blame':
-          return repoAt(args.path).blame(String(args.file));
+          return repoAt(args.path).blame(String(args.file), args.oid as string | undefined);
         case 'stash_details':
           return repoAt(args.path).stashDetails(String(args.name));
         case 'commit_details':

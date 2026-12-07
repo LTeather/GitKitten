@@ -221,6 +221,9 @@ branch exploration; preserve that direction and GitKitten's own branding.
   working files, and refuses entirely when the changes do not fit one of them.
   A pull with `changes: "move"` stashes after fetching and keeps the stash whenever the
   changes cannot come back cleanly.
+- `file_restore` writes only the working file and moves the version it replaces to the
+  Trash first. After a pull request merge, finishing up sends the merged commit as `base`
+  with `branch_delete` and `remote_branch_delete`, so a branch that moved on is kept.
 - Find in diff searches the parsed lines, never the rendered rows. Wrapped diffs are not
   virtualized, so keep `WRAP_LIMIT`.
 - Keep find literal and case-insensitive with `FIND_LIMIT`; changing text size,

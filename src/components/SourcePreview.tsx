@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState, type MouseEvent } from 'react';
 import { splitSyntaxLines, type SyntaxToken } from '../syntax';
 import { SyntaxTokens, type FoundRanges } from './SyntaxTokens';
 import { useCodeDisplay, WRAP_LIMIT } from '../codeDisplay';
@@ -19,6 +19,7 @@ export function SourcePreview({
   wordMarks,
   scrollRequest,
   onSourceScroll,
+  onLineMenu,
 }: {
   text: string;
   tokens: SyntaxToken[];
@@ -30,6 +31,8 @@ export function SourcePreview({
   wordMarks?: Record<number, TextRange[]>;
   scrollRequest?: CodeScroll;
   onSourceScroll?: (line: number, left: number) => void;
+  /** A right-clicked line, counted from 1. */
+  onLineMenu?: (line: number, event: MouseEvent<HTMLElement>) => void;
 }) {
   const display = useCodeDisplay();
   const rowHeight = added ? display.rowHeight : LINE_HEIGHT;
@@ -100,6 +103,7 @@ export function SourcePreview({
               data-row={first + offset}
               key={first + offset}
               style={wrapping ? undefined : { top: (first + offset) * rowHeight }}
+              onContextMenu={onLineMenu && ((event) => onLineMenu(first + offset + 1, event))}
             >
               <span
                 className="line-number"

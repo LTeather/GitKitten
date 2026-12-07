@@ -10,7 +10,9 @@ import { CommandPalette } from './components/CommandPalette';
 import { CleanupDialog } from './components/CleanupDialog';
 import { FolderDrop } from './components/FolderDrop';
 import { CodeDisplayContext, codeDisplay } from './codeDisplay';
-import { pinnedFirst, toggleBranchPin, usePins } from './pins';
+import { movePins, pinnedFirst, toggleBranchPin, toggleRepositoryPin, usePins } from './pins';
+import { branchPlaces, mergedBranches, type GitHubRemote } from './github';
+import type { FinishPull } from './components/PullRequestDetail';
 import { switchableBranches, switchRequest as switchTo } from './branches';
 import { blockedByChanges } from './gitErrors';
 import { recordFetch } from './sync';
@@ -26,7 +28,7 @@ import { CommitInspector } from './components/CommitInspector';
 import { CredentialPrompt } from './components/CredentialPrompt';
 import { TooltipLayer } from './components/TooltipLayer';
 import { useToast } from './components/Toasts';
-import { mutationSuccess } from './notifications';
+import { mutationSuccess, trashName } from './notifications';
 import { addPendingTag, pendingTags, removePendingTags } from './pendingTags';
 import { loadView, saveView } from './session';
 import { repositoryName } from './paths';
@@ -93,6 +95,7 @@ import {
   isPushed,
   pickedMenu,
   refMenu,
+  repositoryMenu,
   rewriteRange,
   undoBlocker,
   type MenuActions,
@@ -100,6 +103,7 @@ import {
 import {
   capitalize,
   errorMessage,
+  repositoryMissing,
   isCancelled,
   isConflicted,
   shortRef,
@@ -151,6 +155,7 @@ export default function App() {
   const [environmentLoaded, setEnvironmentLoaded] = useState(false);
   const toast = useToast();
   const menus = useContextMenu();
+  const chosenEditor = editorName(environment.settings.editor, environment.settings.editorPath);
   // Errors show as toasts; dialogs also show the latest one inline.
   const [error, setError] = useState('');
   const reportError = useCallback(
@@ -241,9 +246,11 @@ export default function App() {
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [cleaning, setCleaning] = useState(false);
+  // A listed repository whose folder could not be found.
+  const [missing, setMissing] = useState<string | null>(null);
   const pins = usePins();
   // A file shown with its blame in place of the history or a diff.
-  const [blameFile, setBlameFile] = useState<string | null>(null);
+  const [blameFile, setBlameFile] = useState<{ file: string; oid?: string } | null>(null);
   // Opening a diff replaces any blame view.
   useEffect(() => {
     if (file) setBlameFile(null);
@@ -255,9 +262,9 @@ export default function App() {
     setBlameFile(null);
     setSelected(null);
   };
-  const showBlame = (path: string) => {
+  const showBlame = (file: string, oid?: string) => {
     setFile(null);
-    setBlameFile(path);
+    setBlameFile({ file, oid });
   };
   const { avatarFor, wantAvatars } = useAuthorAvatars(repo.path, !!auth.account);
   const updateDraft = (root: string, change: (draft: CommitDraft) => CommitDraft) =>
@@ -297,6 +304,9 @@ export default function App() {
   const branchPolicy = useBranchPolicy(snapshot);
   const [protectedAction, setProtectedAction] = useState<Mutation | null>(null);
   const protectedResolve = useRef<((approved: boolean) => void) | null>(null);
+  const finishing = useRef(false);
+  const currentRoot = useRef<string | undefined>(undefined);
+  currentRoot.current = snapshot?.root;
   const currentContext = useRef('');
   currentContext.current = JSON.stringify([snapshot?.root, snapshot?.branch, auth.account?.login]);
   const finishProtected = (approved: boolean) => {
@@ -558,7 +568,8 @@ export default function App() {
   }
 
   const openRepository = async (path: string) => void (await showRepository(path));
-  async function showRepository(path: string) {
+  /** `replaces` is the folder the repository was in before, when it has moved. */
+  async function showRepository(path: string, replaces?: string) {
     if (!requireAccount()) return;
     try {
       setSelected(null);
@@ -584,13 +595,37 @@ export default function App() {
         await persistSettings({
           recentRepositories: [
             root,
-            ...environment.settings.recentRepositories.filter((item) => item !== root),
+            ...environment.settings.recentRepositories.filter(
+              (item) => item !== root && item !== replaces,
+            ),
           ].slice(0, 20),
         });
       return opened;
     } catch (error) {
-      reportError(errorMessage(error));
+      const listed =
+        environment.settings.recentRepositories.includes(path) ||
+        pins.repositories.includes(path) ||
+        workspaceLayout.workspaces.some((item) => item.paths.includes(path));
+      if (listed && repositoryMissing(error)) setMissing(path);
+      else reportError(errorMessage(error));
     }
+  }
+  /** Find a listed repository's new folder, keeping its place, pins and draft. */
+  async function locateRepository(from: string) {
+    const path = await chooseFolder(`Where is ${repositoryName(from)} now?`);
+    if (typeof path !== 'string') return;
+    const root = (await showRepository(path, from))?.root;
+    if (!root) return;
+    setMissing(null);
+    if (root === from) return;
+    movePins(from, root);
+    setWorkspaceLayout((layout) => ({
+      workspaces: layout.workspaces.map((item) => ({
+        ...item,
+        paths: [...new Set(item.paths.map((other) => (other === from ? root : other)))],
+      })),
+    }));
+    setDrafts(({ [from]: draft, ...others }) => (draft ? { [root]: draft, ...others } : others));
   }
 
   // A held shortcut must not open a second folder window.
@@ -684,6 +719,61 @@ export default function App() {
     setGithubTab({ tab: 'pulls' });
     setPullRequestForm((count) => count + 1);
   }
+  /** Bring a pull request merged on GitHub home, and delete branches it leaves behind. */
+  const finishPull = (remote: GitHubRemote): FinishPull => ({
+    current: snapshot?.branch,
+    branches: (pr) => (snapshot ? mergedBranches(pr, snapshot, remote) : []),
+    blocker: (pr) =>
+      snapshot?.operation
+        ? `Finish or abort the ${snapshot.operation} first.`
+        : repo.busy && !finishing.current
+          ? 'Wait for the current action to finish.'
+          : !!snapshot?.files.length &&
+            snapshot.branch !== pr.base?.ref &&
+            `Commit or stash your changes to switch to ${pr.base?.ref}.`,
+    run: async (pr, remove) => {
+      const root = snapshot?.root;
+      const base = pr.base?.ref;
+      if (!root || !base || finishing.current) return false;
+      finishing.current = true;
+      // Every step goes to the repository it started in, or not at all.
+      const step = async (request: Mutation) =>
+        currentRoot.current === root && (await repo.mutate(request));
+      try {
+        // Also notices when GitHub has already deleted the branch.
+        if (!(await step({ action: 'fetch', value: remote.remote }))) return false;
+        const change = branchSwitch(await api.repository(root), base);
+        if (change === undefined) throw new Error(`This repository has no branch ${base}.`);
+        if (change && !(await step(change))) return false;
+        if (!(await step({ action: 'pull' }))) return false;
+        const gone: string[] = [];
+        const left = remove.length
+          ? mergedBranches(pr, await api.repository(root), remote).filter((ref) =>
+              remove.includes(ref),
+            )
+          : [];
+        for (const ref of left) {
+          const local = ref.startsWith('refs/heads/');
+          const deleted = await step({
+            action: local ? 'branch_delete' : 'remote_branch_delete',
+            value: local ? shortRef(ref) : ref,
+            force: local,
+            base: pr.head.sha,
+          });
+          if (deleted) gone.push(ref);
+        }
+        toast.success(
+          `You are on ${base} with the merged work.${gone.length ? ` Deleted ${branchPlaces(gone)}.` : ''}`,
+        );
+        return true;
+      } catch (error) {
+        reportError(errorMessage(error));
+        return false;
+      } finally {
+        finishing.current = false;
+      }
+    },
+  });
   /** Replace the diverged upstream, leased on the commit the user last fetched. */
   function forcePush() {
     if (!snapshot?.upstream) return;
@@ -862,6 +952,48 @@ export default function App() {
       refMenu(ref, snapshot, !!repo.busy, menuActions),
     );
   }
+  function openRepositoryMenu(path: string, event: React.MouseEvent<HTMLElement>) {
+    menus.open(
+      event,
+      `Actions for ${repositoryName(path)}`,
+      repositoryMenu({
+        pinned: pins.repositories.includes(path),
+        editorName: chosenEditor,
+        openDisabled: inSandbox() && 'Available in the desktop app.',
+        removeDisabled: (!!repo.busy || repo.loading) && 'Wait for the current action to finish.',
+        togglePin: () => toggleRepositoryPin(path),
+        copyPath: () => menuActions.copy(displayPath(path), 'path'),
+        open: (action) => attempt(api.openFolder(path, action)),
+        remove: () => void removeRepository(path),
+      }),
+    );
+  }
+  /** Take a repository off every list. Its folder and any commit draft are kept. */
+  async function removeRepository(path: string) {
+    try {
+      await persistSettings({
+        recentRepositories: environment.settings.recentRepositories.filter((item) => item !== path),
+      });
+    } catch (error) {
+      return reportError(errorMessage(error));
+    }
+    if (pins.repositories.includes(path)) toggleRepositoryPin(path);
+    setWorkspaceLayout((layout) => ({
+      workspaces: layout.workspaces.map((item) => ({
+        ...item,
+        paths: item.paths.filter((other) => other !== path),
+      })),
+    }));
+    if (path === snapshot?.root) {
+      setSelected(null);
+      setFile(null);
+      setBlameFile(null);
+      setGithubVisible(false);
+      setAmending(null);
+      repo.close();
+    }
+    toast.success(`Removed ${repositoryName(path)} from GitKitten. No files were deleted.`);
+  }
   function clone(remote = '') {
     if (!requireAccount()) return;
     setDialogValue(remote);
@@ -956,6 +1088,11 @@ export default function App() {
   }
   const attempt = (task: Promise<unknown>) =>
     void task.catch((error) => reportError(errorMessage(error)));
+  const editorFor = (file: string) => ({
+    name: chosenEditor,
+    disabled: inSandbox() && 'Available in the desktop app.',
+    open: (line: number) => attempt(api.fileAction(repo.path, file, 'editor', line)),
+  });
   const openTerminal = () => attempt(api.openTerminal(repo.path));
   const idle = !!snapshot && !repo.loading && !repo.busy;
   const currentBranch = snapshot?.references.find(
@@ -1279,6 +1416,7 @@ export default function App() {
               workspaces={workspaceLayout.workspaces}
               onWorkspaces={() => setWorkspacesOpen(true)}
               onRecent={openRepository}
+              onRepositoryMenu={openRepositoryMenu}
               onMutate={mutate}
               onInput={input}
               onRefMenu={openRefMenu}
@@ -1405,6 +1543,7 @@ export default function App() {
                                   );
                                 }
                           }
+                          finishPull={finishPull}
                           onClone={clone}
                           onRefresh={repo.refresh}
                           onError={reportError}
@@ -1423,6 +1562,23 @@ export default function App() {
                       onFile={setFile}
                       onClose={() => setSelected(null)}
                       onError={reportError}
+                      onCopy={menuActions.copy}
+                      onHistory={showFileHistory}
+                      onBlame={showBlame}
+                      onRestore={(path, oid) =>
+                        confirm(
+                          'Restore this version?',
+                          `Put ${displayPath(path)} back as it was in ${oid.slice(0, 7)}? If the file is there now, that version goes to the ${trashName()} first. Nothing is committed: the result appears in Changes.`,
+                          { action: 'file_restore', value: path, base: oid },
+                        )
+                      }
+                      editorName={chosenEditor}
+                      blocked={
+                        repo.busy
+                          ? 'Wait for the current action to finish.'
+                          : !!snapshot.operation &&
+                            `Finish or abort the ${snapshot.operation} first.`
+                      }
                     />
                   ) : comparing ? (
                     <CompareView
@@ -1441,10 +1597,7 @@ export default function App() {
                     />
                   ) : (
                     <ChangesPanel
-                      editorName={editorName(
-                        environment.settings.editor,
-                        environment.settings.editorPath,
-                      )}
+                      editorName={chosenEditor}
                       onStashFiles={(paths) => {
                         setDialogValue('');
                         setDialog({
@@ -1613,9 +1766,12 @@ export default function App() {
                 </div>
                 {blameFile ? (
                   <BlameView
-                    key={blameFile}
+                    key={`${blameFile.oid} ${blameFile.file}`}
                     path={repo.path}
-                    file={blameFile}
+                    file={blameFile.file}
+                    oid={blameFile.oid}
+                    onCopy={menuActions.copy}
+                    editor={editorFor(blameFile.file)}
                     onSelectCommit={(oid) => {
                       setBlameFile(null);
                       setSelected(oid);
@@ -1662,6 +1818,7 @@ export default function App() {
                       }
                       onHistory={showFileHistory}
                       onBlame={showBlame}
+                      editor={editorFor(file.file.path)}
                       selection={file}
                       counts={
                         file.source === 'commit' || file.source === 'compare'
@@ -1699,6 +1856,7 @@ export default function App() {
             onClone={() => clone()}
             onInitialize={initializeRepository}
             onRecent={openRepository}
+            onRepositoryMenu={openRepositoryMenu}
             onGitHub={() => {
               setGithubVisible(true);
               setSidebarTab('changes');
@@ -1914,6 +2072,27 @@ export default function App() {
               </button>
               <button className="primary" onClick={() => finishProtected(true)}>
                 {protectedAction.action === 'commit_selected' ? 'Commit here' : 'Try push'}
+              </button>
+            </div>
+          </Modal>
+        )}
+        {missing && auth.account && (
+          <Modal title={`Can’t find ${repositoryName(missing)}`} onClose={() => setMissing(null)}>
+            <p className="dialog-description">
+              There is no repository in <code>{displayPath(missing)}</code> any more. It may have
+              been moved, renamed or deleted, or be on a drive that is not connected.
+            </p>
+            <div className="modal-actions">
+              <button
+                onClick={() => {
+                  setMissing(null);
+                  void removeRepository(missing);
+                }}
+              >
+                Remove from GitKitten
+              </button>
+              <button className="primary" onClick={() => void locateRepository(missing)}>
+                Locate…
               </button>
             </div>
           </Modal>

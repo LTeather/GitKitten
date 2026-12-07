@@ -138,7 +138,16 @@ export interface Commit {
 /** Who last changed each line of a file; uncommitted lines use the all-zero ID. */
 export interface Blame {
   lines: { oid: string; text: string }[];
-  commits: Record<string, { author: string; time: number; summary: string }>;
+  commits: Record<
+    string,
+    {
+      author: string;
+      time: number;
+      summary: string;
+      /** Where the file was before the commit; null when the commit added it. */
+      previous?: { oid: string; file: string } | null;
+    }
+  >;
 }
 export interface CommitDetails {
   message: string;
@@ -186,7 +195,11 @@ export interface Mutation {
   hunks?: { path: string; exclude: string[]; lines?: { hunk: string; lines: number[] }[] }[];
   /** For conflict_resolve: the file contents the editor loaded. */
   expected?: string;
-  /** For branch_create and tag_create: the commit to start from instead of HEAD. */
+  /**
+   * For branch_create and tag_create: the commit to start from instead of HEAD.
+   * For file_restore: the commit whose version to bring back. For branch_delete and
+   * remote_branch_delete: delete only while the branch is at this commit.
+   */
   base?: string;
   /** For push: tags made in the app to push along with the branch. */
   tags?: string[];
@@ -294,6 +307,11 @@ export interface CreatedClone {
 /** Whether a request ended because the user cancelled it. */
 export const isCancelled = (error: unknown) =>
   typeof error === 'object' && !!error && 'code' in error && error.code === 'cancelled';
+
+/** Opening a folder failed because it, or the repository in it, is not there. */
+export const repositoryMissing = (error: unknown) =>
+  (typeof error === 'object' && !!error && 'code' in error && error.code === 'missing_folder') ||
+  /not a git repository/i.test(errorMessage(error));
 
 export function errorMessage(error: unknown): string {
   if (typeof error === 'object' && error && 'message' in error)

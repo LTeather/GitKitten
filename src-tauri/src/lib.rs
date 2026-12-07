@@ -215,9 +215,14 @@ async fn github_branch_policy(
     state.github.branch_policy(&owner, &repo, &branch).await
 }
 #[tauri::command]
-async fn blame(state: State<'_, AppState>, path: String, file: String) -> Result<git::Blame> {
+async fn blame(
+    state: State<'_, AppState>,
+    path: String,
+    file: String,
+    oid: Option<String>,
+) -> Result<git::Blame> {
     let git = state.git.clone();
-    blocking(move || git.blame(&path, &file)).await
+    blocking(move || git.blame(&path, &file, oid.as_deref())).await
 }
 #[tauri::command]
 async fn commit_details(
@@ -603,11 +608,12 @@ async fn file_action(
     path: String,
     file: String,
     action: String,
+    line: Option<u32>,
 ) -> Result<()> {
     github::require_sign_in()?;
     let git = state.git.clone();
     let editor = chosen_editor(&state)?;
-    blocking(move || file_actions::open_file(&git, &path, &file, &action, &editor)).await
+    blocking(move || file_actions::open_file(&git, &path, &file, &action, &editor, line)).await
 }
 #[tauri::command]
 async fn open_terminal(state: State<'_, AppState>, path: String) -> Result<()> {

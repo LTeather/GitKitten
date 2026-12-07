@@ -68,7 +68,8 @@ export const api = {
     invoke<MergePreflight>('merge_preflight', { path, target }),
   branchPolicy: (owner: string, repo: string, branch: string) =>
     invoke<BranchPolicy>('github_branch_policy', { owner, repo, branch }),
-  blame: (path: string, file: string) => invoke<Blame>('blame', { path, file }),
+  /** Who last changed each line, now or as of commit `oid`. */
+  blame: (path: string, file: string, oid?: string) => invoke<Blame>('blame', { path, file, oid }),
   stashDetails: (path: string, name: string) =>
     invoke<StashDetails>('stash_details', { path, name }).then(sortFiles),
   details: (path: string, oid: string) =>
@@ -183,8 +184,9 @@ export const api = {
       description,
       private: isPrivate,
     }),
-  fileAction: (path: string, file: string, action: 'reveal' | 'editor' | 'open') =>
-    invoke<void>('file_action', { path, file, action }),
+  /** `line` is where the editor should start. */
+  fileAction: (path: string, file: string, action: 'reveal' | 'editor' | 'open', line?: number) =>
+    invoke<void>('file_action', { path, file, action, line }),
   openUrl: (url: string) => invoke<void>('open_url', { url }),
   credentialAnswer: (id: string, value: string | null) =>
     invoke<void>('credential_answer', { id, value }),

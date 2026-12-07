@@ -8,7 +8,7 @@ import {
   type MouseEvent,
   type PointerEvent,
 } from 'react';
-import { ContextMenu, useContextMenu } from './ContextMenu';
+import { ContextMenu, useContextMenu, type MenuItem } from './ContextMenu';
 import {
   ChevronDown,
   ChevronUp,
@@ -19,7 +19,14 @@ import {
   Search,
   X,
 } from 'lucide-react';
-import { changeLines, parseDiff, splitDiff, type DiffLine, type LineExclusions } from '../diff';
+import {
+  changeLines,
+  lineInNewFile,
+  parseDiff,
+  splitDiff,
+  type DiffLine,
+  type LineExclusions,
+} from '../diff';
 import type { Diff, FileChange, FileSelection } from '../types';
 import { LineCounts } from './LineCounts';
 import { highlightDiff, highlightSource } from '../syntax';
@@ -59,6 +66,8 @@ interface Props {
   onBlame?: (path: string) => void;
   /** Throw away chosen working changes; `what` describes them for confirmation. */
   onDiscardLines?: (lines: LineExclusions, what: string) => void;
+  /** Open the working file in the user's editor. */
+  editor?: { name: string; disabled?: string | false; open: (line: number) => void };
 }
 
 export function DiffViewer({
@@ -72,6 +81,7 @@ export function DiffViewer({
   onHistory,
   onBlame,
   onDiscardLines,
+  editor,
 }: Props) {
   const { size, rowHeight, wrap } = useCodeDisplay();
   const [split, setSplit] = useState(false);
@@ -293,27 +303,44 @@ export function DiffViewer({
     () => new Map(lines.map((line, index) => [line, highlighted[index]])),
     [lines, highlighted],
   );
-  // Right-clicking a changed line offers to discard it or its whole change.
+  // Right-clicking a line offers to open it in the editor, and a changed one to
+  // discard it or its whole change.
   const menus = useContextMenu();
-  const discardMenu = (line: DiffLine | null, event: MouseEvent<HTMLElement>) => {
-    if (!choice || !onDiscardLines || !isChange(line)) return;
-    const { hunk, offset } = place.get(line)!;
-    const text = choice.hunks[hunk];
-    const number = line.kind === 'add' ? line.newLine : line.oldLine;
-    menus.open(event, `Discard options for line ${number}`, [
-      {
-        label: `Discard ${line.kind === 'add' ? 'added' : 'removed'} line ${number}…`,
-        danger: true,
-        disabled: choice.disabled && 'Wait for the current action to finish.',
-        onSelect: () => onDiscardLines({ [text]: [offset] }, `line ${number}`),
-      },
-      {
-        label: `Discard change ${hunk + 1}…`,
-        danger: true,
-        disabled: choice.disabled && 'Wait for the current action to finish.',
-        onSelect: () => onDiscardLines({ [text]: changeLines(text) }, `change ${hunk + 1}`),
-      },
-    ]);
+  const editorItem = (line: number): MenuItem[] =>
+    editor
+      ? [
+          {
+            label: `Open line ${line} in ${editor.name}`,
+            disabled: editor.disabled,
+            onSelect: () => editor.open(line),
+          },
+        ]
+      : [];
+  const lineMenu = (line: DiffLine | null, event: MouseEvent<HTMLElement>) => {
+    if (!line) return;
+    const target = lineInNewFile(lines, line);
+    const items = target === null ? [] : editorItem(target);
+    const number = line.kind === 'remove' ? line.oldLine : line.newLine;
+    if (choice && onDiscardLines && isChange(line)) {
+      const { hunk, offset } = place.get(line)!;
+      const text = choice.hunks[hunk];
+      if (items.length) items.push('separator');
+      items.push(
+        {
+          label: `Discard ${line.kind === 'add' ? 'added' : 'removed'} line ${number}…`,
+          danger: true,
+          disabled: choice.disabled && 'Wait for the current action to finish.',
+          onSelect: () => onDiscardLines({ [text]: [offset] }, `line ${number}`),
+        },
+        {
+          label: `Discard change ${hunk + 1}…`,
+          danger: true,
+          disabled: choice.disabled && 'Wait for the current action to finish.',
+          onSelect: () => onDiscardLines({ [text]: changeLines(text) }, `change ${hunk + 1}`),
+        },
+      );
+    }
+    if (items.length) menus.open(event, `Actions for line ${number}`, items);
   };
 
   // Finding text searches the whole diff, including rows that are not rendered.
@@ -467,7 +494,7 @@ export function DiffViewer({
   const cell = (line: DiffLine | null, side: 'old' | 'new') => (
     <div
       className={`diff-cell ${line?.kind || 'blank'} ${excludedLine(line) ? 'excluded' : ''}`}
-      onContextMenu={(event) => discardMenu(line, event)}
+      onContextMenu={(event) => lineMenu(line, event)}
     >
       {lineToggle(line)}
       <span className="line-number">{side === 'old' ? line?.oldLine : line?.newLine}</span>
@@ -662,6 +689,10 @@ export function DiffViewer({
             tokens={sourceTokens}
             found={foundIn}
             added
+            onLineMenu={
+              editor &&
+              ((line, event) => menus.open(event, `Actions for line ${line}`, editorItem(line)))
+            }
           />
         ) : (
           <div
@@ -701,7 +732,7 @@ export function DiffViewer({
                         className={`diff-line ${line.kind} ${excludedLine(line) ? 'excluded' : ''}${inBlock(firstRow + offset)}`}
                         key={firstRow + offset}
                         data-row={firstRow + offset}
-                        onContextMenu={(event) => discardMenu(line, event)}
+                        onContextMenu={(event) => lineMenu(line, event)}
                       >
                         {lineToggle(line)}
                         <span className="line-number">{line.oldLine}</span>

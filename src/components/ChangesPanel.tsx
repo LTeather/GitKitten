@@ -67,6 +67,10 @@ function committedAgo(date: string, now = Date.now()) {
 const GITHUB_FILE_LIMIT = 100 * 1024 * 1024;
 const formatSize = (bytes: number) => `${(bytes / 1024 / 1024).toFixed(0)} MB`;
 
+/** Summary lengths to start counting at, and beyond which GitHub cuts them off. */
+const SUMMARY_HINT = 50;
+const SUMMARY_LIMIT = 72;
+
 export function ChangesPanel({
   snapshot,
   selection,
@@ -686,6 +690,18 @@ ${description.trimEnd()}`
             disabled={busy || !!snapshot.operation}
             required
           />
+          {summary.length > SUMMARY_HINT && (
+            <span
+              className={`summary-length${summary.length > SUMMARY_LIMIT ? ' long' : ''}`}
+              data-tooltip={
+                summary.length > SUMMARY_LIMIT
+                  ? `GitHub cuts summaries off after ${SUMMARY_LIMIT} characters. Put the rest in the description.`
+                  : `Short summaries are easier to read. GitHub shows the first ${SUMMARY_LIMIT} characters.`
+              }
+            >
+              {summary.length}/{SUMMARY_LIMIT}
+            </span>
+          )}
         </div>
         {/* Like GitHub Desktop, extra commit options sit along the description's
             bottom edge. */}

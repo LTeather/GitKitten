@@ -34,3 +34,27 @@ test('choosing an external editor renames Open in… and is saved apart from Git
     { file: 'README.md', action: 'editor' },
   ]);
 });
+
+test('right-clicking a diff line opens the editor there', async ({ page }) => {
+  await openWorkspace(page, { mode: 'hunks' });
+  await page.getByRole('button', { name: 'src/components/FlightBoard.tsx', exact: true }).click();
+  const diff = page.getByRole('region', { name: 'File diff' });
+  const open = async (text: string, line: number) => {
+    await diff.locator('.diff-line', { hasText: text }).click({ button: 'right' });
+    await page.getByRole('menuitem', { name: `Open line ${line} in Visual Studio Code` }).click();
+  };
+  await open('gates = 12', 2);
+  await diff
+    .locator('.diff-line', { hasText: "'debug board', refresh" })
+    .click({ button: 'right' });
+  await expect(page.getByRole('menuitem', { name: 'Discard added line 41…' })).toBeVisible();
+  await page.screenshot({ path: 'test-results/diff-line-menu.png' });
+  await page.keyboard.press('Escape');
+  // A removed line opens where it used to be.
+  await open("'debug board');", 41);
+  const file = 'src/components/FlightBoard.tsx';
+  expect(await page.evaluate(() => (window as any).__gitkittenTest.fileActions)).toEqual([
+    { file, action: 'editor', line: 2 },
+    { file, action: 'editor', line: 41 },
+  ]);
+});

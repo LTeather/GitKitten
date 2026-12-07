@@ -1,3 +1,4 @@
+import { displayPath } from './paths';
 import type { Mutation } from './types';
 
 /** Where discarded files go on this system. */
@@ -26,6 +27,8 @@ export function mutationSuccess(request: Mutation): string | null {
       return request.amend ? 'Commit amended.' : 'Commit created.';
     case 'discard_lines':
       return `Discarded the chosen lines of ${request.value}.`;
+    case 'file_restore':
+      return `Restored ${displayPath(value)} from ${short(request.base)}. Review it in Changes.`;
     case 'discard':
       return `Discarded changes in ${files(request)}.`;
     case 'branch_create':

@@ -214,7 +214,7 @@ impl GitService {
         // Otherwise starting Git there fails as if Git itself were missing.
         if !Path::new(path).is_dir() {
             return Err(AppError::new(
-                "invalid_path",
+                "missing_folder",
                 format!("{path} is not a folder, or no longer exists."),
             ));
         }
@@ -923,21 +923,32 @@ impl GitService {
             .parse()
             .map_err(|_| AppError::new("git_error", "Could not count the commits to merge."))
     }
-    /// Who last changed each line of a working-tree file. Uncommitted lines use
-    /// the all-zero commit ID. Large files are refused, like previews.
-    pub fn blame(&self, path: &str, file: &str) -> Result<Blame> {
+    /// Who last changed each line of a file, in the working tree or as of commit
+    /// `oid`. Uncommitted lines use the all-zero commit ID. Large files are refused,
+    /// like previews.
+    pub fn blame(&self, path: &str, file: &str, oid: Option<&str>) -> Result<Blame> {
         validate_file_path(file)?;
         let root = self.root(path)?;
-        let size = std::fs::metadata(paths::join(&root, file))
-            .map_err(io_error)?
-            .len();
+        let size = if let Some(oid) = oid {
+            validate_oid(oid)?;
+            self.text(&root, &["cat-file", "-s", &format!("{oid}:{file}")])?
+                .parse()
+                .map_err(io_error)?
+        } else {
+            std::fs::metadata(paths::join(&root, file))
+                .map_err(io_error)?
+                .len()
+        };
         if size > 2 * 1024 * 1024 {
             return Err(AppError::new(
                 "too_large",
                 "This file is too large to blame here. Use git blame in a terminal.",
             ));
         }
-        let bytes = self.run(&root, &["blame", "--porcelain", "--", file])?;
+        let mut args = vec!["blame", "--porcelain"];
+        args.extend(oid);
+        args.extend(["--", file]);
+        let bytes = self.run(&root, &args)?;
         Ok(parse_blame(&String::from_utf8_lossy(&bytes)))
     }
     pub fn details(&self, path: &str, oid: &str) -> Result<CommitDetails> {
@@ -1311,6 +1322,9 @@ impl GitService {
         if request.action == "patch_apply" {
             return self.apply_patch(&root, value);
         }
+        if request.action == "file_restore" {
+            return crate::file_actions::restore(self, &root, value, start.unwrap_or(""));
+        }
         if request.action == "discard_lines" {
             let lines = request
                 .hunks
@@ -1377,6 +1391,11 @@ impl GitService {
         } else {
             None
         };
+        // With `base`, a branch is deleted only while it is still at that commit.
+        let lease = match (&remote_branch, start) {
+            (Some((_, refspec)), Some(oid)) => Some(format!("--force-with-lease={refspec}:{oid}")),
+            _ => None,
+        };
         // tag_push and tag_remote_delete name a tag; resolve its remote and refspec.
         let tag_target = if matches!(request.action.as_str(), "tag_push" | "tag_remote_delete") {
             Some(tag_target(
@@ -1402,7 +1421,12 @@ impl GitService {
                 None => unreachable!("resolved above"),
             },
             "remote_branch_delete" => match &remote_branch {
-                Some((remote, refspec)) => vec!["push", remote, "--delete", refspec],
+                Some((remote, refspec)) => {
+                    let mut args = vec!["push"];
+                    args.extend(lease.as_deref());
+                    args.extend([remote.as_str(), "--delete", refspec]);
+                    args
+                }
                 None => unreachable!("resolved above"),
             },
             "stage" => vec!["add", "--"],
@@ -1537,6 +1561,18 @@ impl GitService {
             }
             "branch_delete" => {
                 validate_ref(value)?;
+                let name = format!("refs/heads/{value}");
+                if start.is_some_and(|oid| {
+                    !snapshot
+                        .references
+                        .iter()
+                        .any(|reference| reference.name == name && reference.oid == oid)
+                }) {
+                    return Err(AppError::new(
+                        "stale_request",
+                        format!("{value} has changed, so it was not deleted."),
+                    ));
+                }
                 if request.force {
                     vec!["branch", "-D", value]
                 } else {
@@ -2995,6 +3031,8 @@ pub struct Mutation {
     #[serde(default)]
     pub expected: Option<String>,
     /// For `branch_create` and `tag_create`: the commit to start from instead of HEAD.
+    /// For `file_restore`: the commit whose version to bring back. For `branch_delete`
+    /// and `remote_branch_delete`: delete only while the branch is at this commit.
     #[serde(default)]
     pub base: Option<String>,
     /// How to preserve local changes during checkout.
@@ -3104,6 +3142,13 @@ pub struct BlameCommit {
     /// When the commit was made, in seconds since the Unix epoch.
     time: i64,
     summary: String,
+    /// Where the file was before this commit; none when the commit added it.
+    previous: Option<BlameVersion>,
+}
+#[derive(Debug, Serialize)]
+pub struct BlameVersion {
+    oid: String,
+    file: String,
 }
 #[derive(Debug, Serialize)]
 pub struct BlameLine {
@@ -3246,6 +3291,7 @@ fn parse_blame(text: &str) -> Blame {
                 author: String::new(),
                 time: 0,
                 summary: String::new(),
+                previous: None,
             });
             continue;
         }
@@ -3254,6 +3300,16 @@ fn parse_blame(text: &str) -> Blame {
                 "author" => commit.author = value.to_owned(),
                 "author-time" => commit.time = value.parse().unwrap_or(0),
                 "summary" => commit.summary = value.to_owned(),
+                // A name Git had to quote, or that is not UTF-8, cannot be followed.
+                "previous" => {
+                    commit.previous = value
+                        .split_once(' ')
+                        .filter(|(_, file)| !file.starts_with('"') && !file.contains('\u{FFFD}'))
+                        .map(|(oid, file)| BlameVersion {
+                            oid: oid.to_owned(),
+                            file: file.to_owned(),
+                        })
+                }
                 _ => {}
             }
         }
@@ -3700,7 +3756,7 @@ pub(crate) mod tests {
             path: String::new(),
         };
         let open = |file: &str, action: &str, editor: &crate::file_actions::Editor| {
-            crate::file_actions::open_file(&git, path, file, action, editor)
+            crate::file_actions::open_file(&git, path, file, action, editor, None)
         };
         assert!(open("../outside", "open", &vscode).is_err());
         assert!(open(".git/config", "open", &vscode).is_err());
@@ -5928,7 +5984,7 @@ b
 
         // Uncommitted lines are attributed to the all-zero commit.
         std::fs::write(dir.path().join("cat.txt"), "meow\nPURR\nhiss\n").unwrap();
-        let blame = git.blame(path, "cat.txt").unwrap();
+        let blame = git.blame(path, "cat.txt", None).unwrap();
         let by_line: Vec<(String, String)> = blame
             .lines
             .iter()
@@ -5941,7 +5997,7 @@ b
         assert_eq!(by_line[1], ("PURR".into(), "Shout purr".into()));
         assert_eq!(blame.lines[2].oid, "0".repeat(40));
         assert_eq!(blame.commits[&blame.lines[0].oid].author, "Test User");
-        assert!(git.blame(path, "../outside").is_err());
+        assert!(git.blame(path, "../outside", None).is_err());
     }
 
     #[test]
@@ -6664,7 +6720,7 @@ b
         git.mutate(path, request("discard_file", None, &[&file]))
             .unwrap();
         assert_eq!(std::fs::read_to_string(&disk).unwrap(), lines("ONE", "two"));
-        assert_eq!(git.blame(path, &file).unwrap().lines.len(), 22);
+        assert_eq!(git.blame(path, &file, None).unwrap().lines.len(), 22);
         assert_eq!(git.history(path, 10, None, Some(&file)).unwrap().len(), 2);
 
         // Ignoring writes the name's real bytes.
@@ -6675,6 +6731,138 @@ b
         assert_eq!(names(), [".gitignore"]);
         let ignored = std::fs::read(root.join(".gitignore")).unwrap();
         assert_eq!(ignored, b"/log\xE9\n");
+    }
+
+    #[test]
+    fn blames_earlier_versions_across_a_rename() {
+        let (dir, git) = repo();
+        let (root, path) = (dir.path(), dir.path().to_str().unwrap());
+        let commit = |message: &str| {
+            git.run(root, &["add", "-A"]).unwrap();
+            git.run(root, &["commit", "-m", message]).unwrap();
+            git.text(root, &["rev-parse", "HEAD"]).unwrap()
+        };
+        std::fs::write(root.join("old name"), "1\n2\n3\n4\n5\n").unwrap();
+        let first = commit("first");
+        std::fs::rename(root.join("old name"), root.join("new")).unwrap();
+        std::fs::write(root.join("new"), "1\n2\n3\n4\nfive\n").unwrap();
+        let second = commit("second");
+        std::fs::write(root.join("new"), "1\n2\n3\n4\nFIVE\n").unwrap();
+
+        let now = git.blame(path, "new", None).unwrap();
+        let step = |blame: &Blame| {
+            let previous = blame.commits[&blame.lines[4].oid].previous.as_ref();
+            previous.map(|version| (version.oid.clone(), version.file.clone()))
+        };
+        assert_eq!(step(&now), Some((second.clone(), "new".into())));
+        let before = git.blame(path, "new", Some(&second)).unwrap();
+        assert_eq!(before.lines[4].text, "five");
+        assert_eq!(step(&before), Some((first.clone(), "old name".into())));
+        let start = git.blame(path, "old name", Some(&first)).unwrap();
+        assert_eq!(start.lines[4].text, "5");
+        assert_eq!(step(&start), None);
+        assert!(git.blame(path, "new", Some(&first)).is_err());
+        assert!(git.blame(path, "new", Some("HEAD")).is_err());
+        assert_eq!(
+            git.root("/no/such/folder").unwrap_err().code,
+            "missing_folder"
+        );
+    }
+
+    #[test]
+    fn restores_a_file_from_a_commit_without_touching_staging() {
+        let (dir, git) = repo();
+        let (root, path) = (dir.path(), dir.path().to_str().unwrap());
+        let commit = |message: &str| {
+            git.run(root, &["add", "-A"]).unwrap();
+            git.run(root, &["commit", "-m", message]).unwrap();
+            git.text(root, &["rev-parse", "HEAD"]).unwrap()
+        };
+        std::fs::create_dir(root.join("deep")).unwrap();
+        std::fs::write(root.join("deep/cat[1]"), "first").unwrap();
+        std::fs::write(root.join("cat"), "first").unwrap();
+        let first = commit("first");
+        std::fs::remove_dir_all(root.join("deep")).unwrap();
+        std::fs::write(root.join("cat"), "second").unwrap();
+        commit("second");
+        std::fs::write(root.join("cat"), "staged").unwrap();
+        git.run(root, &["add", "cat"]).unwrap();
+        std::fs::write(root.join("cat"), "unsaved restore work").unwrap();
+        let restore = |file: &str, oid: &str| {
+            let mut request = request("file_restore", Some(file), &[]);
+            request.base = Some(oid.into());
+            git.mutate(path, request)
+        };
+        restore("cat", &first).unwrap();
+        assert_eq!(std::fs::read_to_string(root.join("cat")).unwrap(), "first");
+        assert_eq!(git.text(root, &["show", ":cat"]).unwrap(), "staged");
+        let trash = git.trash_dir.lock().unwrap().clone().unwrap();
+        assert!(std::fs::read_dir(trash).unwrap().any(|entry| {
+            std::fs::read_to_string(entry.unwrap().path())
+                .is_ok_and(|text| text == "unsaved restore work")
+        }));
+        // Again, there is nothing to do.
+        assert!(restore("cat", &first).is_err());
+        // A deleted file comes back, with its folder.
+        restore("deep/cat[1]", &first).unwrap();
+        assert_eq!(
+            std::fs::read_to_string(root.join("deep/cat[1]")).unwrap(),
+            "first"
+        );
+        for file in ["missing", "deep", "../cat", ".git/config"] {
+            assert!(restore(file, &first).is_err(), "{file}");
+        }
+        assert!(restore("cat", "HEAD").is_err());
+    }
+
+    #[test]
+    fn deletes_merged_branches_only_at_the_expected_commit() {
+        let (dir, git) = repo();
+        let (root, path) = (dir.path(), dir.path().to_str().unwrap());
+        let remote = tempfile::tempdir().unwrap();
+        git.run(remote.path(), &["init", "--bare"]).unwrap();
+        let tip = || git.text(root, &["rev-parse", "HEAD"]).unwrap();
+        git.run(root, &["commit", "--allow-empty", "-m", "base"])
+            .unwrap();
+        let base = tip();
+        git.run(root, &["switch", "-c", "topic"]).unwrap();
+        git.run(root, &["commit", "--allow-empty", "-m", "work"])
+            .unwrap();
+        let work = tip();
+        git.run(
+            root,
+            &["remote", "add", "origin", remote.path().to_str().unwrap()],
+        )
+        .unwrap();
+        git.run(root, &["push", "-u", "origin", "topic"]).unwrap();
+        git.run(root, &["switch", "main"]).unwrap();
+        let delete = |action: &str, value: &str, oid: &str| {
+            let mut request = request(action, Some(value), &[]);
+            request.base = Some(oid.into());
+            request.force = action == "branch_delete";
+            git.mutate(path, request)
+        };
+        let tracking = "refs/remotes/origin/topic";
+        assert_eq!(
+            delete("branch_delete", "topic", &base).unwrap_err().code,
+            "stale_request"
+        );
+        assert!(delete("remote_branch_delete", tracking, &base).is_err());
+        assert!(git
+            .run(
+                remote.path(),
+                &["rev-parse", "--verify", "refs/heads/topic"]
+            )
+            .is_ok());
+        delete("branch_delete", "topic", &work).unwrap();
+        delete("remote_branch_delete", tracking, &work).unwrap();
+        assert!(git
+            .run(
+                remote.path(),
+                &["rev-parse", "--verify", "refs/heads/topic"]
+            )
+            .is_err());
+        assert_eq!(git.snapshot(path).unwrap().references.len(), 1);
     }
 
     #[test]

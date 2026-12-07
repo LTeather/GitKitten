@@ -27,6 +27,20 @@ export function parseDiff(text: string): DiffLine[] {
   });
 }
 
+/**
+ * Where a diff line is in the new version of the file. A removed line is not there,
+ * so it counts as the line that follows it, or else the one before. Null when the
+ * new version has no lines nearby, as for a deleted file.
+ */
+export function lineInNewFile(lines: DiffLine[], line: DiffLine): number | null {
+  if (line.kind === 'header') return null;
+  const at = lines.indexOf(line);
+  for (const by of [1, -1])
+    for (let i = at; lines[i] && !lines[i].text.startsWith('@@ '); i += by)
+      if (lines[i].newLine !== null) return lines[i].newLine;
+  return null;
+}
+
 export function splitDiff(lines: DiffLine[]): { left: DiffLine | null; right: DiffLine | null }[] {
   const rows: { left: DiffLine | null; right: DiffLine | null }[] = [];
   for (let i = 0; i < lines.length; ) {

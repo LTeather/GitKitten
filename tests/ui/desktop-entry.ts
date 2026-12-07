@@ -158,7 +158,10 @@ const state = {
   updateInstalls: 0,
   updateRestarts: 0,
   commands: [] as string[],
-  fileActions: [] as { file: string; action: string }[],
+  /** Folders that are gone, and the one the folder window returns. */
+  missing: [] as string[],
+  chosenFolder: null as string | null,
+  fileActions: [] as { file: string; action: string; line?: number }[],
   mutations: [] as Mutation[],
   branch: 'main',
   ahead: demoSnapshot.ahead,
@@ -258,6 +261,8 @@ mockIPC(
         };
       }
       case 'repository':
+        if (state.missing.includes(args.path as string))
+          throw { code: 'missing_folder', message: `${args.path} is not a folder.` };
         return {
           ...demoSnapshot,
           stashes: state.stashRemoved ? [] : demoSnapshot.stashes,
@@ -434,7 +439,11 @@ mockIPC(
             : {};
         return { 'developer@example.com': 'https://avatars.githubusercontent.com/u/123?v=4' };
       case 'file_action':
-        state.fileActions.push({ file: args.file as string, action: args.action as string });
+        state.fileActions.push({
+          file: args.file as string,
+          action: args.action as string,
+          ...(args.line === undefined ? {} : { line: args.line as number }),
+        });
         return;
       case 'stale_branches':
         return state.staleBranches;
@@ -793,6 +802,8 @@ mockIPC(
       case 'open_url':
         state.openedUrls.push(args.url as string);
         return;
+      case 'plugin:dialog|open':
+        return state.chosenFolder;
       default:
         throw new Error(`Unexpected desktop command: ${command}`);
     }

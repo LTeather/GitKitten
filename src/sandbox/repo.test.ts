@@ -697,3 +697,21 @@ describe('cleaning up, adding to commits and pulling over changes', () => {
     expect(r.stashes).toEqual([]);
   });
 });
+
+it('restores a file from a commit and blames earlier versions', () => {
+  const r = repo();
+  const first = r.headOid()!;
+  const original = r.worktree['cat.txt'];
+  r.worktree['cat.txt'] = 'second\n';
+  r.mutate({ action: 'commit_selected', value: 'Second', paths: ['cat.txt'] });
+  const second = r.headOid()!;
+  const line = r.blame('cat.txt').lines[0];
+  expect(line.oid).toBe(second);
+  expect(r.blame('cat.txt').commits[second].previous).toEqual({ oid: first, file: 'cat.txt' });
+  expect(r.blame('cat.txt', first).lines[0].oid).not.toBe(second);
+
+  const restore = { action: 'file_restore', value: 'cat.txt', base: first };
+  r.mutate(restore);
+  expect(r.worktree['cat.txt']).toBe(original);
+  expect(error(() => r.mutate(restore))).toMatch(/already the same/);
+});

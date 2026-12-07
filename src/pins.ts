@@ -74,6 +74,16 @@ export function toggleBranchPin(root: string, name: string) {
   write({ ...read(), branches: next.length ? { ...others, [root]: next } : others });
 }
 
+/** Keep a moved repository's pins. */
+export function movePins(from: string, to: string) {
+  const { repositories, branches } = read();
+  const { [from]: names, ...others } = branches;
+  write({
+    repositories: [...new Set(repositories.map((path) => (path === from ? to : path)))],
+    branches: names ? { [to]: names, ...others } : branches,
+  });
+}
+
 export function usePins(): Pins {
   return useSyncExternalStore((changed) => {
     listeners.add(changed);

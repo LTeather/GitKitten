@@ -1,9 +1,11 @@
-import { expect, it } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import {
+  branchPlaces,
   commentThreads,
   conversation,
   mergeBlocker,
   mergeMethods,
+  mergedBranches,
   reviewStates,
   type PullRequest,
 } from './github';
@@ -117,4 +119,60 @@ it('groups review comments into threads by file and line', () => {
   expect(thread.root.id).toBe(1);
   expect(thread.replies.map((item) => item.id)).toEqual([3, 4]);
   expect(files.get('b.ts')!.get('outdated')![0].root.id).toBe(5);
+});
+
+describe('branches left by a merged pull request', () => {
+  const sha = 'a'.repeat(40);
+  const remote = { owner: 'Kitten', repo: 'cat', remote: 'origin' };
+  const pull = (head: object = {}) =>
+    ({
+      number: 7,
+      base: { ref: 'main' },
+      head: { ref: 'topic', sha, repo: { full_name: 'kitten/cat' }, ...head },
+    }) as PullRequest;
+  const refs = (...names: string[]) => ({
+    defaultBranch: 'main',
+    references: names.map((name) => ({ name, oid: sha, current: false })) as never,
+  });
+
+  it('finds its local, review and remote branches', () => {
+    const all = refs(
+      'refs/heads/topic',
+      'refs/heads/pr/7',
+      'refs/heads/main',
+      'refs/remotes/origin/topic',
+      'refs/remotes/other/topic',
+    );
+    expect(mergedBranches(pull(), all, remote)).toEqual([
+      'refs/heads/topic',
+      'refs/heads/pr/7',
+      'refs/remotes/origin/topic',
+    ]);
+    // A fork's branch is not the one of the same name here on GitHub.
+    for (const repo of [null, { full_name: 'tabby/cat' }])
+      expect(mergedBranches(pull({ repo }), all, remote)).not.toContain(
+        'refs/remotes/origin/topic',
+      );
+  });
+  it('leaves moved and long-lived branches alone', () => {
+    expect(mergedBranches(pull({ sha: 'b'.repeat(40) }), refs('refs/heads/topic'), remote)).toEqual(
+      [],
+    );
+    expect(
+      mergedBranches(
+        pull({ ref: 'main' }),
+        refs('refs/heads/main', 'refs/remotes/origin/main'),
+        remote,
+      ),
+    ).toEqual([]);
+  });
+  it('says where they are', () => {
+    expect(branchPlaces(['refs/heads/a/b', 'refs/remotes/origin/a/b'])).toBe(
+      'a/b here and on GitHub',
+    );
+    expect(branchPlaces(['refs/heads/pr/7', 'refs/remotes/origin/a/b'])).toBe(
+      'pr/7 here, and a/b on GitHub',
+    );
+    expect(branchPlaces(['refs/heads/a', 'refs/heads/pr/7'])).toBe('a and pr/7 here');
+  });
 });

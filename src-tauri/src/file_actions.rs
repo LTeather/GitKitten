@@ -1,6 +1,9 @@
-use crate::git::{io_error, validate_file_path, AppError, GitService, Result, Snapshot};
+use crate::git::{
+    io_error, validate_file_path, validate_oid, AppError, GitService, Result, Snapshot,
+};
 use crate::paths;
 use std::{
+    ffi::OsString,
     fs,
     path::{Path, PathBuf},
 };
@@ -87,7 +90,62 @@ pub struct Editor {
     pub path: String,
 }
 
-fn open_in_editor(file: &Path, editor: &Editor) -> Result<()> {
+/// A canonical path as other programs expect it: many do not understand the
+/// `\\?\` prefix Windows puts before it.
+fn plain(path: &Path) -> PathBuf {
+    #[cfg(windows)]
+    if let Some(text) = path.to_str() {
+        if let Some(share) = text.strip_prefix(r"\\?\UNC\") {
+            return PathBuf::from(format!(r"\\{share}"));
+        }
+        if let Some(rest) = text.strip_prefix(r"\\?\") {
+            return PathBuf::from(rest);
+        }
+    }
+    path.to_path_buf()
+}
+
+/// Arguments that open `file` in a chosen program, at `line` when the program is
+/// one whose way of asking for a line is known.
+fn editor_arguments(program: &Path, file: &Path, line: Option<u32>) -> Vec<OsString> {
+    let file = file.as_os_str().to_owned();
+    let Some(line) = line else {
+        return vec![file];
+    };
+    let name = program
+        .file_stem()
+        .unwrap_or_default()
+        .to_string_lossy()
+        .to_lowercase();
+    let mut at_line = file.clone();
+    at_line.push(format!(":{line}"));
+    match name.as_str() {
+        "code" | "code-insiders" | "codium" | "vscodium" | "cursor" | "windsurf" => {
+            vec!["--goto".into(), at_line]
+        }
+        "subl" | "sublime_text" | "zed" => vec![at_line],
+        "notepad++" => vec![format!("-n{line}").into(), file],
+        "vim" | "gvim" | "nvim" | "nvim-qt" | "emacs" | "emacsclient" | "gedit" => {
+            vec![format!("+{line}").into(), file]
+        }
+        "kate" | "idea" | "idea64" | "webstorm" | "webstorm64" | "pycharm" | "pycharm64"
+        | "rider" | "rider64" | "clion" | "clion64" | "goland" | "goland64" | "phpstorm"
+        | "phpstorm64" | "rustrover" | "rustrover64" | "rubymine" | "rubymine64" => {
+            vec!["--line".into(), line.to_string().into(), file]
+        }
+        _ => vec![file],
+    }
+}
+
+/// The address that opens `file` in an editor with its own URL scheme.
+fn editor_url(scheme: &str, file: &Path, line: Option<u32>) -> Result<String> {
+    let file_url = url::Url::from_file_path(file)
+        .map_err(|_| AppError::new("invalid_path", "Invalid file path"))?;
+    let line = line.map(|line| format!(":{line}")).unwrap_or_default();
+    Ok(format!("{scheme}://file{}{line}", file_url.path()))
+}
+
+fn open_in_editor(file: &Path, editor: &Editor, line: Option<u32>) -> Result<()> {
     let scheme = match editor.kind.as_str() {
         "vscode" => "vscode",
         "vscode-insiders" => "vscode-insiders",
@@ -101,7 +159,7 @@ fn open_in_editor(file: &Path, editor: &Editor) -> Result<()> {
                 ));
             }
             std::process::Command::new(program)
-                .arg(file)
+                .args(editor_arguments(program, &plain(file), line))
                 .spawn()
                 .map_err(io_error)?;
             return Ok(());
@@ -113,9 +171,7 @@ fn open_in_editor(file: &Path, editor: &Editor) -> Result<()> {
             ))
         }
     };
-    let file_url = url::Url::from_file_path(file)
-        .map_err(|_| AppError::new("invalid_path", "Invalid file path"))?;
-    open::that(format!("{scheme}://file{}", file_url.path())).map_err(io_error)
+    open::that(editor_url(scheme, file, line)?).map_err(io_error)
 }
 
 /// Open a validated repository's own folder.
@@ -129,8 +185,8 @@ pub fn open_folder(git: &GitService, path: &str, action: &str, editor: &Editor) 
             .spawn()
             .map(|_| ())
             .map_err(io_error),
-        "reveal" => open::that(&root).map_err(io_error),
-        "editor" => open_in_editor(&root, editor),
+        "reveal" => open::that(plain(&root)).map_err(io_error),
+        "editor" => open_in_editor(&root, editor, None),
         _ => Err(AppError::new(
             "invalid_request",
             "Unsupported folder action.",
@@ -138,12 +194,14 @@ pub fn open_folder(git: &GitService, path: &str, action: &str, editor: &Editor) 
     }
 }
 
+/// Open or show a validated working file. `line` is where an editor should start.
 pub fn open_file(
     git: &GitService,
     path: &str,
     file: &str,
     action: &str,
     editor: &Editor,
+    line: Option<u32>,
 ) -> Result<()> {
     let root = git.root(path)?;
     let file = target(&root, file)?;
@@ -155,12 +213,12 @@ pub fn open_file(
     }
     match action {
         "open" => open::that(&file).map_err(io_error),
-        "editor" => open_in_editor(&file, editor),
+        "editor" => open_in_editor(&file, editor, line.filter(|line| *line > 0)),
         "reveal" => {
             #[cfg(target_os = "windows")]
             {
                 std::process::Command::new("explorer.exe")
-                    .arg(format!("/select,{}", file.display()))
+                    .arg(format!("/select,{}", plain(&file).display()))
                     .spawn()
                     .map_err(io_error)?;
             }
@@ -180,6 +238,73 @@ pub fn open_file(
         }
         _ => Err(AppError::new("invalid_request", "Unsupported file action.")),
     }
+}
+
+/// Put a file back as it was in commit `oid`. Only the working file changes, and the
+/// version it replaces goes to the Trash first. The caller holds the repository lock.
+pub fn restore(git: &GitService, root: &Path, file: &str, oid: &str) -> Result<String> {
+    validate_oid(oid)?;
+    validate_file_path(file)?;
+    // Its folder may be gone too, so check the folders that are still there.
+    let mut folder = Path::new(file).parent();
+    while let Some(parent) = folder.filter(|parent| !parent.as_os_str().is_empty()) {
+        let path = paths::join(root, &parent.to_string_lossy());
+        if fs::symlink_metadata(&path).is_ok_and(|found| !found.is_dir()) {
+            return Err(AppError::new(
+                "invalid_path",
+                "Something else is now where this file's folder was.",
+            ));
+        }
+        folder = parent.parent();
+    }
+    let entry = git.text(root, &["ls-tree", "--full-tree", oid, "--", file])?;
+    if !entry.starts_with("100") {
+        return Err(AppError::new(
+            "invalid_path",
+            "That commit has no regular file with this name.",
+        ));
+    }
+    let literal = format!(":(literal){file}");
+    let path = paths::join(root, file);
+    let existing = fs::symlink_metadata(&path).ok();
+    if existing.as_ref().is_some_and(|found| !found.is_file()) {
+        return Err(AppError::new(
+            "invalid_path",
+            "Something else is now where this file was.",
+        ));
+    }
+    if existing.is_some() {
+        if git
+            .run(root, &["diff", "--quiet", oid, "--", &literal])
+            .is_ok()
+        {
+            return Err(AppError::new(
+                "invalid_request",
+                "This file is already the same as that version.",
+            ));
+        }
+        git.discard_to_trash(&path)?;
+    }
+    let source = format!("--source={oid}");
+    git.run(root, &["restore", &source, "--worktree", "--", &literal])
+        .map_err(|error| {
+            if existing.is_none() {
+                return error;
+            }
+            AppError::new(
+                &error.code,
+                format!(
+                    "{} The version you had is in the {}.",
+                    error.message,
+                    if cfg!(windows) {
+                        "Recycle Bin"
+                    } else {
+                        "Trash"
+                    }
+                ),
+            )
+        })?;
+    Ok(String::new())
 }
 
 pub fn mutate_many(
@@ -315,4 +440,61 @@ pub fn mutate(
         fs::write(ignore, paths::bytes(&content)).map_err(io_error)?;
     }
     Ok(String::new())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn asks_each_editor_for_a_line_in_its_own_way() {
+        let arguments = |program: &str, line| {
+            editor_arguments(Path::new(program), Path::new("/cat/a b.txt"), line)
+                .into_iter()
+                .map(|argument| argument.into_string().unwrap())
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(arguments("/bin/subl", None), ["/cat/a b.txt"]);
+        assert_eq!(arguments("/bin/subl", Some(7)), ["/cat/a b.txt:7"]);
+        assert_eq!(
+            arguments("/bin/Code.exe", Some(7)),
+            ["--goto", "/cat/a b.txt:7"]
+        );
+        assert_eq!(
+            arguments("/bin/notepad++.exe", Some(7)),
+            ["-n7", "/cat/a b.txt"]
+        );
+        assert_eq!(arguments("/bin/gvim", Some(7)), ["+7", "/cat/a b.txt"]);
+        assert_eq!(
+            arguments("/bin/idea64.exe", Some(7)),
+            ["--line", "7", "/cat/a b.txt"]
+        );
+        // An unknown program gets only the file, never an argument it may misread.
+        assert_eq!(arguments("/bin/notepad.exe", Some(7)), ["/cat/a b.txt"]);
+    }
+
+    #[test]
+    fn editor_addresses_carry_the_line() {
+        let folder = tempfile::tempdir().unwrap();
+        let file = fs::canonicalize(folder.path()).unwrap().join("a b.txt");
+        let address = editor_url("cursor", &file, Some(12)).unwrap();
+        assert!(address.starts_with("cursor://file/"), "{address}");
+        assert!(address.ends_with("/a%20b.txt:12"), "{address}");
+        assert!(!address.contains('?'), "{address}");
+        assert!(editor_url("vscode", &file, None)
+            .unwrap()
+            .ends_with("/a%20b.txt"));
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn other_programs_get_ordinary_windows_paths() {
+        for (path, expected) in [
+            (r"\\?\C:\cat\a.txt", r"C:\cat\a.txt"),
+            (r"\\?\UNC\server\share\a.txt", r"\\server\share\a.txt"),
+            (r"C:\cat", r"C:\cat"),
+        ] {
+            assert_eq!(plain(Path::new(path)), Path::new(expected));
+        }
+    }
 }

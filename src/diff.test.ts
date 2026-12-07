@@ -2,6 +2,7 @@ import { expect, it } from 'vitest';
 import {
   changeLines,
   exclusionRequest,
+  lineInNewFile,
   parseDiff,
   selectableHunks,
   splitDiff,
@@ -60,4 +61,16 @@ it('does not turn the trailing newline into a numbered empty line', () => {
   const lines = parseDiff('@@ -0,0 +1,2 @@\n+one\n+two\n');
   expect(lines.map((line) => line.text)).toEqual(['@@ -0,0 +1,2 @@', '+one', '+two']);
   expect(lines.at(-1)?.newLine).toBe(2);
+});
+
+it('finds where any line is in the new file', () => {
+  const lines = parseDiff(
+    '@@ -1,4 +1,3 @@\n one\n-two\n-three\n+3\n four\n@@ -9,2 +8,1 @@\n nine\n-ten\n@@ -20,1 +18,0 @@\n-gone\n',
+  );
+  const at = (text: string) => lineInNewFile(lines, lines.find((line) => line.text === text)!);
+  expect([' one', '-two', '-three', '+3', ' four'].map(at)).toEqual([1, 2, 2, 2, 3]);
+  // The last line of a hunk has only the one before it.
+  expect(at('-ten')).toBe(8);
+  expect(at('-gone')).toBeNull();
+  expect(lineInNewFile(lines, lines[0])).toBeNull();
 });

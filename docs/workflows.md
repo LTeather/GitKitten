@@ -69,7 +69,16 @@ display label does not turn those escapes into a different actual filename.
 
 Right-click files to include/exclude, stash, discard, add ignore rules, inspect
 history or blame, copy paths, reveal in the file manager or open in an editor.
-Right-click a changed line to discard that line or hunk. Discarding whole files
+Files in a past commit have a menu too. **Restore this version…** puts the file back as
+it was then, and **Restore deleted file…** brings back one the commit deleted. The
+version you have now goes to the Recycle Bin or Trash, and the result appears in
+**Changes** for you to commit.
+
+In **Blame**, right-click a line and choose **Blame before this change** to see who
+changed it earlier; the arrow goes back.
+
+Right-click a line in a diff to open your editor there, or a changed line to discard
+that line or hunk. In an older commit's diff, the line may have moved since. Discarding whole files
 moves their current versions, untracked files included, to the Recycle Bin or
 Trash so they can be recovered; discarding lines or hunks is permanent. Preview
 stashes before applying, popping or dropping them. **Apply patch…** under
@@ -215,6 +224,10 @@ approve, comment or request changes, and merge using an allowed method. Merge
 requests include the reviewed head SHA so a moved branch must be reviewed again.
 Checking out a PR preserves an existing local `pr/NUMBER` branch.
 
+After a merge, **Finish up** switches to the branch it went into and pulls it. It can
+also delete the merged branch, here and on GitHub, which is ticked for your own pull
+requests. Only a branch still at the merged commit is deleted. Commit or stash your changes first if it has to switch branches.
+
 Switch the list between open and closed pull requests. In an open one, edit the
 title and description, request or remove reviewers, mark a draft as ready or convert
 it back, or close it without merging. A closed pull request that was not merged can
@@ -281,7 +294,10 @@ limits.
 ## Projects and activity
 
 Switch repositories from the **Current repository** menu, where a pin keeps one at
-the top. Ctrl+K (⌘K) opens the command palette, which finds actions, branches and
+the top. Right-click one to copy its path, open its folder or choose **Remove from
+GitKitten**, which takes it off the lists and out of workspaces without deleting its folder.
+If a repository's folder has moved, opening it offers **Locate…**, which keeps its pins,
+workspaces and unfinished commit message. Ctrl+K (⌘K) opens the command palette, which finds actions, branches and
 repositories as you type. **Workspaces…** in that
 menu groups recent repositories into named local workspaces. When the current
 repository belongs to a workspace, the menu lists that workspace's repositories
@@ -356,6 +372,8 @@ configuration**. **Use GitHub details** fills in your GitHub name and no-reply a
 A repository with its own name or email keeps it.
 
 Choose VS Code, VS Code Insiders, Cursor or an absolute custom editor program.
+Opening a diff line works with those three and with common custom editors such as
+Sublime Text, Notepad++, Vim, Zed and JetBrains IDEs; others open at the top of the file.
 Commit signing changes **global Git configuration**, including commits made in a
 terminal, and supports GPG, SSH and X.509. Keys remain in the existing signing tools.
 To change to GitHub Enterprise Server, sign out first and save the HTTPS host and

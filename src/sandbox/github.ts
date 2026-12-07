@@ -30,6 +30,8 @@ export interface SandboxPull {
   user: string;
   state: 'open' | 'closed';
   merged: boolean;
+  /** Where its branches were when it was merged. */
+  tips?: { head: string; base: string };
   updated: number;
   /** In GitHub's REST shape, like the comments. */
   reviews: PullRequestReview[];
@@ -157,6 +159,8 @@ export class GitHubServer {
     return repo.pulls.find((pull) => pull.number === number) ?? rejected('Not Found', 404);
   }
   private tips(repo: ServerRepo, pull: SandboxPull) {
+    // A merged pull request keeps its commits, even once its branch is deleted.
+    if (pull.tips) return pull.tips;
     const head = repo.refs.get(pull.head) ?? rejected('Head branch was deleted', 422);
     const base = repo.refs.get(pull.base) ?? rejected('Base branch was deleted', 422);
     return { head, base };
@@ -188,7 +192,11 @@ export class GitHubServer {
       merged_at: pull.merged ? new Date(pull.updated).toISOString() : null,
       requested_reviewers: (pull.reviewers ?? []).map((login) => ({ login })),
       requested_teams: [],
-      head: { ref: pull.head, sha: repo.refs.get(pull.head) },
+      head: {
+        ref: pull.head,
+        sha: pull.tips?.head ?? repo.refs.get(pull.head),
+        repo: { full_name: repo.key },
+      },
       user: { login: pull.user },
       updated_at: new Date(pull.updated).toISOString(),
     };
@@ -771,6 +779,7 @@ export class GitHubServer {
     repo.refs.set(pull.base, tip);
     pull.state = 'closed';
     pull.merged = true;
+    pull.tips = { head: preview.head, base: preview.base };
     pull.updated = now;
     return { merged: true, sha: tip, message: 'Pull Request successfully merged' };
   }
