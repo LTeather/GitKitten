@@ -42,7 +42,7 @@ test('file type and status icons explain themselves on hover', async ({ page }) 
   await row.locator('.file-icon').hover();
   await expect(page.getByRole('tooltip')).toHaveText('Readme file');
   await row.locator('.change-status').hover();
-  await expect(page.getByRole('tooltip')).toHaveText(/Modified|Added|Untracked/);
+  await expect(page.getByRole('tooltip')).toHaveText(/Modified|New/);
 
   await page.getByRole('button', { name: /Add live departure status/ }).click();
   await page.locator('.historical-file .change-status').first().hover();

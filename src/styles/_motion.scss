@@ -1,0 +1,243 @@
+/*
+ * Shared motion. Only things that appear, finish or arrive move; selecting files,
+ * switching commits and scrolling stay instant.
+ */
+:root {
+  --motion-fast: 0.12s;
+  --motion-base: 0.16s;
+  --motion-slow: 0.28s;
+  --ease-out: cubic-bezier(0.2, 0.8, 0.2, 1);
+  --ease-spring: cubic-bezier(0.3, 1.6, 0.5, 1);
+  /* Loads quicker than this show no loading message at all. */
+  --loading-delay: 0.15s;
+}
+
+@keyframes fade-in {
+  from {
+    opacity: 0;
+  }
+}
+
+/*
+ * Dialogs fade in and rise, and a copy of them does the reverse once they have closed
+ * (closingDialog.ts). The copy has .closing instead of [open], so style a dialog's
+ * layout for both. Never transform a dialog: the menus and
+ * tooltips inside it have fixed positions, which a transform would move.
+ */
+.modal[open] {
+  animation: modal-in var(--motion-base) var(--ease-out);
+}
+.modal[open]::backdrop {
+  animation: fade-in 0.16s ease-out;
+}
+.modal.closing {
+  pointer-events: none;
+  animation: modal-in var(--motion-base) var(--ease-out) reverse forwards;
+}
+.modal.closing::backdrop {
+  pointer-events: none;
+  animation: fade-in 0.16s ease-out reverse forwards;
+}
+@keyframes modal-in {
+  from {
+    opacity: 0;
+    top: 20px;
+  }
+}
+
+/* Menus slide from the edge they open from: --menu-shift is positive above a trigger. */
+.context-menu,
+.choice-menu,
+.account-popover,
+.merge-methods,
+details[open] > .menu-popover {
+  animation: menu-in var(--motion-fast) var(--ease-out);
+}
+.merge-methods {
+  --menu-shift: 4px;
+}
+@keyframes menu-in {
+  from {
+    opacity: 0;
+    transform: translateY(var(--menu-shift, -4px));
+  }
+}
+
+/* Pressing. Toolbar items fill their cell, so only their contents shrink. */
+button,
+.desktop-toolbar summary > *,
+.sync-primary > * {
+  transition:
+    background var(--motion-fast),
+    color var(--motion-fast),
+    scale var(--motion-fast) var(--ease-out);
+}
+:is(.primary, .danger, .modal-actions > button, .tab-bar > button):active:not(:disabled) {
+  scale: 0.97;
+}
+/* Keeps a press on the very edge inside the shrunken button, so it still clicks. */
+:is(.primary, .danger, .modal-actions > button, .tab-bar > button):active:not(:disabled)::after {
+  content: '';
+  position: absolute;
+  inset: -8px;
+}
+/* Half of a split button would pull away from the other half. */
+.merge-split > .primary:active:not(:disabled) {
+  scale: none;
+}
+.merge-split > .primary:active:not(:disabled)::after {
+  content: none;
+}
+.desktop-toolbar summary:active > *,
+.sync-primary:active:not(:disabled) > * {
+  scale: 0.96;
+}
+
+/* Loading messages. */
+.loading-message {
+  animation: fade-in var(--motion-base) ease-out var(--loading-delay) backwards;
+}
+
+/* Commits that a commit, pull or fetch just added to the graph. */
+.commit-row.arrived::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: var(--lane, var(--accent));
+  opacity: 0;
+  pointer-events: none;
+  animation: arrival-glow 1.4s ease-out;
+}
+.commit-row.arrived .graph-node {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: pop-in 0.36s var(--ease-spring);
+}
+@keyframes arrival-glow {
+  from {
+    opacity: 0.3;
+  }
+}
+@keyframes pop-in {
+  from {
+    opacity: 0;
+    transform: scale(0.4);
+  }
+}
+
+/* Commits to pull and push, when their number changes. */
+.sync-primary .sync-counts b {
+  animation: count-in var(--motion-slow) var(--ease-out);
+}
+@keyframes count-in {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+}
+
+/* The active GitHub tab's background, which glides between tabs. */
+.tab-bar {
+  position: relative;
+}
+.tab-bar > button {
+  position: relative;
+}
+.tab-bar > .tab-highlight ~ button.active {
+  background: transparent;
+}
+.tab-highlight {
+  position: absolute;
+  top: 0;
+  left: 0;
+  border-radius: 6px;
+  background: color-mix(in srgb, var(--accent) 18%, var(--surface));
+  pointer-events: none;
+  transition:
+    transform var(--motion-slow) var(--ease-out),
+    width var(--motion-slow) var(--ease-out);
+}
+
+/* The sleeping kitten keeps breathing while the clean state is visible. */
+.sleeping-kitten {
+  position: relative;
+  display: block;
+  flex-shrink: 0;
+  aspect-ratio: 3 / 2;
+  overflow: visible;
+}
+.sleeping-kitten > .kitten-body {
+  display: block;
+  width: 100%;
+  height: 100%;
+  transform-origin: 50% 100%;
+  animation: kitten-breathe 4s ease-in-out infinite;
+}
+.sleeping-kitten > .kitten-z {
+  position: absolute;
+  left: 50%;
+  top: 15%;
+  color: var(--muted);
+  font-size: 0.85em;
+  font-weight: 700;
+  line-height: 1;
+  pointer-events: none;
+  animation: kitten-z 6s linear infinite;
+}
+.sleeping-kitten > .kitten-z + .kitten-z {
+  transform: translate(7px, -11px);
+  animation-delay: -2s;
+}
+.sleeping-kitten > .kitten-z + .kitten-z + .kitten-z {
+  transform: translate(14px, -22px);
+  animation-delay: -4s;
+}
+@keyframes kitten-breathe {
+  50% {
+    transform: scale(1.01, 1.025);
+  }
+}
+@keyframes kitten-z {
+  0% {
+    opacity: 0;
+    transform: translate(0, 0) scale(0.7);
+  }
+  20%,
+  70% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+    transform: translate(21px, -33px) scale(1.15);
+  }
+}
+.changes-clean {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: safe center;
+  gap: 4px;
+  min-height: 100%;
+  padding: 12px;
+}
+.changes-clean > .subtle-empty {
+  font-size: 12px;
+  padding-top: 4px;
+}
+
+/*
+ * Reduced motion turns every animation and transition off in one place. Delays stay,
+ * as does the toast countdown, which shows the time left rather than decorating.
+ * `useAppearance` sets the attribute from Settings, or else from the system.
+ */
+:root[data-motion='reduced'] {
+  &,
+  *:not(.toast-progress),
+  *::before,
+  *::after,
+  *::backdrop {
+    animation-duration: 1ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0s !important;
+  }
+}

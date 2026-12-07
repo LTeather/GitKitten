@@ -83,7 +83,7 @@ export function ImageComparison({ path, before, after }: Props) {
         <ImageSide
           key={after}
           source={after}
-          label={before ? 'After' : 'Added'}
+          label={before ? 'After' : 'New'}
           path={path}
           kind="added"
         />

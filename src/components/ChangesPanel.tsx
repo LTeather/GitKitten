@@ -6,6 +6,7 @@ import { exclusionRequest } from '../diff';
 import { api } from '../api';
 import { inSandbox } from '../sandbox/flag';
 import { ContextMenu, useContextMenu, type MenuItem } from './ContextMenu';
+import { SleepingKitten } from './SleepingKitten';
 import { FileIcon } from './FileIcon';
 import { Archive, Check, Search, UserPlus, Wrench } from 'lucide-react';
 import { FileStatusIcon } from './FileStatusIcon';
@@ -327,11 +328,15 @@ ${description.trimEnd()}`
         </div>
       )}
       <div className="changes-files checklist">
-        {!visible.length && (
-          <p className="subtle-empty">
-            {snapshot.files.length ? 'No matching files.' : 'No local changes.'}
-          </p>
-        )}
+        {!visible.length &&
+          (snapshot.files.length ? (
+            <p className="subtle-empty">No matching files.</p>
+          ) : (
+            <div className="changes-clean">
+              <SleepingKitten />
+              <p className="subtle-empty">No local changes.</p>
+            </div>
+          ))}
         {visible.map((file) => {
           const conflict = isConflicted(file);
           return (

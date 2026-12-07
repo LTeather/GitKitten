@@ -1,4 +1,5 @@
-// Preserve cascade order: base styles, app rules, then theme overrides.
+// Preserve cascade order: base styles, app rules, theme overrides, then motion.
 @use 'base';
 @use 'app';
 @use 'theme';
+@use 'motion';

@@ -1,4 +1,12 @@
-import { useCallback, useEffect, useLayoutEffect, useRef, useState, type MouseEvent } from 'react';
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type CSSProperties,
+  type MouseEvent,
+} from 'react';
 
 export type MenuItem =
   | {
@@ -41,15 +49,16 @@ export function useContextMenu() {
 
 export function ContextMenu({ menu, onClose }: { menu: MenuState | null; onClose: () => void }) {
   const ref = useRef<HTMLDivElement>(null);
-  const [position, setPosition] = useState<{ left: number; top: number } | null>(null);
+  const [position, setPosition] = useState<{ left: number; top: number; up: boolean } | null>(null);
 
   // Keep the menu inside the window, flipping above or left of the pointer if needed.
   useLayoutEffect(() => {
     if (!menu || !ref.current) return setPosition(null);
     const { width, height } = ref.current.getBoundingClientRect();
     const left = menu.x + width > innerWidth - 8 ? Math.max(8, menu.x - width) : menu.x;
-    const top = menu.y + height > innerHeight - 8 ? Math.max(8, menu.y - height) : menu.y;
-    setPosition({ left, top });
+    const up = menu.y + height > innerHeight - 8;
+    const top = up ? Math.max(8, menu.y - height) : menu.y;
+    setPosition({ left, top, up });
   }, [menu]);
 
   // Focus only once positioned: the menu is hidden while it is measured.
@@ -110,11 +119,14 @@ export function ContextMenu({ menu, onClose }: { menu: MenuState | null; onClose
       className="context-menu"
       role="menu"
       aria-label={menu.label}
-      style={{
-        left: position?.left ?? menu.x,
-        top: position?.top ?? menu.y,
-        visibility: position ? 'visible' : 'hidden',
-      }}
+      style={
+        {
+          left: position?.left ?? menu.x,
+          top: position?.top ?? menu.y,
+          visibility: position ? 'visible' : 'hidden',
+          '--menu-shift': position?.up ? '4px' : '-4px',
+        } as CSSProperties
+      }
       onContextMenu={(event) => event.preventDefault()}
       onKeyDown={(event) => {
         const keys: Record<string, () => void> = {

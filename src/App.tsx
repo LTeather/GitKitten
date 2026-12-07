@@ -1036,7 +1036,11 @@ export default function App() {
   }
 
   const statusBar = (
-    <StatusBar snapshot={snapshot} busy={repo.busy || (dialogBusy ? 'Working' : '')} />
+    <StatusBar
+      snapshot={snapshot}
+      busy={repo.busy || (dialogBusy ? 'Working' : '')}
+      sandbox={inSandbox()}
+    />
   );
   const brand = (
     <div className="brand">
@@ -1056,14 +1060,6 @@ export default function App() {
         >
           <Keyboard size={18} />
         </button>
-      )}
-      {inSandbox() && (
-        <span
-          className="demo-badge"
-          data-tooltip="Git and GitHub are simulated in this browser tab. Nothing reaches your files or the network. Reload to start over."
-        >
-          BROWSER SANDBOX
-        </span>
       )}
       {auth.account ? (
         <AccountMenu
@@ -1426,6 +1422,7 @@ export default function App() {
                   commits={commits}
                   references={snapshot.references}
                   unpushed={snapshot.unpushed}
+                  arrived={repo.arrived}
                   selected={selected}
                   onSelect={(oid) => {
                     setSelected(oid);

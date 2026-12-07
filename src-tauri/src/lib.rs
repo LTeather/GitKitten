@@ -38,6 +38,9 @@ pub struct Settings {
     theme: ThemeMode,
     #[serde(default = "default_accent")]
     accent_color: String,
+    /// Follows the system until it is switched on or off.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    reduced_motion: Option<bool>,
     /// Which editor "Open in editor" uses: a known editor or a chosen program.
     #[serde(default = "default_editor")]
     editor: String,
@@ -978,6 +981,7 @@ mod appearance_tests {
         assert_eq!(settings.git_executable, "custom-git");
         assert_eq!(settings.theme, ThemeMode::System);
         assert_eq!(settings.accent_color, default_accent());
+        assert_eq!(settings.reduced_motion, None);
         assert_eq!(settings.recent_repositories, vec!["/repo"]);
         assert!(settings.notifications && settings.notify_reviews);
         assert!(settings.notify_checks && settings.notify_actions);
@@ -997,10 +1001,13 @@ mod appearance_tests {
     }
     #[test]
     fn appearance_round_trips_and_validates_accent() {
-        let settings: Settings =
-            serde_json::from_str(r##"{"theme":"light","accentColor":"#ABCDEF"}"##).unwrap();
+        let settings: Settings = serde_json::from_str(
+            r##"{"theme":"light","accentColor":"#ABCDEF","reducedMotion":false}"##,
+        )
+        .unwrap();
         let json = serde_json::to_value(&settings).unwrap();
         assert_eq!(json["theme"], "light");
+        assert_eq!(json["reducedMotion"], false);
         assert_eq!(normalize_accent(&settings.accent_color), "#abcdef");
         assert_eq!(normalize_accent("invalid"), default_accent());
         assert_eq!(normalize_accent("#é1234"), default_accent());

@@ -1,6 +1,7 @@
 import { expect, it } from 'vitest';
 import { demoCommits, demoSnapshot } from './demo';
 import {
+  arrivedCommits,
   graphLanes,
   indexReferences,
   matchingCommits,
@@ -33,4 +34,14 @@ it('keeps unchanged snapshots and diffs so file events leave unrelated views alo
   expect(sameDiff(null, diff)).toBe(false);
   expect(sameDiff(diff, { ...diff })).toBe(true);
   expect(sameDiff(diff, { ...diff, text: '@@ -1 +1 @@\n-a\n+c\n' })).toBe(false);
+});
+it('tells commits that arrived from older history being loaded', () => {
+  const [first, second, third, fourth] = demoCommits;
+  expect([...arrivedCommits([second, third], [first, second, third])]).toEqual([first.oid]);
+  // A fetched branch can land between commits already shown.
+  expect([...arrivedCommits([first, third], [first, second, third])]).toEqual([second.oid]);
+  expect(arrivedCommits([first, second], [first, second, third, fourth]).size).toBe(0);
+  // Undoing a commit in a full list brings in an older one at the end.
+  expect(arrivedCommits([first, second, third], [second, third, fourth]).size).toBe(0);
+  expect([...arrivedCommits([], [first])]).toEqual([first.oid]);
 });

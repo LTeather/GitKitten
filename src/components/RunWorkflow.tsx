@@ -123,7 +123,7 @@ export function RunWorkflow({
         />
       </label>
       {!found && !error && (
-        <p role="status">
+        <p className="loading-message" role="status">
           <Spinner size={12} /> Loading workflows…
         </p>
       )}

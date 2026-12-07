@@ -185,7 +185,7 @@ export function CloneDialog({ initialUrl, recentRepositories, busy, onClose, onC
             </li>
           ))}
           {!shown.length && (
-            <li className="subtle-empty">
+            <li className={`subtle-empty${loading ? ' loading-message' : ''}`}>
               {loading
                 ? 'Loading your repositories…'
                 : error

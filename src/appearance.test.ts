@@ -14,6 +14,7 @@ describe('appearance preferences', () => {
       theme: 'dark',
       accentColor: '#abcdef',
     });
+    expect(normalizeAppearance({ reducedMotion: false }).reducedMotion).toBe(false);
     expect(normalizeAppearance({ accentColor: 'red' }).accentColor).toBe(DEFAULT_ACCENT);
   });
   it('keeps chosen fills with readable text accents and button labels in either theme', () => {

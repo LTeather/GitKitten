@@ -13,8 +13,8 @@ describe('fileStatus', () => {
   it('reads the status from either column', () => {
     expect(fileStatus(file('M')).label).toBe('Modified');
     expect(fileStatus(file(' ', 'D')).kind).toBe('removed');
-    expect(fileStatus(file('?', '?')).label).toBe('Untracked (new file)');
-    expect(fileStatus(file('A')).kind).toBe('added');
+    expect(fileStatus(file('?', '?')).label).toBe('New');
+    expect(fileStatus(file('A'))).toEqual({ kind: 'added', label: 'New' });
     expect(fileStatus(file('R', ' ', 'b.ts')).label).toBe('Renamed');
     expect(fileStatus(file('U', 'U')).kind).toBe('conflict');
   });

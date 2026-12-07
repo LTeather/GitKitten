@@ -58,7 +58,7 @@ export function BlameView({ path, file, onSelectCommit, onClose }: Props) {
         {error ? (
           <div className="empty-state">{error}</div>
         ) : !blame ? (
-          <div className="empty-state">Loading blame…</div>
+          <div className="empty-state loading-message">Loading blame…</div>
         ) : (
           <div className="diff-code blame-code">
             {blame.lines.map((line, index) => {

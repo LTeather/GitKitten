@@ -277,18 +277,13 @@ summary::-webkit-details-marker {
 }
 .section-chevron {
   flex-shrink: 0;
-  transition: transform 0.15s;
+  transition: transform var(--motion-base);
 }
 .sidebar-section.collapsed .section-chevron {
   transform: rotate(-90deg);
 }
 .section-toggle b {
   margin-left: 0;
-}
-@media (prefers-reduced-motion: reduce) {
-  .section-chevron {
-    transition: none;
-  }
 }
 .section-heading b {
   color: var(--tone-7f8da3);
@@ -1371,16 +1366,11 @@ summary::-webkit-details-marker {
       transparent 65%
     ),
     var(--tone-11151d);
-  transition: opacity 280ms ease;
+  transition: opacity var(--motion-slow) ease;
 }
 .launch-screen-done {
   opacity: 0;
   pointer-events: none;
-}
-@media (prefers-reduced-motion: reduce) {
-  .launch-screen {
-    transition: none;
-  }
 }
 .launch-wordmark {
   width: 380px;
@@ -1796,7 +1786,7 @@ summary::-webkit-details-marker {
 }
 .settings-collapsible > summary > svg {
   color: var(--tone-8190a8);
-  transition: transform 0.15s;
+  transition: transform var(--motion-base);
 }
 .settings-collapsible[open] > summary > svg {
   transform: rotate(180deg);
@@ -2727,6 +2717,27 @@ input[type='checkbox']:disabled {
 .source-line code {
   padding: 0 16px;
 }
+/* A new file looks like a diff that adds every line. */
+.added-source .source-code {
+  padding: 0;
+}
+.added-source .diff-sign {
+  color: var(--tone-89cfb4);
+}
+.added-source .source-line {
+  background: var(--tone-2ea04324);
+  border-left: 2px solid var(--tone-66bfa1);
+}
+.added-source .source-line .line-number {
+  /* The diff's tints over an opaque base: code scrolls beneath the numbers. */
+  background:
+    linear-gradient(var(--tone-2ea04333), var(--tone-2ea04333)),
+    linear-gradient(var(--tone-2ea04324), var(--tone-2ea04324)), var(--tone-131923);
+  color: var(--tone-8fcfae);
+}
+.added-source .source-line code {
+  padding: 0 10px;
+}
 .change-item {
   position: relative;
   padding-right: 14px;
@@ -3092,8 +3103,8 @@ span.line-toggle {
   opacity: 0;
   transform: translateY(3px);
   transition:
-    opacity 0.12s ease-out,
-    transform 0.12s ease-out;
+    opacity var(--motion-fast) ease-out,
+    transform var(--motion-fast) ease-out;
 }
 .app-tooltip.below {
   transform: translateY(-3px);
@@ -3101,11 +3112,6 @@ span.line-toggle {
 .app-tooltip.visible {
   opacity: 1;
   transform: none;
-}
-@media (prefers-reduced-motion: reduce) {
-  .app-tooltip {
-    transition: none;
-  }
 }
 
 .toast-region {
@@ -3135,7 +3141,8 @@ span.line-toggle {
   background: var(--tone-1d2431);
   box-shadow: 0 14px 36px var(--shadow-tooltip);
   pointer-events: auto;
-  animation: toast-in 0.18s ease-out;
+  cursor: pointer;
+  animation: toast-in var(--motion-base) var(--ease-out);
 }
 .toast.error {
   --toast-tone: var(--tone-f2786d);
@@ -3147,7 +3154,7 @@ span.line-toggle {
   --toast-tone: var(--tone-7cb4ff);
 }
 .toast.leaving {
-  animation: toast-out 0.16s ease-in forwards;
+  animation: toast-out var(--motion-base) ease-in forwards;
 }
 .toast-icon {
   flex-shrink: 0;
@@ -3220,12 +3227,6 @@ span.line-toggle {
   to {
     opacity: 0;
     transform: translateX(24px);
-  }
-}
-@media (prefers-reduced-motion: reduce) {
-  .toast,
-  .toast.leaving {
-    animation-duration: 1ms;
   }
 }
 
@@ -3529,7 +3530,7 @@ span.line-toggle {
   width: 1100px;
   height: min(780px, 88vh);
 }
-.stash-dialog[open] {
+.stash-dialog:is([open], .closing) {
   display: flex;
   flex-direction: column;
 }
@@ -4441,7 +4442,7 @@ button.blame-commit:hover {
   border-radius: 50%;
   background: var(--tone-a8b6cb);
   transform: none;
-  transition: translate 0.15s;
+  transition: translate var(--motion-base);
 }
 .settings-body input.switch:checked {
   border-color: var(--accent-fill);
@@ -4450,11 +4451,6 @@ button.blame-commit:hover {
 .settings-body input.switch:checked::after {
   background: var(--accent-contrast);
   translate: 14px;
-}
-@media (prefers-reduced-motion: reduce) {
-  .settings-body input.switch::after {
-    transition: none;
-  }
 }
 /* Labels, assignees and reviewers: chips, and a list to change them. */
 .toggle-list {
@@ -4733,6 +4729,7 @@ button.blame-commit:hover {
 /* The current branch accepts dropped commits (cherry-pick) and branches (merge). */
 .branch-drop {
   display: flex;
+  height: 100%;
 }
 .branch-drop.dropping {
   outline: 2px dashed var(--accent);
@@ -5105,11 +5102,6 @@ button.blame-commit:hover {
   p {
     margin: 0;
     color: var(--muted);
-  }
-}
-@media (prefers-reduced-motion: reduce) {
-  .activity-icon.running svg {
-    animation: none;
   }
 }
 .lfs-tracking {

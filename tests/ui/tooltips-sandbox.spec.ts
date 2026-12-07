@@ -18,7 +18,8 @@ test('tooltips across the app have no native title source', async ({ page }) => 
   await checkTooltip(page, row.locator('.change-status'), 'Modified');
   await checkTooltip(page, row.locator('.line-counts'), /added.*removed/);
   await checkTooltip(page, page.locator('.commit-row time').first(), /\d{4}/);
-  await checkTooltip(page, page.locator('.status-bar [data-tooltip]').first(), /Current branch/);
+  await checkTooltip(page, page.locator('.status-bar .demo-badge'), /simulated/);
+  await checkTooltip(page, page.locator('.status-bar .status-item').first(), /Current branch/);
   await page.getByRole('tab', { name: 'Branches', exact: true }).click();
   await checkTooltip(
     page,

@@ -148,7 +148,7 @@ export function StashDialog({
       <div className="stash-preview-content">
         <nav className="stash-preview-files" aria-label="Stashed files">
           {!details && !error && (
-            <p className="subtle-empty" role="status">
+            <p className="subtle-empty loading-message" role="status">
               Loading stashed changes…
             </p>
           )}

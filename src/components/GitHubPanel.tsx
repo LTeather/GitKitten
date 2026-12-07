@@ -1,4 +1,5 @@
 import { ChoicePicker } from './ChoicePicker';
+import { TabHighlight } from './TabHighlight';
 import { useEffect, useRef, useState } from 'react';
 import {
   Download,
@@ -171,6 +172,7 @@ export function GitHubPanel({
   return (
     <div className="github-panel">
       <div className="tab-bar">
+        <TabHighlight active={`${tab} ${!!path}`} />
         <button className={tab === 'repos' ? 'active' : ''} onClick={() => changeTab('repos')}>
           Repositories
         </button>
@@ -208,7 +210,7 @@ export function GitHubPanel({
         </div>
       )}
       {loading && !(tab === 'pulls' ? pulls.length : tab !== 'repos' && remote) ? (
-        <p className="subtle-empty">Loading from GitHub…</p>
+        <p className="subtle-empty loading-message">Loading from GitHub…</p>
       ) : tab === 'repos' ? (
         <>
           <div className="transport-picker">

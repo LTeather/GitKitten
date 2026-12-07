@@ -4,10 +4,27 @@ import type { Snapshot } from '../types';
 import { Spinner } from './Spinner';
 
 /** Persistent app status, outside the history/diff view that changes above it. */
-export function StatusBar({ snapshot, busy }: { snapshot: Snapshot | null; busy: string }) {
+export function StatusBar({
+  snapshot,
+  busy,
+  sandbox = false,
+}: {
+  snapshot: Snapshot | null;
+  busy: string;
+  /** Git and GitHub are simulated, outside the desktop app. */
+  sandbox?: boolean;
+}) {
   return (
     <footer className="status-bar">
       <span>
+        {sandbox && (
+          <span
+            className="demo-badge"
+            data-tooltip="Git and GitHub are simulated in this browser tab. Nothing reaches your files or the network. Reload to start over."
+          >
+            BROWSER SANDBOX
+          </span>
+        )}
         {busy ? (
           <>
             <Spinner size={12} />

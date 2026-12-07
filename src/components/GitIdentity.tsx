@@ -64,7 +64,6 @@ export function GitIdentity({
           onChange={(event) => setIdentity({ ...identity, email: event.target.value })}
         />
       </div>
-      <small>GitHub shows this email publicly. Its no-reply address keeps yours private.</small>
       <div className="settings-save">
         {status && (
           <span className="settings-status" role="status">

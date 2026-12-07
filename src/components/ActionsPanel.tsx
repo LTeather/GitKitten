@@ -175,7 +175,9 @@ export function ActionsPanel({ remote, generation, branches, branch, onError, on
           <button onClick={onSettings}>GitHub settings</button>
         </div>
       )}
-      {loading && !runs.length && <p className="subtle-empty">Loading workflow runs…</p>}
+      {loading && !runs.length && (
+        <p className="subtle-empty loading-message">Loading workflow runs…</p>
+      )}
       {runs.map((run) => {
         const open = selected === run.id;
         return (
@@ -284,7 +286,7 @@ function RunDetail({
         <code className="run-commit">{run.head_sha.slice(0, 8)}</code>
       </div>
       {error && <div className="notice error">{error}</div>}
-      {!jobs && !error && <p className="subtle-empty">Loading jobs…</p>}
+      {!jobs && !error && <p className="subtle-empty loading-message">Loading jobs…</p>}
       <ul className="run-jobs" aria-label="Jobs">
         {jobs?.map((job) => {
           const problems = (job.steps ?? []).filter((step) => progressState(step) === 'failure');
@@ -428,7 +430,7 @@ function JobLogDialog({
           {error}
         </div>
       ) : !log ? (
-        <p className="subtle-empty" role="status">
+        <p className="subtle-empty loading-message" role="status">
           <Spinner /> Loading log…
         </p>
       ) : (

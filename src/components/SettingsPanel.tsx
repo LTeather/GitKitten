@@ -67,7 +67,6 @@ export function SettingsPanel({
             onError={onError}
           />
         )}
-        <small>Tokens stay in your OS credential vault.</small>
         <GitHubLinks onError={onError} />
       </SettingsSection>
       <GitIdentity
@@ -114,7 +113,12 @@ export function SettingsPanel({
             disabled={busy || settings.gitExecutable === initial.gitExecutable}
             onClick={() => {
               setBusy(true);
-              void onSave({ ...settings, theme: initial.theme, accentColor: initial.accentColor })
+              void onSave({
+                ...settings,
+                theme: initial.theme,
+                accentColor: initial.accentColor,
+                reducedMotion: initial.reducedMotion,
+              })
                 .then(() => setStatus('Saved.'))
                 .catch((error) => onError(errorMessage(error)))
                 .finally(() => setBusy(false));

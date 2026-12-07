@@ -275,7 +275,7 @@ export function ConflictEditor({ path, busy, load, onMutate, onConfirm, onClose 
         {loadError ? (
           <div className="empty-state">{loadError}</div>
         ) : !file ? (
-          <div className="empty-state">Loading conflict…</div>
+          <div className="empty-state loading-message">Loading conflict…</div>
         ) : threeWay && file.versions ? (
           <div
             className="merge-comparison"

@@ -65,7 +65,6 @@ export function NotificationSettings({
           </label>
         );
       })}
-      <small>Checked regularly while GitKitten is running.</small>
     </SettingsSection>
   );
 }

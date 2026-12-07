@@ -432,6 +432,19 @@
 .settings-body .appearance-row p {
   margin: 0;
 }
+.settings-body label.motion-row {
+  padding: 12px 0;
+}
+/* Announced to screen readers; the change itself is visible, and failures show a toast. */
+.settings-body .appearance-status {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
 
 .appearance-trigger {
   min-width: 115px;

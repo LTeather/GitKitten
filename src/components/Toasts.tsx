@@ -100,21 +100,16 @@ const LABELS = { error: 'Error', success: 'Done', info: 'Note' };
 function ToastItem({ toast, onDismiss }: { toast: Toast; onDismiss: () => void }) {
   const [hovered, setHovered] = useState(false);
   const [focused, setFocused] = useState(false);
-  const [windowFocused, setWindowFocused] = useState(() => document.hasFocus());
   const [leaving, setLeaving] = useState(false);
   const remaining = useRef(DURATION[toast.kind]);
-  const paused = hovered || focused || !windowFocused;
+  const paused = hovered || focused;
   const Icon = ICONS[toast.kind];
 
   useEffect(() => {
-    const focus = () => setWindowFocused(true);
-    const blur = () => setWindowFocused(false);
-    window.addEventListener('focus', focus);
+    // Switching apps with the pointer over a toast must not leave it paused.
+    const blur = () => setHovered(false);
     window.addEventListener('blur', blur);
-    return () => {
-      window.removeEventListener('focus', focus);
-      window.removeEventListener('blur', blur);
-    };
+    return () => window.removeEventListener('blur', blur);
   }, []);
 
   // A repeated message restarts the countdown (and, via its key, the progress bar).
@@ -136,6 +131,13 @@ function ToastItem({ toast, onDismiss }: { toast: Toast; onDismiss: () => void }
     <div
       className={`toast ${toast.kind}${leaving ? ' leaving' : ''}`}
       role={toast.kind === 'error' ? 'alert' : 'status'}
+      onClick={(event) => {
+        // Dragging over the message selects it, to copy an error for example.
+        const selection = window.getSelection();
+        if (selection?.isCollapsed === false && selection.containsNode(event.currentTarget, true))
+          return;
+        setLeaving(true);
+      }}
       onPointerEnter={() => setHovered(true)}
       onPointerLeave={() => setHovered(false)}
       onFocus={() => setFocused(true)}

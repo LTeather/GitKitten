@@ -1,7 +1,7 @@
 import { expect, test } from '@playwright/test';
 import { openWorkspace } from './workspace';
 
-test('TSX preview has syntax colours on a neutral background and treats markup as text', async ({
+test('a new TSX file has syntax colours on added lines and treats markup as text', async ({
   page,
 }) => {
   await openWorkspace(page, { mode: 'syntax-preview' });
@@ -9,6 +9,11 @@ test('TSX preview has syntax colours on a neutral background and treats markup a
   const preview = page.getByRole('region', { name: 'File diff' });
   await expect(preview.locator('.hljs-keyword').first()).toBeVisible();
   await expect(preview.locator('.source-line').first().locator('.line-number')).toHaveText('1');
+  await expect(preview.locator('.source-line').first()).toHaveCSS(
+    'background-color',
+    /^rgba\(46, 160, 67, 0\.1\d*\)$/,
+  );
+  await expect(preview.locator('.source-line').first().locator('.diff-sign')).toHaveText('+');
   await expect(preview.locator('.hljs-string').first()).toBeVisible();
   await expect(preview.locator('.hljs-tag').first()).toBeVisible();
   await expect(preview.locator('.untracked-preview')).toHaveCSS(
@@ -44,7 +49,7 @@ test('added and changed images render while unsupported binary files stay readab
 }) => {
   await openWorkspace(page, { mode: 'image-preview' });
   await page.getByRole('button', { name: 'added.png', exact: true }).click();
-  await expect(page.getByRole('img', { name: 'Added: added.png' })).toBeVisible();
+  await expect(page.getByRole('img', { name: 'New: added.png' })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Split diff' })).toHaveCount(0);
   await page.getByRole('button', { name: 'modified.png', exact: true }).click();
   await expect(page.getByRole('img', { name: 'Before: modified.png' })).toBeVisible();
@@ -90,4 +95,16 @@ test('added and deleted files end above the darker area in unified and split vie
     );
     await page.screenshot({ path: `test-results/${path}-split-ending.png` });
   }
+});
+
+test('a new file shows as many added lines as it counts', async ({ page }) => {
+  await page.goto('/');
+  await page.getByRole('button', { name: 'Sign in with GitHub', exact: true }).click();
+  await page.getByRole('button', { name: /Open a repository/ }).click();
+  await page.getByRole('button', { name: 'src/hooks/useGates.ts', exact: true }).click();
+  const preview = page.getByRole('region', { name: 'File diff' });
+  await expect(preview).toContainText('+3');
+  await expect(preview.locator('.diff-subtitle')).toHaveText(/^New/);
+  await expect(preview.locator('.added-source .source-line')).toHaveCount(3);
+  await page.screenshot({ path: 'test-results/new-file.png' });
 });

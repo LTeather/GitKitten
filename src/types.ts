@@ -3,6 +3,8 @@ export type ThemeMode = 'system' | 'light' | 'dark';
 export interface Appearance {
   theme: ThemeMode;
   accentColor: string;
+  /** Follows the system until it is switched on or off. */
+  reducedMotion?: boolean;
 }
 
 export interface Settings extends Appearance {

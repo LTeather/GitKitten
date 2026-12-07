@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Spinner } from './Spinner';
 
-/** How long the launch screen takes to fade into the loaded app. */
+/** How long the launch screen takes to fade into the loaded app; matches --motion-slow. */
 export const LAUNCH_FADE_MS = 280;
 
 interface Props {

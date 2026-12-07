@@ -56,6 +56,7 @@ branch exploration; preserve that direction and GitKitten's own branding.
 | `src/components/ChoicePicker.tsx`                                                    | Shared themed choice menus, keyboard navigation and dismissal          |
 | `src/appearance.ts`, `src/styles/_theme.scss`                                        | Theme, accent tokens and semantic colours                              |
 | `src/styles/main.scss`, `src/styles/_base.scss`, `src/styles/_app.scss`              | Single Sass entry point and ordered application styles                 |
+| `src/styles/_motion.scss`, `src/hooks/useBrief.ts`                                   | Motion tokens, animations, reduced motion and momentary feedback       |
 | `src/settingsStore.ts`, `src/session.ts`                                             | Serialized settings writes and per-repository view restoration         |
 | `src/syntax.ts`, `scripts/file-icons.mjs`                                            | Safe syntax tokens and bundled Material file icons                     |
 | `src/menus.ts`, `src/sync.ts`, `src/github.ts`                                       | Context-menu rules, sync action and PR policies                        |
@@ -238,8 +239,14 @@ branch exploration; preserve that direction and GitKitten's own branding.
 - Syntax previews render token trees as text, never executable HTML. Keep image
   size and repository-path checks, and validate external file actions in Rust.
 - Import styles through `src/styles/main.scss`; preserve the `_base`, `_app`,
-  `_theme` cascade and runtime CSS custom properties. Vite uses Sass and Lightning
+  `_theme`, `_motion` cascade and runtime CSS custom properties. Vite uses Sass and Lightning
   CSS minification. Keep production webview guards separate from the dev config.
+- Animations use the tokens in `src/styles/_motion.scss`, whose single
+  `data-motion='reduced'` rule covers the whole app (set by `useAppearance` from
+  Settings, or else the system). Keep selection, commit switching
+  and scrolling instant, highlight only commits from `arrivedCommits`, and give idle
+  animations an end so a resting window stops repainting. Loading text uses
+  `loading-message`, which stays hidden for quick loads.
 - Commit-signing settings write global Git configuration; GitKitten must not
   handle private signing keys. Custom editors must use an absolute executable
   with the file as an argument, never a shell command.

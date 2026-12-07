@@ -79,7 +79,8 @@ export function ChoicePicker({
       left: Math.max(8, Math.min(rect.left, innerWidth - width - 8)),
       top: down ? rect.bottom + 6 : Math.max(8, rect.top - height - 6),
       right: 'auto',
-    });
+      '--menu-shift': down ? '-4px' : '4px',
+    } as CSSProperties);
   }, [open, choices.length]);
   useEffect(() => {
     if (!open || !position) return;

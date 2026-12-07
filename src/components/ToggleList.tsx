@@ -83,7 +83,7 @@ export function ToggleList({
             onChange={(event) => setFilter(event.target.value)}
           />
           {!choices ? (
-            <p className="subtle-empty">Loading…</p>
+            <p className="subtle-empty loading-message">Loading…</p>
           ) : !all.length ? (
             <p className="subtle-empty">Nothing matches.</p>
           ) : (

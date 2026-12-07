@@ -1,4 +1,4 @@
-import { useEffect } from 'react';
+import { useEffect, useLayoutEffect, useSyncExternalStore } from 'react';
 import type { Appearance } from './types';
 
 export const DEFAULT_ACCENT = '#ad98ff';
@@ -18,6 +18,7 @@ export function normalizeAppearance(value: Partial<Appearance>): Appearance {
     accentColor: /^#[\da-f]{6}$/i.test(value.accentColor ?? '')
       ? value.accentColor!.toLowerCase()
       : DEFAULT_ACCENT,
+    reducedMotion: typeof value.reducedMotion === 'boolean' ? value.reducedMotion : undefined,
   };
 }
 export function luminance(hex: string) {
@@ -105,7 +106,24 @@ function darkenInOklab(hex: string, surface: number) {
   return '#000000';
 }
 
+const reducedMotionQuery = () => window.matchMedia('(prefers-reduced-motion: reduce)');
+function watchReducedMotion(changed: () => void) {
+  const media = reducedMotionQuery();
+  media.addEventListener('change', changed);
+  return () => media.removeEventListener('change', changed);
+}
+/** Whether motion is reduced: the saved choice, or else the system's. */
+export function useReducedMotion({ reducedMotion }: Appearance) {
+  const system = useSyncExternalStore(watchReducedMotion, () => reducedMotionQuery().matches);
+  return reducedMotion ?? system;
+}
+
 export function useAppearance(appearance: Appearance) {
+  const reduced = useReducedMotion(appearance);
+  // Before the first paint, so nothing starts moving; _motion.scss reads it.
+  useLayoutEffect(() => {
+    document.documentElement.dataset.motion = reduced ? 'reduced' : 'full';
+  }, [reduced]);
   useEffect(() => {
     const media = window.matchMedia('(prefers-color-scheme: dark)');
     const apply = () => {

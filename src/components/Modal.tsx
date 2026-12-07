@@ -1,5 +1,6 @@
-import { useEffect, useRef, type ReactNode } from 'react';
+import { useEffect, useLayoutEffect, useRef, type ReactNode } from 'react';
 import { X } from 'lucide-react';
+import { prepareClosing } from '../closingDialog';
 
 export function Modal({
   title,
@@ -21,6 +22,18 @@ export function Modal({
     if (initialFocus) node?.querySelector<HTMLElement>(initialFocus)?.focus();
     return () => node?.close();
   }, [initialFocus]);
+  // However it is closed, the dialog is removed right after this cleanup runs.
+  useLayoutEffect(() => {
+    const node = dialog.current;
+    return () => {
+      if (!node) return;
+      const play = prepareClosing(node);
+      queueMicrotask(() => {
+        // Still there when React only re-runs effects, as in development.
+        if (!node.isConnected) play();
+      });
+    };
+  }, []);
   return (
     <dialog
       ref={dialog}

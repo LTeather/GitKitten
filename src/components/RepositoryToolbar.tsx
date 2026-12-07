@@ -44,7 +44,7 @@ interface Props {
   onRefMenu: (ref: Reference, event: MouseEvent<HTMLElement>) => void;
   /** The app's logo, shown after the sync control now that there is no header. */
   brand?: ReactNode;
-  /** Sandbox badge and account menu, at the far end. */
+  /** Account menu, at the far end. */
   actions?: ReactNode;
   onRemotes?: () => void;
   /** Create a GitHub repository for a repository with no remote, and push. */

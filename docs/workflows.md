@@ -285,7 +285,8 @@ Recent activity under 24 hours is shown as an age, such as **5 min ago** or
 view is rendered.
 
 Open Settings from the account menu. Appearance follows the system by default;
-choose Light or Dark and an accent preset or custom hex colour. Appearance saves
+choose Light or Dark and an accent preset or custom hex colour. **Reduced motion**
+turns animations off; it follows the system until you change it. Appearance saves
 immediately. Git executable, external editor, GitHub server and signing have their
 own controls and save actions.
 

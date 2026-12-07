@@ -35,6 +35,21 @@ export function sameHistory(before: Commit[], after: Commit[]) {
     before.every((commit, index) => commit.oid === after[index].oid)
   );
 }
+/**
+ * Commits a refresh added to the same view of history. Anything after the last commit
+ * already shown is older history being loaded, not something new.
+ */
+export function arrivedCommits(before: Commit[], after: Commit[]): ReadonlySet<string> {
+  const known = new Set(before.map((commit) => commit.oid));
+  let end = after.length;
+  if (known.size) while (end && !known.has(after[end - 1].oid)) end--;
+  return new Set(
+    after
+      .slice(0, end)
+      .filter((commit) => !known.has(commit.oid))
+      .map((commit) => commit.oid),
+  );
+}
 /** Snapshots are plain JSON from the backend, so structural equality is exact. */
 export function sameSnapshot(before: Snapshot | null, after: Snapshot) {
   return !!before && JSON.stringify(before) === JSON.stringify(after);

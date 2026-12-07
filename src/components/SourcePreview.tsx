@@ -11,6 +11,7 @@ const LINE_HEIGHT = 20;
 export function SourcePreview({
   text,
   tokens,
+  added = false,
   lineMarks,
   wordMarks,
   scrollRequest,
@@ -18,6 +19,8 @@ export function SourcePreview({
 }: {
   text: string;
   tokens: SyntaxToken[];
+  /** A new file: every line is shown as added, as in a diff. */
+  added?: boolean;
   lineMarks?: MergeLineMarks;
   wordMarks?: Record<number, TextRange[]>;
   scrollRequest?: CodeScroll;
@@ -25,7 +28,11 @@ export function SourcePreview({
 }) {
   const container = useRef<HTMLDivElement>(null);
   const [viewport, setViewport] = useState({ top: 0, height: 300 });
-  const lines = useMemo(() => splitSyntaxLines(tokens), [tokens]);
+  const lines = useMemo(() => {
+    const all = splitSyntaxLines(tokens);
+    // Like a diff, do not count the empty line after a final newline.
+    return added && text.endsWith('\n') ? all.slice(0, -1) : all;
+  }, [tokens, added, text]);
   const columns = useMemo(
     () =>
       text
@@ -55,7 +62,7 @@ export function SourcePreview({
 
   return (
     <div
-      className="untracked-preview numbered-source"
+      className={`untracked-preview numbered-source${added ? ' added-source' : ''}`}
       ref={container}
       aria-label="Source code"
       tabIndex={onSourceScroll ? 0 : undefined}
@@ -71,7 +78,10 @@ export function SourcePreview({
       <div className="source-code">
         <div
           className="source-lines"
-          style={{ height: lines.length * LINE_HEIGHT, minWidth: `calc(${columns}ch + 78px)` }}
+          style={{
+            height: lines.length * LINE_HEIGHT,
+            minWidth: `calc(${columns}ch + ${added ? 98 : 78}px)`,
+          }}
         >
           {lines.slice(first, first + count).map((line, offset) => (
             <div
@@ -101,6 +111,11 @@ export function SourcePreview({
               >
                 {first + offset + 1}
               </span>
+              {added && (
+                <span className="diff-sign" aria-hidden="true">
+                  +
+                </span>
+              )}
               <code className="syntax-code">
                 <SyntaxTokens tokens={line} ranges={wordMarks?.[first + offset]} />
               </code>

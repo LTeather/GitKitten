@@ -245,3 +245,10 @@ test('the toolbar shows the logo with its name, then just the cat, then nothing'
   await page.setViewportSize({ width: 1440, height: 920 });
   await expect(name).toBeVisible();
 });
+
+test('the branch button fills the toolbar like its neighbours', async ({ page }) => {
+  await openWorkspace(page);
+  const branch = (await page.locator('.branch-picker > summary').boundingBox())!;
+  const sync = (await page.locator('.sync-primary').boundingBox())!;
+  expect([branch.y, branch.height]).toEqual([sync.y, sync.height]);
+});

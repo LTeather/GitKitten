@@ -2,7 +2,13 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { listen } from '@tauri-apps/api/event';
 import { api, desktop } from '../api';
 import { errorMessage, isCancelled, type Commit, type Mutation, type Snapshot } from '../types';
-import { sameHistory, sameSnapshot } from '../historyIndex';
+import { arrivedCommits, sameHistory, sameSnapshot } from '../historyIndex';
+import { useBrief } from './useBrief';
+
+const NONE: ReadonlySet<string> = new Set();
+/** Identifies a view of history: new commits only count within the same one. */
+const viewKey = (view: { path: string; reference: string; historyFile: string }) =>
+  JSON.stringify([view.path, view.reference, view.historyFile]);
 
 export function useRepository(
   reportError: (message: string) => void,
@@ -20,6 +26,9 @@ export function useRepository(
   const [busy, setBusy] = useState('');
   // Counts completed refreshes: working-tree contents can change while the snapshot does not.
   const [revision, setRevision] = useState(0);
+  // Long enough for their animations in _motion.scss to finish.
+  const [arrived, setArrived] = useBrief(NONE, 1600);
+  const shown = useRef({ view: '', commits: [] as Commit[] });
   const active = useRef({ path, reference, limit, historyFile });
   active.current = { path, reference, limit, historyFile };
   const generation = useRef(0);
@@ -55,6 +64,11 @@ export function useRepository(
             if (isCurrent()) {
               // Keep unchanged state so views not affected by a file event stay put.
               setSnapshot((previous) => (sameSnapshot(previous, next) ? previous : next));
+              const view = viewKey(current);
+              if (shown.current.view !== view) setArrived(NONE);
+              else if (!sameHistory(shown.current.commits, history))
+                setArrived(arrivedCommits(shown.current.commits, history));
+              shown.current = { view, commits: history };
               setCommits((previous) => (sameHistory(previous, history) ? previous : history));
               setRevision((value) => value + 1);
             }
@@ -69,7 +83,7 @@ export function useRepository(
     };
     refreshTask.current = run();
     return refreshTask.current;
-  }, [reportError]);
+  }, [reportError, setArrived]);
 
   useEffect(() => {
     void refresh();
@@ -96,33 +110,38 @@ export function useRepository(
   }, [path, refresh, reportError]);
 
   /** Opens a repository, optionally filtered to a reference that still exists. */
-  const open = useCallback(async (nextPath: string, initialReference = '') => {
-    const request = ++navigation.current;
-    ++generation.current;
-    opening.current = true;
-    setLoading(true);
-    try {
-      const next = await api.repository(nextPath);
-      const filter = next.references.some((ref) => ref.name === initialReference)
-        ? initialReference
-        : '';
-      const history = await api.history(next.root, 250, filter);
-      if (request !== navigation.current) return;
-      active.current = { path: next.root, reference: filter, limit: 250, historyFile: '' };
-      setSnapshot(next);
-      setCommits(history);
-      setReference(filter);
-      setHistoryFile('');
-      setLimit(250);
-      setPath(next.root);
-      return next;
-    } finally {
-      if (request === navigation.current) {
-        opening.current = false;
-        setLoading(false);
+  const open = useCallback(
+    async (nextPath: string, initialReference = '') => {
+      const request = ++navigation.current;
+      ++generation.current;
+      opening.current = true;
+      setLoading(true);
+      try {
+        const next = await api.repository(nextPath);
+        const filter = next.references.some((ref) => ref.name === initialReference)
+          ? initialReference
+          : '';
+        const history = await api.history(next.root, 250, filter);
+        if (request !== navigation.current) return;
+        active.current = { path: next.root, reference: filter, limit: 250, historyFile: '' };
+        shown.current = { view: viewKey(active.current), commits: history };
+        setArrived(NONE);
+        setSnapshot(next);
+        setCommits(history);
+        setReference(filter);
+        setHistoryFile('');
+        setLimit(250);
+        setPath(next.root);
+        return next;
+      } finally {
+        if (request === navigation.current) {
+          opening.current = false;
+          setLoading(false);
+        }
       }
-    }
-  }, []);
+    },
+    [setArrived],
+  );
 
   const mutate = useCallback(
     async (request: Mutation): Promise<boolean> => {
@@ -164,6 +183,7 @@ export function useRepository(
     snapshot,
     revision,
     commits,
+    arrived,
     reference,
     setReference,
     historyFile,

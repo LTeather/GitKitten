@@ -288,7 +288,7 @@ export function PullRequestDetail({
         </button>
       </div>
     );
-  if (!pr) return <p className="subtle-empty">Loading pull request…</p>;
+  if (!pr) return <p className="subtle-empty loading-message">Loading pull request…</p>;
 
   const own = !!viewer && viewer === pr.user.login;
   const blocker = mergeBlocker(pr);
@@ -503,7 +503,7 @@ export function PullRequestDetail({
         </p>
       ) : (
         !messages.length && (
-          <p className="subtle-empty">
+          <p className={`subtle-empty${talk === 'loading' ? ' loading-message' : ''}`}>
             {talk === 'loading' ? 'Loading comments…' : 'No comments yet.'}
           </p>
         )

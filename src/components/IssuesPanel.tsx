@@ -204,7 +204,7 @@ export function IssuesPanel({
           <button onClick={onSettings}>GitHub settings</button>
         </div>
       )}
-      {loading && !issues.length && <p className="subtle-empty">Loading issues…</p>}
+      {loading && !issues.length && <p className="subtle-empty loading-message">Loading issues…</p>}
       {issues.map((issue) => {
         const open = selected === issue.number;
         return (
@@ -395,7 +395,7 @@ function IssueDetail({
       </div>
       {commentError && <div className="notice error">{commentError}</div>}
       {!comments && !commentError && issue.comments > 0 && (
-        <p className="subtle-empty">Loading comments…</p>
+        <p className="subtle-empty loading-message">Loading comments…</p>
       )}
       {comments?.map((comment) => (
         <Comment

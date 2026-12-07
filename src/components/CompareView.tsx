@@ -68,7 +68,7 @@ export function CompareView({
           {error}
         </p>
       ) : !comparison ? (
-        <p className="subtle-empty">Comparing…</p>
+        <p className="subtle-empty loading-message">Comparing…</p>
       ) : (
         <>
           <p className="compare-summary" role="status">

@@ -8,6 +8,7 @@ import { LineCounts } from './LineCounts';
 import { highlightDiff, highlightSource } from '../syntax';
 import { SyntaxTokens } from './SyntaxTokens';
 import { ImageComparison } from './ImageComparison';
+import { fileStatus } from './FileStatusIcon';
 import { SourcePreview } from './SourcePreview';
 import { displayPath } from '../paths';
 
@@ -322,7 +323,9 @@ export function DiffViewer({
               ? 'Committed changes'
               : selection.source === 'compare'
                 ? 'Compared changes'
-                : `${selection.source} changes`}
+                : fileStatus(selection.file).kind === 'added'
+                  ? 'New'
+                  : `${selection.source} changes`}
             <LineCounts additions={counts.additions} deletions={counts.deletions} />
           </span>
         </div>
@@ -404,7 +407,7 @@ export function DiffViewer({
         }}
       >
         {!diff ? (
-          <div className="empty-state">Loading diff…</div>
+          <div className="empty-state loading-message">Loading diff…</div>
         ) : diff.image ? (
           <ImageComparison
             path={selection.file.path}
@@ -416,7 +419,7 @@ export function DiffViewer({
         ) : !diff.text ? (
           <div className="empty-state">No text changes to display.</div>
         ) : selection.source === 'untracked' ? (
-          <SourcePreview key={selection.file.path} text={diff.text} tokens={sourceTokens} />
+          <SourcePreview key={selection.file.path} text={diff.text} tokens={sourceTokens} added />
         ) : (
           <div
             className={`diff-code${split ? ' split-diff' : ''}`}

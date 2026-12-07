@@ -3,7 +3,7 @@ import { SettingsSection } from './SettingsSection';
 import { Palette } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import type { Appearance } from '../types';
-import { accentPresets } from '../appearance';
+import { accentPresets, useReducedMotion } from '../appearance';
 import { Monitor, Moon, Sun } from 'lucide-react';
 
 interface Props {
@@ -16,6 +16,7 @@ export function AppearanceSettings({ appearance, onSave, onError }: Props) {
   const [custom, setCustom] = useState(false);
   const [hex, setHex] = useState(appearance.accentColor);
   const [status, setStatus] = useState('');
+  const reducedMotion = useReducedMotion(appearance);
   const name = accentPresets.find(([, value]) => value === appearance.accentColor)?.[0] ?? 'Custom';
   useEffect(() => setHex(appearance.accentColor), [appearance.accentColor]);
   async function save(next: Appearance) {
@@ -123,7 +124,24 @@ export function AppearanceSettings({ appearance, onSave, onError }: Props) {
           <small id="accent-help">Use a six-digit hex colour, such as #ad98ff.</small>
         </div>
       )}
-      <small role="status">{status || 'Appearance changes save automatically.'}</small>
+      <label className="appearance-row notification-row motion-row">
+        <span>
+          <span className="appearance-label">Reduced motion</span>
+          <small>Turn off animations. Follows your system until you change it.</small>
+        </span>
+        <input
+          type="checkbox"
+          role="switch"
+          className="switch"
+          aria-label="Reduced motion"
+          checked={reducedMotion}
+          disabled={busy}
+          onChange={(event) => void save({ ...appearance, reducedMotion: event.target.checked })}
+        />
+      </label>
+      <small className="appearance-status" role="status">
+        {status}
+      </small>
     </SettingsSection>
   );
 }

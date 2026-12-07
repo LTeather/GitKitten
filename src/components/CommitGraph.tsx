@@ -1,10 +1,18 @@
 import { startDrag } from '../dragging';
 import { useEffect, useMemo, useRef, useState, type CSSProperties, type MouseEvent } from 'react';
-import { ArrowUp, Cloud, GitBranch, GitCommitHorizontal, GitMerge, Tag } from 'lucide-react';
-import { laneColors, layoutGraph, type GraphEdge } from '../graph';
+import { ArrowUp, Cloud, GitBranch, GitMerge, Tag } from 'lucide-react';
+import {
+  bandAt,
+  laneBands,
+  layoutGraph,
+  lineColors,
+  type GraphEdge,
+  type LaneBand,
+} from '../graph';
 import { shortRef, type Commit, type Reference } from '../types';
 import { graphLanes, indexReferences, matchingCommits } from '../historyIndex';
 import { DateText } from './DateText';
+import { SleepingKitten } from './SleepingKitten';
 import { Spinner } from './Spinner';
 import { ChoicePicker } from './ChoicePicker';
 
@@ -15,8 +23,40 @@ const LANE = 35;
 const CORNER = 14;
 const NODE = 10;
 const x = (lane: number) => 20 + lane * LANE;
-const color = (lane: number) =>
-  lane === 0 ? 'var(--accent)' : laneColors[lane % laneColors.length];
+
+interface LaneBackgroundProps {
+  band: LaneBand;
+  lane: number;
+  row: number;
+  /** Whether a line carries on into the next row of this lane. */
+  continues: boolean;
+}
+/** Coloured down to where the lane's line ends, fading out below that point. */
+function LaneBackground({ band, lane, row, continues }: LaneBackgroundProps) {
+  const { end, color } = bandAt(band, row);
+  if (row > end) return null;
+  const fill = lineColors[color];
+  const fades = row === end && !continues;
+  const fade = `lane-fade-${row}-${lane}`;
+  return (
+    <>
+      {fades && (
+        <linearGradient id={fade} x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0.5" stopColor={fill} />
+          <stop offset="1" stopColor={fill} stopOpacity="0" />
+        </linearGradient>
+      )}
+      <rect
+        className="graph-lane-band"
+        x={x(lane) - 9}
+        y={0}
+        width={18}
+        height={ROW_HEIGHT}
+        fill={fades ? `url(#${fade})` : fill}
+      />
+    </>
+  );
+}
 
 function edgePath({ kind, from, to }: GraphEdge) {
   const a = x(from);
@@ -165,6 +205,8 @@ interface Props {
   references: Reference[];
   /** Commits not on any remote yet; drawn with a dashed ring and an up arrow. */
   unpushed?: string[];
+  /** Commits that just appeared, highlighted for a moment. */
+  arrived?: ReadonlySet<string>;
   selected: string | null;
   onSelect: (oid: string) => void;
   hasMore: boolean;
@@ -193,6 +235,7 @@ export function CommitGraph({
   commits,
   references,
   unpushed = [],
+  arrived,
   selected,
   onSelect,
   hasMore,
@@ -241,6 +284,7 @@ export function CommitGraph({
       .catch(() => setFound(null));
   }
   const rows = useMemo(() => layoutGraph(commits), [commits]);
+  const bands = useMemo(() => laneBands(rows), [rows]);
   const refsByCommit = useMemo(() => indexReferences(references), [references]);
   const matches = useMemo(() => matchingCommits(commits, query), [commits, query]);
   const local = useMemo(() => new Set(unpushed), [unpushed]);
@@ -285,6 +329,7 @@ export function CommitGraph({
           ref,
           index,
           lane: index === undefined ? null : rows[index].lane,
+          color: index === undefined ? 'var(--muted)' : lineColors[rows[index].color],
         };
       })
       .sort(
@@ -320,14 +365,7 @@ export function CommitGraph({
         value: head.ref.name,
         label: head.name,
         disabled: head.index === undefined,
-        icon: (
-          <i
-            className="graph-branch-dot"
-            style={
-              { '--lane': head.lane === null ? 'var(--muted)' : color(head.lane) } as CSSProperties
-            }
-          />
-        ),
+        icon: <i className="graph-branch-dot" style={{ '--lane': head.color } as CSSProperties} />,
       })),
     [branchHeads],
   );
@@ -479,7 +517,7 @@ export function CommitGraph({
                 style={
                   {
                     width: headWidth(head.name),
-                    '--lane': head.lane === null ? 'var(--muted)' : color(head.lane),
+                    '--lane': head.color,
                   } as CSSProperties
                 }
               >
@@ -609,7 +647,7 @@ export function CommitGraph({
             const first = groups[0];
             const shown = fitLabels(groups, columns.refs);
             const hidden = groups.filter((group) => !shown.includes(group));
-            const lane = color(row.color);
+            const lane = lineColors[row.color];
             const merge = commit.parents.length > 1;
             const isSelected = selected === commit.oid;
             const avatar = avatarFor?.(commit);
@@ -618,7 +656,7 @@ export function CommitGraph({
             return (
               <button
                 key={commit.oid}
-                className={`commit-row ${isSelected ? 'selected' : ''} ${pickedSet.has(commit.oid) ? 'picked' : ''} ${query && !matching(commit) ? 'dimmed' : ''}`}
+                className={`commit-row ${isSelected ? 'selected' : ''} ${pickedSet.has(commit.oid) ? 'picked' : ''} ${query && !matching(commit) ? 'dimmed' : ''} ${arrived?.has(commit.oid) ? 'arrived' : ''}`}
                 style={
                   { top: index * ROW_HEIGHT, height: ROW_HEIGHT, '--lane': lane } as CSSProperties
                 }
@@ -687,14 +725,12 @@ export function CommitGraph({
                 >
                   <g transform={graphShift ? `translate(${-graphShift} 0)` : undefined}>
                     {visibleLanes.map((lane) => (
-                      <rect
+                      <LaneBackground
                         key={`band-${lane}`}
-                        className="graph-lane-band"
-                        x={x(lane) - 9}
-                        y={0}
-                        width={18}
-                        height={ROW_HEIGHT}
-                        fill={color(lane)}
+                        band={bands[lane]}
+                        lane={lane}
+                        row={index}
+                        continues={!!row.after[lane]}
                       />
                     ))}
                     {first && (
@@ -708,7 +744,7 @@ export function CommitGraph({
                       <path
                         key={i}
                         d={edgePath(edge)}
-                        stroke={color(edge.color)}
+                        stroke={lineColors[edge.color]}
                         strokeWidth="2.5"
                         strokeLinecap="round"
                         fill="none"
@@ -809,7 +845,7 @@ export function CommitGraph({
         </div>
         {!commits.length && (
           <div className="empty-state">
-            <GitCommitHorizontal size={36} />
+            <SleepingKitten />
             <h3>A fresh start</h3>
             <p>Your commits will appear here.</p>
           </div>

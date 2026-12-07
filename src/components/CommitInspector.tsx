@@ -151,7 +151,7 @@ export function CommitInspector({ path, commit, details, onFile, onClose, onErro
             </button>
           ))
         ) : (
-          <p className="subtle-empty">Loading changes…</p>
+          <p className="subtle-empty loading-message">Loading changes…</p>
         )}
       </div>
     </div>

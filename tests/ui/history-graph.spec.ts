@@ -183,6 +183,12 @@ test('branch canvas keeps avatars, lane colours and selection aligned after resi
   const history = page.locator('.history-panel');
   await expect(history.locator('.graph-lane-head', { hasText: 'main' })).toBeVisible();
   await expect(history.locator('.graph-lane-band').first()).toBeVisible();
+  // The second lane fades out where its last branch joins, then stays empty.
+  const bands = (row: number) =>
+    history.locator('.commit-row').nth(row).locator('.graph-lane-band');
+  await expect(bands(8).nth(1)).not.toHaveAttribute('fill', /^url/);
+  await expect(bands(9).nth(1)).toHaveAttribute('fill', /^url/);
+  await expect(bands(10)).toHaveCount(1);
   await expect(history.locator('.commit-row .graph-avatar').first()).toBeVisible();
   const row = history.locator('.commit-row').nth(1);
   await row.click();

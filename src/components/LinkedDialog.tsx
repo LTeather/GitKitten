@@ -111,7 +111,7 @@ export function LinkedDialog({ path, snapshot, busy, onMutate, onOpen, onError, 
                 )}
               </li>
             ))}
-            {!linked && <li className="subtle-empty">Loading…</li>}
+            {!linked && <li className="subtle-empty loading-message">Loading…</li>}
           </ul>
           {removing && (
             <small className="linked-note">
