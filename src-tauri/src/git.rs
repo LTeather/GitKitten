@@ -283,26 +283,132 @@ impl GitService {
     }
     pub fn snapshot(&self, path: &str) -> Result<Snapshot> {
         let root = self.root(path)?;
-        let status = self.run(
-            &root,
-            &["status", "--porcelain=v1", "-z", "--untracked-files=all"],
-        )?;
-        let branch = self
-            .text(&root, &["symbolic-ref", "--quiet", "--short", "HEAD"])
-            .unwrap_or_else(|_| "Detached HEAD".into());
-        let refs_text = self.text(
-            &root,
-            &[
-                "for-each-ref",
-                // An annotated tag is its own object: the starred fields peel it
-                // to the tagged commit, whose ID and date the graph needs. Its
-                // own date field is empty, so the tagged commit's date follows.
-                "--format=%(refname)%00%(objectname)%00%(HEAD)%00%(committerdate:iso-strict)%00%(*committerdate:iso-strict)%00%(*objectname)",
-                "refs/heads",
-                "refs/remotes",
-                "refs/tags",
-            ],
-        )?;
+        // Starting Git is most of the cost, notably on Windows, so independent reads
+        // run side by side in five fixed groups: at most five commands at once.
+        let files = || -> Result<_> {
+            let status = self.run(
+                &root,
+                &["status", "--porcelain=v1", "-z", "--untracked-files=all"],
+            )?;
+            let mut files = parse_status(&status);
+            self.add_working_line_stats(&root, &mut files);
+            let large = self.large_files(&root, &files);
+            Ok((files, large))
+        };
+        let refs = || -> Result<_> {
+            let branch = self
+                .text(&root, &["symbolic-ref", "--quiet", "--short", "HEAD"])
+                .unwrap_or_else(|_| "Detached HEAD".into());
+            let refs_text = self.text(
+                &root,
+                &[
+                    "for-each-ref",
+                    // An annotated tag is its own object: the starred fields peel it
+                    // to the tagged commit, whose ID and date the graph needs. Its
+                    // own date field is empty, so the tagged commit's date follows.
+                    "--format=%(refname)%00%(objectname)%00%(HEAD)%00%(committerdate:iso-strict)%00%(*committerdate:iso-strict)%00%(*objectname)",
+                    "refs/heads",
+                    "refs/remotes",
+                    "refs/tags",
+                ],
+            )?;
+            let reflog = self
+                .text(
+                    &root,
+                    &["reflog", "show", "--format=%gs", "-n", "500", "HEAD"],
+                )
+                .unwrap_or_default();
+            Ok((branch, refs_text, reflog))
+        };
+        let state = || -> Result<_> {
+            let stash_text = self.text(&root, &["stash", "list", "--format=%gd%x00%gs"])?;
+            let git_dir = PathBuf::from(self.text(&root, &["rev-parse", "--absolute-git-dir"])?);
+            let operation = operation_state(&git_dir);
+            let bisect = self.bisect_state(&root, &git_dir);
+            Ok((stash_text, operation, bisect))
+        };
+        let tracking = || {
+            let upstream = self
+                .text(&root, &["rev-parse", "--abbrev-ref", "@{upstream}"])
+                .ok();
+            let counts = self
+                .text(
+                    &root,
+                    &["rev-list", "--left-right", "--count", "HEAD...@{upstream}"],
+                )
+                .unwrap_or_default();
+            // Each remote's fetch URL, for managing remotes.
+            let remote_urls: std::collections::BTreeMap<String, String> = self
+                .text(&root, &["remote", "-v"])
+                .unwrap_or_default()
+                .lines()
+                .filter_map(|line| {
+                    let (name, rest) = line.split_once('\t')?;
+                    let url = rest.strip_suffix(" (fetch)")?;
+                    Some((name.to_owned(), url.to_owned()))
+                })
+                .collect();
+            (upstream, counts, remote_urls)
+        };
+        let remote = || -> Result<_> {
+            let remotes: Vec<String> = self
+                .text(&root, &["remote"])?
+                .lines()
+                .map(str::to_owned)
+                .collect();
+            // The branch a remote's HEAD names (set when cloning), preferring origin.
+            let default_branch = remotes
+                .iter()
+                .filter(|remote| *remote == "origin")
+                .chain(remotes.iter().filter(|remote| *remote != "origin"))
+                .find_map(|remote| {
+                    let head = format!("refs/remotes/{remote}/HEAD");
+                    let target = self
+                        .text(&root, &["symbolic-ref", "--quiet", "--short", &head])
+                        .ok()?;
+                    target
+                        .strip_prefix(&format!("{remote}/"))
+                        .map(str::to_owned)
+                });
+            // Commits on local branches or a detached HEAD that no remote branch has.
+            // Without a remote there is nowhere to push, so nothing is flagged.
+            let unpushed = if remotes.is_empty() {
+                Vec::new()
+            } else {
+                self.text(
+                    &root,
+                    &[
+                        "rev-list",
+                        "--max-count=500",
+                        "--branches",
+                        "HEAD",
+                        "--not",
+                        "--remotes",
+                    ],
+                )
+                .map(|text| text.lines().map(str::to_owned).collect())
+                .unwrap_or_default()
+            };
+            Ok((remotes, default_branch, unpushed))
+        };
+        let (files, refs, state, tracking, remote) = std::thread::scope(|scope| {
+            let refs = scope.spawn(refs);
+            let state = scope.spawn(state);
+            let tracking = scope.spawn(tracking);
+            let remote = scope.spawn(remote);
+            (
+                files(),
+                joined(refs),
+                joined(state),
+                joined(tracking),
+                joined(remote),
+            )
+        });
+        let (files, large_files) = files?;
+        let (branch, refs_text, reflog) = refs?;
+        let (stash_text, operation, bisect) = state?;
+        let (upstream, counts, remote_urls) = tracking;
+        let (remotes, default_branch, unpushed) = remote?;
         let references: Vec<Reference> = refs_text
             .lines()
             .filter_map(|line| {
@@ -325,12 +431,6 @@ impl GitService {
             .collect();
         // Branches checked out most recently, newest first, as GitHub Desktop
         // lists them: read from HEAD's reflog and kept only while they exist.
-        let reflog = self
-            .text(
-                &root,
-                &["reflog", "show", "--format=%gs", "-n", "500", "HEAD"],
-            )
-            .unwrap_or_default();
         let mut recent_branches: Vec<String> = vec![];
         for line in reflog.lines() {
             let Some((_, to)) = line
@@ -349,7 +449,6 @@ impl GitService {
                 }
             }
         }
-        let stash_text = self.text(&root, &["stash", "list", "--format=%gd%x00%gs"])?;
         let stashes = stash_text
             .lines()
             .filter_map(|line| {
@@ -359,83 +458,16 @@ impl GitService {
                 })
             })
             .collect();
-        let git_dir = PathBuf::from(self.text(&root, &["rev-parse", "--absolute-git-dir"])?);
-        let operation = operation_state(&git_dir);
-        let bisect = self.bisect_state(&root, &git_dir);
         let undo = self.undo_info(&root, &branch, &references);
-        let upstream = self
-            .text(&root, &["rev-parse", "--abbrev-ref", "@{upstream}"])
-            .ok();
-        let counts = self
-            .text(
-                &root,
-                &["rev-list", "--left-right", "--count", "HEAD...@{upstream}"],
-            )
-            .unwrap_or_default();
         let mut counts = counts
             .split_whitespace()
             .map(|s| s.parse::<u32>().unwrap_or(0));
         let ahead = counts.next().unwrap_or(0);
         let behind = counts.next().unwrap_or(0);
-        let remotes: Vec<String> = self
-            .text(&root, &["remote"])?
-            .lines()
-            .map(str::to_owned)
-            .collect();
-        // Each remote's fetch URL, for managing remotes.
-        let remote_urls: std::collections::BTreeMap<String, String> = self
-            .text(&root, &["remote", "-v"])
-            .unwrap_or_default()
-            .lines()
-            .filter_map(|line| {
-                let (name, rest) = line.split_once('\t')?;
-                let url = rest.strip_suffix(" (fetch)")?;
-                Some((name.to_owned(), url.to_owned()))
-            })
-            .collect();
-        // The branch a remote's HEAD names (set when cloning), preferring origin.
-        let default_branch = remotes
-            .iter()
-            .filter(|remote| *remote == "origin")
-            .chain(remotes.iter().filter(|remote| *remote != "origin"))
-            .find_map(|remote| {
-                let head = format!("refs/remotes/{remote}/HEAD");
-                let target = self
-                    .text(&root, &["symbolic-ref", "--quiet", "--short", &head])
-                    .ok()?;
-                target
-                    .strip_prefix(&format!("{remote}/"))
-                    .map(str::to_owned)
-            });
-        // Commits on local branches or a detached HEAD that no remote branch has.
-        // Without a remote there is nowhere to push, so nothing is flagged.
-        let unpushed = if remotes.is_empty() {
-            Vec::new()
-        } else {
-            self.text(
-                &root,
-                &[
-                    "rev-list",
-                    "--max-count=500",
-                    "--branches",
-                    "HEAD",
-                    "--not",
-                    "--remotes",
-                ],
-            )
-            .map(|text| text.lines().map(str::to_owned).collect())
-            .unwrap_or_default()
-        };
-        let large_files;
         Ok(Snapshot {
             root: root.to_string_lossy().into(),
             branch,
-            files: {
-                let mut files = parse_status(&status);
-                self.add_working_line_stats(&root, &mut files);
-                large_files = self.large_files(&root, &files);
-                files
-            },
+            files,
             large_files,
             references,
             stashes,
@@ -2726,6 +2758,12 @@ impl GitService {
     }
 }
 
+/// A scoped thread's result; its panic continues here.
+fn joined<T>(thread: std::thread::ScopedJoinHandle<'_, T>) -> T {
+    thread
+        .join()
+        .unwrap_or_else(|panic| std::panic::resume_unwind(panic))
+}
 fn diff_preview(bytes: &[u8]) -> Diff {
     let binary = bytes.contains(&0)
         || bytes

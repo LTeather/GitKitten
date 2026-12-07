@@ -37,6 +37,18 @@ between scrolls. Refreshes reuse identical commit arrays. Large diffs render onl
 the viewport plus overscan while keeping original hunk/line identities for commit
 selection. Syntax preview and merge comparison limits remain in force.
 
+Reading a repository's state (`snapshot` in `git.rs`) needs more than a dozen Git
+commands, and starting each one is most of its cost on Windows. Independent reads run
+in five parallel groups. Medians in disposable repositories with a release build on the
+development Windows machine (16 threads, Git 2.46.1), December 7, 2026:
+
+| Workload                                     | One by one | Five groups |
+| -------------------------------------------- | ---------: | ----------: |
+| Snapshot, 20 files                           |     431 ms |      123 ms |
+| Snapshot, 8,000 files, 300 branches          |     482 ms |      144 ms |
+| Merge and refresh, 20 files                  |   1,161 ms |      562 ms |
+| Merge and refresh, 8,000 files, 300 branches |   1,509 ms |      877 ms |
+
 These checks cover renderer workloads and bounded Git calls. They do not measure
 live GitHub requests, credential helpers, installer startup or total native process
 memory. Re-run the affected workload when changing virtualization or indexing;
