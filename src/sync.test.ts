@@ -39,4 +39,6 @@ it('describes commits to pull and push for the count badges', () => {
   expect(countsLabel(0, 0)).toBe('');
   expect(countsLabel(0, 1)).toBe('1 commit to pull');
   expect(countsLabel(2, 3)).toBe('3 commits to pull, 2 commits to push');
+  expect(countsLabel(0, 0, 1)).toBe('1 tag to push');
+  expect(countsLabel(1, 2, 2)).toBe('2 commits to pull, 1 commit and 2 tags to push');
 });

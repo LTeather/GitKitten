@@ -96,6 +96,8 @@ export function RepositoryToolbar({
   // Background fetches record their time too; pick it up when the snapshot reloads.
   useEffect(() => setLastFetch(lastFetched(snapshot.root)), [snapshot]);
   const state = syncAction(snapshot, preferredRemote, tagsToPush);
+  // Like the commit counts, tags are only counted once the branch is published.
+  const countedTags = snapshot.upstream ? tagsToPush : 0;
   const blocked = busy || !!snapshot.operation;
   const SyncIcon =
     state.action === 'push'
@@ -311,7 +313,11 @@ export function RepositoryToolbar({
                   >
                     <span>{repositoryName(path)}</span>
                     {path === snapshot.root ? (
-                      <SyncCounts ahead={snapshot.ahead} behind={snapshot.behind} />
+                      <SyncCounts
+                        ahead={snapshot.ahead}
+                        behind={snapshot.behind}
+                        tags={countedTags}
+                      />
                     ) : (
                       remoteStatus[path] && (
                         <SyncCounts
@@ -370,7 +376,7 @@ export function RepositoryToolbar({
             <small>{progressDetail ?? detail}</small>
           </div>
           {!progress && state.action !== 'none' && (
-            <SyncCounts ahead={snapshot.ahead} behind={snapshot.behind} />
+            <SyncCounts ahead={snapshot.ahead} behind={snapshot.behind} tags={countedTags} />
           )}
         </button>
         {progress && (

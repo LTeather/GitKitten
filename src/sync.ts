@@ -77,12 +77,7 @@ export function syncAction(snapshot: Snapshot, preferredRemote = '', tags = 0): 
       action: 'push',
       remote,
       title: `Push ${remote}`,
-      detail: `${[
-        snapshot.ahead ? `${snapshot.ahead} ${snapshot.ahead === 1 ? 'commit' : 'commits'}` : '',
-        tags ? `${tags} ${tags === 1 ? 'tag' : 'tags'}` : '',
-      ]
-        .filter(Boolean)
-        .join(' and ')} to push`,
+      detail: pushLabel(snapshot.ahead, tags),
       count: snapshot.ahead + tags,
     };
   return {
@@ -117,12 +112,20 @@ export function recordFetch(root: string, when = new Date()): string {
   return timestamp;
 }
 
-/** A short description of commits to pull and push, for tooltips and labels. */
-export function countsLabel(ahead: number, behind: number): string {
-  const plural = (count: number) => (count === 1 ? 'commit' : 'commits');
+/** What a push would send, such as "2 commits and 1 tag to push"; empty when nothing. */
+function pushLabel(commits: number, tags: number): string {
+  const parts = [
+    commits ? `${commits} ${commits === 1 ? 'commit' : 'commits'}` : '',
+    tags ? `${tags} ${tags === 1 ? 'tag' : 'tags'}` : '',
+  ].filter(Boolean);
+  return parts.length ? `${parts.join(' and ')} to push` : '';
+}
+
+/** A short description of commits to pull, and commits and tags to push, for tooltips and labels. */
+export function countsLabel(ahead: number, behind: number, tags = 0): string {
   return [
-    behind ? `${behind} ${plural(behind)} to pull` : '',
-    ahead ? `${ahead} ${plural(ahead)} to push` : '',
+    behind ? `${behind} ${behind === 1 ? 'commit' : 'commits'} to pull` : '',
+    pushLabel(ahead, tags),
   ]
     .filter(Boolean)
     .join(', ');

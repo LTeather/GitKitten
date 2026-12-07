@@ -162,6 +162,9 @@ test('pushes a new tag with the branch, like GitHub Desktop', async ({ page }) =
   await page.getByRole('button', { name: 'Pull', exact: true }).click();
   await expect(sync).toContainText('Push origin');
   await expect(sync).toContainText(/commits? and 1 tag to push/);
+  const badge = sync.getByRole('img', { name: /commits? and 1 tag to push/ });
+  const commits = Number((await badge.getAttribute('aria-label'))!.match(/^[0-9]+/)![0]);
+  await expect(badge).toHaveText(String(commits + 1));
   await page.locator('.workspace-toolbar').screenshot({ path: 'test-results/tag-to-push.png' });
   await sync.click();
   await expect(toast(page, 'Pushed to remote with tag v0.9.0.')).toBeVisible();

@@ -1,10 +1,22 @@
 import { ArrowDown, ArrowUp } from 'lucide-react';
 import { countsLabel } from '../sync';
 
-/** Commits to pull (↓) and push (↑), as GitHub Desktop shows them; nothing when in sync. */
-export function SyncCounts({ ahead, behind }: { ahead: number; behind: number }) {
-  if (!ahead && !behind) return null;
-  const label = countsLabel(ahead, behind);
+/**
+ * Commits to pull (↓) and push (↑), as GitHub Desktop shows them; nothing when in sync.
+ * Tags waiting for the next push count towards ↑.
+ */
+export function SyncCounts({
+  ahead,
+  behind,
+  tags = 0,
+}: {
+  ahead: number;
+  behind: number;
+  tags?: number;
+}) {
+  const outgoing = ahead + tags;
+  if (!outgoing && !behind) return null;
+  const label = countsLabel(ahead, behind, tags);
   // Keyed by value, so a changed number animates in on the sync button.
   return (
     <span className="sync-counts" role="img" aria-label={label} data-tooltip={label}>
@@ -14,9 +26,9 @@ export function SyncCounts({ ahead, behind }: { ahead: number; behind: number })
           <ArrowDown size={12} aria-hidden />
         </span>
       )}
-      {ahead > 0 && (
+      {outgoing > 0 && (
         <span>
-          <b key={ahead}>{ahead}</b>
+          <b key={outgoing}>{outgoing}</b>
           <ArrowUp size={12} aria-hidden />
         </span>
       )}
