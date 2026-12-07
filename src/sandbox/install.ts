@@ -327,6 +327,8 @@ export function installSandbox() {
           return { avatarUrl: null, verified: false };
         case 'author_avatars':
           return {};
+        case 'author_avatar':
+          return null;
         case 'open_terminal':
           requireSignIn();
           repoAt(args.path);

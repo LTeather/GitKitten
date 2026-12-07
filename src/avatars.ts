@@ -34,7 +34,10 @@ export class AvatarLookup {
   private retryAt = 0;
 
   /** `read` returns avatars by email for the commits reachable from `from`. */
-  constructor(private read: (from?: string) => Promise<Record<string, string>>) {}
+  constructor(
+    private read: (from?: string) => Promise<Record<string, string>>,
+    private find?: (email: string) => Promise<string | null>,
+  ) {}
 
   subscribe(listener: () => void) {
     this.listeners.add(listener);
@@ -77,21 +80,38 @@ export class AvatarLookup {
     this.requests++;
     const key = commit?.email.toLowerCase();
     try {
-      const found = await this.read(commit?.oid);
+      let found: Record<string, string>;
+      try {
+        found = await this.read(commit?.oid);
+      } catch (error) {
+        if (!commit || !key || (error as { code?: string } | null)?.code !== 'github_request')
+          throw error;
+        // A local/old commit may not exist on GitHub; try its author's profile,
+        // then another commit by that author if the profile has no public email.
+        if (this.find) {
+          const url = await this.find(key);
+          if (url) {
+            this.known.set(key, url);
+            this.listeners.forEach((listener) => listener());
+            return;
+          }
+        }
+        this.missing.set(key, (this.missing.get(key) ?? new Set()).add(commit.oid));
+        return;
+      }
       this.started = true;
-      for (const [email, url] of Object.entries(found)) this.known.set(email, url);
+      for (const [email, url] of Object.entries(found)) this.known.set(email.toLowerCase(), url);
+      if (key && !this.known.has(key) && this.find) {
+        const url = await this.find(key);
+        if (url) this.known.set(key, url);
+      }
       // GitHub has the commit but no account for its author.
       if (key && !this.known.has(key)) this.known.set(key, null);
       this.listeners.forEach((listener) => listener());
-    } catch (error) {
-      if (commit && key && (error as { code?: string } | null)?.code === 'github_request') {
-        // GitHub does not have this commit; another by the same author may do.
-        this.missing.set(key, (this.missing.get(key) ?? new Set()).add(commit.oid));
-      } else {
-        // Offline, rate limited or without access: not this author's fault.
-        this.requests--;
-        this.retryAt = Date.now() + RETRY_MS;
-      }
+    } catch {
+      // Offline, rate limited or without access: not this author's fault.
+      this.requests--;
+      this.retryAt = Date.now() + RETRY_MS;
     }
   }
 }

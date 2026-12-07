@@ -24,6 +24,7 @@ const lookups = new Map<string, Promise<CommitGitHub | null>>();
 interface Props {
   path: string;
   commit: Commit;
+  authorAvatar?: string | null;
   details: CommitDetails | null;
   onFile: (file: FileSelection) => void;
   onClose: () => void;
@@ -42,6 +43,7 @@ interface Props {
 export function CommitInspector({
   path,
   commit,
+  authorAvatar,
   details,
   onFile,
   onClose,
@@ -143,6 +145,7 @@ export function CommitInspector({
     };
   }, [path, commit.oid]);
   const description = details?.message.split('\n').slice(1).join('\n').trim();
+  const shownAvatar = avatar ?? authorAvatar;
   return (
     <div className="commit-inspector">
       <div className="inspector-title">
@@ -167,10 +170,10 @@ export function CommitInspector({
       <div className="commit-info">
         <h2>{commit.subject}</h2>
         <CommitChecks remote={remote} sha={commit.oid} onError={onError}>
-          {avatar && !failed ? (
+          {shownAvatar && !failed ? (
             <img
               className="avatar"
-              src={avatar}
+              src={shownAvatar}
               alt={`${commit.author}'s GitHub avatar`}
               referrerPolicy="no-referrer"
               onError={() => setFailed(true)}

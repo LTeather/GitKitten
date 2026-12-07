@@ -562,6 +562,10 @@ async fn author_avatars(
         .await
 }
 #[tauri::command]
+async fn author_avatar(state: State<'_, AppState>, email: String) -> Result<Option<String>> {
+    state.github.author_avatar(&email).await
+}
+#[tauri::command]
 async fn commit_github(
     state: State<'_, AppState>,
     owner: String,
@@ -1013,6 +1017,7 @@ pub fn run() {
             unpushed_tags,
             github_create_repository,
             author_avatars,
+            author_avatar,
             file_action,
             open_folder,
             set_menu_actions,

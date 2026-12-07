@@ -1567,6 +1567,7 @@ export default function App() {
                         key={selectedCommit.oid}
                         path={repo.path}
                         commit={selectedCommit}
+                        authorAvatar={avatarFor(selectedCommit)}
                         details={details}
                         onFile={setFile}
                         onClose={() => setSelected(null)}

@@ -9,11 +9,20 @@ const cache = new Map<string, AvatarLookup>();
 function lookupFor(path: string) {
   let lookup = cache.get(path);
   if (!lookup) {
-    lookup = new AvatarLookup(async (from) => {
-      const remote = await api.githubRemote(path);
-      if (!remote) throw new Error('Not on GitHub');
-      return api.authorAvatars(remote.owner, remote.repo, from);
-    });
+    const authors = new Map<string, string | null>();
+    lookup = new AvatarLookup(
+      async (from) => {
+        const remote = await api.githubRemote(path);
+        if (!remote) throw new Error('Not on GitHub');
+        return api.authorAvatars(remote.owner, remote.repo, from);
+      },
+      async (email) => {
+        if (authors.has(email)) return authors.get(email)!;
+        const url = await api.authorAvatar(email);
+        authors.set(email, url);
+        return url;
+      },
+    );
     cache.set(path, lookup);
   }
   return lookup;

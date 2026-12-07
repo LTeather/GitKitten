@@ -45,6 +45,7 @@ const largerImageData =
 const state = {
   historyCommits: null as Commit[] | null,
   avatarsFrom: null as string | null,
+  profileAvatar: null as string | null,
   menuActions: [] as string[],
   chooseMenuItem: (id: string) => emit('menu-action', id),
   historyReferences: null as Reference[] | null,
@@ -428,7 +429,7 @@ mockIPC(
         return state.mode === 'unborn-head' ? [] : demoCommits;
       case 'commit_github':
         return {
-          avatarUrl: 'https://avatars.githubusercontent.com/u/123?v=4',
+          avatarUrl: state.profileAvatar ? null : 'https://avatars.githubusercontent.com/u/123?v=4',
           verified: state.mode === 'verified-commit',
         };
       case 'set_menu_actions':
@@ -441,6 +442,8 @@ mockIPC(
             ? { 'branch@example.com': 'https://avatars.githubusercontent.com/u/456?v=4' }
             : {};
         return { 'developer@example.com': 'https://avatars.githubusercontent.com/u/123?v=4' };
+      case 'author_avatar':
+        return state.profileAvatar;
       case 'file_action':
         state.fileActions.push({
           file: args.file as string,

@@ -170,6 +170,7 @@ export const api = {
    */
   authorAvatars: (owner: string, repo: string, from?: string) =>
     invoke<Record<string, string>>('author_avatars', { owner, repo, from: from ?? null }),
+  authorAvatar: (email: string) => invoke<string | null>('author_avatar', { email }),
   /** The author's GitHub avatar and whether GitHub verified the signature. */
   commitGitHub: (owner: string, repo: string, oid: string) =>
     invoke<CommitGitHub>('commit_github', { owner, repo, oid }),

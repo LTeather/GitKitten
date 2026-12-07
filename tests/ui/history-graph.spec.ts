@@ -176,6 +176,47 @@ test('authors outside the default branch are looked up from their own commits', 
   await page.screenshot({ path: 'test-results/history-branch-author.png' });
 });
 
+test('authors without a linked commit account use the cached GitHub profile avatar', async ({
+  page,
+}) => {
+  await page.addInitScript(() => {
+    document.addEventListener(
+      'load',
+      (event) => {
+        if (event.target instanceof SVGImageElement)
+          event.target.setAttribute('data-loaded', 'true');
+      },
+      true,
+    );
+  });
+  await openWorkspace(page, {
+    avatars: true,
+    avatarsFrom: 'a'.repeat(40),
+    profileAvatar: 'https://avatars.githubusercontent.com/u/789?v=4',
+    historyCommits: [
+      {
+        oid: 'b'.repeat(40),
+        parents: [],
+        author: 'Profile Author',
+        email: 'profile@example.com',
+        date: '2026-12-01T12:00:00Z',
+        subject: 'A commit without a linked account',
+      },
+    ],
+  });
+  await expect(page.locator('.commit-row .graph-avatar')).toHaveAttribute(
+    'href',
+    'https://avatars.githubusercontent.com/u/789?v=4',
+  );
+  await expect(page.locator('.commit-row .graph-avatar')).toHaveAttribute('data-loaded', 'true');
+  await page.getByRole('button', { name: /A commit without a linked account/ }).click();
+  await expect(page.locator('.author-card img')).toHaveAttribute(
+    'src',
+    'https://avatars.githubusercontent.com/u/789?v=4',
+  );
+  await page.screenshot({ path: 'test-results/history-profile-avatar.png' });
+});
+
 test('branch canvas keeps avatars, lane colours and selection aligned after resizing', async ({
   page,
 }) => {

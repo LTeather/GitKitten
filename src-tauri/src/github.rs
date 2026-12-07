@@ -580,6 +580,42 @@ impl GitHub {
         Ok(avatars)
     }
 
+    /// Fall back to a public profile email when a commit has no linked account.
+    /// Search is bounded and a profile must confirm the exact email before use.
+    pub async fn author_avatar(&self, email: &str) -> Result<Option<String>> {
+        let query = author_email_query(email)?;
+        let value = self
+            .send(
+                client()
+                    .get(format!("{}/search/users", api_base(&host())))
+                    .query(&[("q", query.as_str()), ("per_page", "2")]),
+            )
+            .await?;
+        if value["incomplete_results"].as_bool() == Some(true) {
+            return Err(AppError::new(
+                "github_response",
+                "GitHub's author search was incomplete.",
+            ));
+        }
+        // Ambiguous search results must not put someone else's face on a commit.
+        let Some(items) = value["items"].as_array().filter(|items| items.len() == 1) else {
+            return Ok(None);
+        };
+        let Some(login) = items[0]["login"]
+            .as_str()
+            .filter(|login| valid_component(login))
+        else {
+            return Ok(None);
+        };
+        let profile = self
+            .send(client().get(format!("{}/users/{login}", api_base(&host()))))
+            .await?;
+        match profile_avatar(&profile, email) {
+            Some(url) => Ok(self.avatar(url).await),
+            None => Ok(None),
+        }
+    }
+
     /// Create, review or merge a pull request. Only these three writes exist.
     pub async fn write(&self, owner: &str, repo: &str, action: PullAction) -> Result<Value> {
         if let PullAction::Draft { number, draft } = action {
@@ -1063,6 +1099,28 @@ fn is_avatar_url_for(url: &str, host: &str) -> bool {
                     && (at(&format!("avatars.{host}"))
                         || (at(host) && url.path().starts_with("/avatars/")))))
     })
+}
+
+fn author_email_query(email: &str) -> Result<String> {
+    // Keep commit-controlled text literal within the fixed search expression.
+    if email.len() > 254
+        || !email.contains('@')
+        || email
+            .chars()
+            .any(|c| c.is_whitespace() || c.is_control() || matches!(c, '"' | '\\'))
+    {
+        return Err(AppError::new("invalid_request", "Invalid author email."));
+    }
+    Ok(format!("\"{email}\" in:email type:user"))
+}
+
+fn profile_avatar<'a>(profile: &'a Value, email: &str) -> Option<&'a str> {
+    profile["email"]
+        .as_str()
+        .filter(|found| found.eq_ignore_ascii_case(email))?;
+    profile["avatar_url"]
+        .as_str()
+        .filter(|url| is_avatar_url(url))
 }
 
 fn author_commits_path(owner: &str, repo: &str, from: Option<&str>) -> Result<String> {
@@ -1936,6 +1994,36 @@ mod tests {
             format!("/repos/cat/kitten/commits?per_page=100&sha={oid}")
         );
         assert!(author_commits_path("cat", "kitten", Some("main&page=2")).is_err());
+    }
+
+    #[test]
+    fn author_profile_search_is_literal_and_requires_matching_email() {
+        assert_eq!(
+            author_email_query("cat@example.com").unwrap(),
+            "\"cat@example.com\" in:email type:user"
+        );
+        for email in [
+            "",
+            "cat",
+            "cat@example.com in:login",
+            "cat\"@example.com",
+            "cat\\@example.com",
+        ] {
+            assert!(author_email_query(email).is_err());
+        }
+        let profile = json!({"email": "Cat@Example.com", "avatar_url": "https://avatars.githubusercontent.com/u/42"});
+        assert!(profile_avatar(&profile, "cat@example.com").is_some());
+        assert!(profile_avatar(&profile, "dog@example.com").is_none());
+        assert!(profile_avatar(
+            &json!({"email": null, "avatar_url": "https://avatars.githubusercontent.com/u/42"}),
+            "cat@example.com"
+        )
+        .is_none());
+        assert!(profile_avatar(
+            &json!({"email": "cat@example.com", "avatar_url": "https://evil.example/avatar"}),
+            "cat@example.com"
+        )
+        .is_none());
     }
 
     #[test]

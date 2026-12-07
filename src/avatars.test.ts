@@ -5,6 +5,50 @@ const cat = { oid: 'a', email: 'Cat@example.com' };
 const dog = { oid: 'b', email: 'dog@example.com' };
 afterEach(() => vi.useRealTimers());
 
+it('falls back to a GitHub profile and caches it across commits by the same author', async () => {
+  const read = vi.fn(async () => ({}));
+  const find = vi.fn(async () => 'profile.png');
+  const lookup = new AvatarLookup(read, find);
+  await lookup.want([cat, { ...cat, oid: 'c' }]);
+  await lookup.want([{ ...cat, oid: 'd' }]);
+  expect(find.mock.calls).toEqual([['cat@example.com']]);
+  expect(lookup.avatar(cat.email)).toBe('profile.png');
+});
+
+it('can find a profile even when GitHub does not have the commit', async () => {
+  const read = vi.fn(async (from?: string) => {
+    if (from) throw { code: 'github_request' };
+    return {};
+  });
+  const lookup = new AvatarLookup(read, async () => 'profile.png');
+  await lookup.want([cat]);
+  expect(lookup.avatar(cat.email)).toBe('profile.png');
+});
+
+it('retries transient profile failures without caching them as missing', async () => {
+  vi.useFakeTimers();
+  const find = vi
+    .fn<(email: string) => Promise<string | null>>()
+    .mockRejectedValueOnce({ code: 'github_request' })
+    .mockResolvedValue('profile.png');
+  const lookup = new AvatarLookup(async () => ({}), find);
+  await lookup.want([cat]);
+  await lookup.want([cat]);
+  expect(find).toHaveBeenCalledTimes(1);
+  vi.advanceTimersByTime(60_000);
+  await lookup.want([cat]);
+  expect(lookup.avatar(cat.email)).toBe('profile.png');
+});
+
+it('caches an absent public profile without repeatedly searching', async () => {
+  const find = vi.fn(async () => null);
+  const lookup = new AvatarLookup(async () => ({}), find);
+  await lookup.want([cat]);
+  await lookup.want([{ ...cat, oid: 'c' }]);
+  expect(find).toHaveBeenCalledTimes(1);
+  expect(lookup.avatar(cat.email)).toBeNull();
+});
+
 it('looks up authors missing from the default branch from their own commit', async () => {
   const read = vi.fn(
     async (from?: string): Promise<Record<string, string>> =>
