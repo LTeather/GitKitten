@@ -327,6 +327,10 @@ Use **Ctrl** on Windows/Linux or **⌘** on macOS with these keys:
 | Z       | Undo last operation outside text fields |
 | /       | Show keyboard shortcuts                 |
 
+On macOS these actions, and others such as **New Repository…** (⌘N), **Clone
+Repository…** (⇧⌘O), **Fetch** (⇧⌘T) and **Show in Finder** (⇧⌘F), are also in the
+menu bar. Items that do not apply at the moment are greyed out.
+
 Repository shortcuts need an open repository. Global repository actions do not
 run behind dialogs or context menus. Arrow keys navigate focused history and
 menus. Recent repositories, layout and per-repository views are remembered; an

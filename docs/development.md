@@ -235,6 +235,10 @@ builds explicitly minify the generated CSS with Lightning CSS through
 - Keyboard shortcut help uses the shared bindings in `src/shortcuts.ts`. Global
   repository shortcuts do not execute behind dialogs or context menus. A launch
   screen keeps the app inert while the initial account/repository view loads.
+- The macOS menu bar is built in `src-tauri/src/app_menu.rs`. Choosing an item emits
+  `menu-action`; components provide the actions with `useMenuActions`
+  (`src/appMenu.ts`), which also enables and disables the items. There the menu,
+  not `keydown` handlers, receives the ⌘ keys. Other platforms have no menu bar.
 
 GitKitten uses installed Git, SSH agents and credential helpers. Git's interactive
 credential requests can be answered in the app. Configure your identity and external

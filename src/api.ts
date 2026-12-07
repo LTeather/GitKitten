@@ -84,6 +84,11 @@ export const api = {
   mutate: (path: string, request: Mutation) =>
     recordActivity(path, request.action, () => invoke<string>('mutate', { path, request })),
   openTerminal: (path: string) => invoke<void>('open_terminal', { path }),
+  /** Show the repository's folder in the file manager, or open it in the editor. */
+  openFolder: (path: string, action: 'reveal' | 'editor') =>
+    invoke<void>('open_folder', { path, action }),
+  /** Enable exactly these items of the macOS menu bar. */
+  setMenuActions: (actions: string[]) => invoke<void>('set_menu_actions', { actions }),
   watch: (path: string) => invoke<void>('watch_repository', { path }),
   /** What `head` has that `base` lacks, and its changed files. */
   compare: (path: string, base: string, head: string) =>
@@ -148,9 +153,12 @@ export const api = {
   signOut: () => invoke<void>('github_sign_out'),
   checkoutPr: (path: string, remote: string, number: number) =>
     invoke<void>('checkout_pr', { path, remote, number }),
-  /** Avatar URLs for recent commit authors, keyed by lower-case email. */
-  authorAvatars: (owner: string, repo: string) =>
-    invoke<Record<string, string>>('author_avatars', { owner, repo }),
+  /**
+   * Avatar URLs for the authors of 100 commits, keyed by lower-case email: those
+   * reachable from `from`, or the default branch's latest.
+   */
+  authorAvatars: (owner: string, repo: string, from?: string) =>
+    invoke<Record<string, string>>('author_avatars', { owner, repo, from: from ?? null }),
   /** The author's GitHub avatar and whether GitHub verified the signature. */
   commitGitHub: (owner: string, repo: string, oid: string) =>
     invoke<CommitGitHub>('commit_github', { owner, repo, oid }),

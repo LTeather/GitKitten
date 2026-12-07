@@ -1,3 +1,4 @@
+mod app_menu;
 mod conflicts;
 mod credentials;
 mod file_actions;
@@ -500,8 +501,12 @@ async fn author_avatars(
     state: State<'_, AppState>,
     owner: String,
     repo: String,
+    from: Option<String>,
 ) -> Result<std::collections::HashMap<String, String>> {
-    state.github.author_avatars(&owner, &repo).await
+    state
+        .github
+        .author_avatars(&owner, &repo, from.as_deref())
+        .await
 }
 #[tauri::command]
 async fn commit_github(
@@ -553,6 +558,26 @@ async fn github_create_repository(
         .create_repository(&name, &description, private)
         .await
 }
+fn chosen_editor(state: &AppState) -> Result<file_actions::Editor> {
+    let settings = state.settings.lock().map_err(git::io_error)?;
+    Ok(file_actions::Editor {
+        kind: settings.editor.clone(),
+        path: settings.editor_path.clone(),
+    })
+}
+/// Show the repository's folder in the file manager, or open it in the editor.
+#[tauri::command]
+async fn open_folder(state: State<'_, AppState>, path: String, action: String) -> Result<()> {
+    github::require_sign_in()?;
+    let git = state.git.clone();
+    let editor = chosen_editor(&state)?;
+    blocking(move || file_actions::open_folder(&git, &path, &action, &editor)).await
+}
+/// Enable the menu bar's available actions. Only macOS has the menu.
+#[tauri::command]
+fn set_menu_actions(app: tauri::AppHandle, actions: Vec<String>) -> Result<()> {
+    app_menu::set_available(&app, &actions).map_err(|error| AppError::new("menu", error))
+}
 #[tauri::command]
 async fn file_action(
     state: State<'_, AppState>,
@@ -562,13 +587,7 @@ async fn file_action(
 ) -> Result<()> {
     github::require_sign_in()?;
     let git = state.git.clone();
-    let editor = {
-        let settings = state.settings.lock().map_err(git::io_error)?;
-        file_actions::Editor {
-            kind: settings.editor.clone(),
-            path: settings.editor_path.clone(),
-        }
-    };
+    let editor = chosen_editor(&state)?;
     blocking(move || file_actions::open_file(&git, &path, &file, &action, &editor)).await
 }
 #[tauri::command]
@@ -807,6 +826,14 @@ pub fn run() {
             open_requests::deliver(app, open_requests::from_args(&args, Path::new(&cwd)));
         }));
     }
+    if cfg!(target_os = "macos") {
+        builder = builder.menu(app_menu::build).on_menu_event(|app, event| {
+            let id = event.id().as_ref();
+            if app_menu::is_action(id) {
+                let _ = app.emit("menu-action", id);
+            }
+        });
+    }
     builder
         .plugin(tauri_plugin_deep_link::init())
         .plugin(tauri_plugin_dialog::init())
@@ -916,6 +943,8 @@ pub fn run() {
             github_create_repository,
             author_avatars,
             file_action,
+            open_folder,
+            set_menu_actions,
             open_terminal,
             github_remote,
             checkout_pr,

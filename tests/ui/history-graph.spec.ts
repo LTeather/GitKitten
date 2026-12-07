@@ -151,6 +151,31 @@ test('commit nodes show GitHub avatars where known and fall back to initials', a
   await page.screenshot({ path: 'test-results/history-graph.png' });
 });
 
+test('authors outside the default branch are looked up from their own commits', async ({
+  page,
+}) => {
+  const oid = 'b'.repeat(40);
+  await openWorkspace(page, {
+    avatars: true,
+    avatarsFrom: oid,
+    historyCommits: [
+      {
+        oid,
+        parents: [],
+        author: 'Branch Author',
+        email: 'Branch@example.com',
+        date: '2026-12-01T12:00:00Z',
+        subject: 'Work on another branch',
+      },
+    ],
+  });
+  await expect(page.locator('.commit-row .graph-avatar')).toHaveAttribute(
+    'href',
+    'https://avatars.githubusercontent.com/u/456?v=4',
+  );
+  await page.screenshot({ path: 'test-results/history-branch-author.png' });
+});
+
 test('branch canvas keeps avatars, lane colours and selection aligned after resizing', async ({
   page,
 }) => {

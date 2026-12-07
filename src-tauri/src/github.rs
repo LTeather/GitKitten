@@ -551,16 +551,18 @@ impl GitHub {
         Ok(info)
     }
 
-    /// Avatars for recent commit authors, keyed by lower-case commit email, from
-    /// one page of the repository's commits. Only GitHub avatar URLs are kept.
+    /// Avatars for commit authors, keyed by lower-case commit email, from one page
+    /// of commits: those reachable from `from`, or the default branch's latest.
+    /// Only GitHub avatar URLs are kept.
     pub async fn author_avatars(
         &self,
         owner: &str,
         repo: &str,
+        from: Option<&str>,
     ) -> Result<std::collections::HashMap<String, String>> {
-        let path = repo_path(Some(owner), Some(repo))?;
+        let path = author_commits_path(owner, repo, from)?;
         let value = self
-            .send(client().get(format!("{}{path}/commits?per_page=100", api_base(&host()))))
+            .send(client().get(format!("{}{path}", api_base(&host()))))
             .await?;
         let mut avatars = author_avatar_map(&value);
         if host() != DEFAULT_HOST {
@@ -1026,6 +1028,17 @@ fn is_avatar_url_for(url: &str, host: &str) -> bool {
                 || (host != DEFAULT_HOST
                     && (at(&format!("avatars.{host}"))
                         || (at(host) && url.path().starts_with("/avatars/")))))
+    })
+}
+
+fn author_commits_path(owner: &str, repo: &str, from: Option<&str>) -> Result<String> {
+    let path = repo_path(Some(owner), Some(repo))?;
+    Ok(match from {
+        Some(oid) => {
+            crate::git::validate_oid(oid)?;
+            format!("{path}/commits?per_page=100&sha={oid}")
+        }
+        None => format!("{path}/commits?per_page=100"),
     })
 }
 
@@ -1848,6 +1861,20 @@ mod tests {
                 verified: false
             }
         );
+    }
+
+    #[test]
+    fn author_lookups_start_from_a_validated_commit() {
+        let oid = "a".repeat(40);
+        assert_eq!(
+            author_commits_path("cat", "kitten", None).unwrap(),
+            "/repos/cat/kitten/commits?per_page=100"
+        );
+        assert_eq!(
+            author_commits_path("cat", "kitten", Some(&oid)).unwrap(),
+            format!("/repos/cat/kitten/commits?per_page=100&sha={oid}")
+        );
+        assert!(author_commits_path("cat", "kitten", Some("main&page=2")).is_err());
     }
 
     #[test]

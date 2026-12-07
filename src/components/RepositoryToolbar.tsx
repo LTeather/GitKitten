@@ -13,6 +13,7 @@ import { BranchPicker } from './BranchPicker';
 import { repositoryName } from '../paths';
 import { lastFetched, recordFetch, syncAction } from '../sync';
 import { SyncCounts } from './SyncCounts';
+import { useMenuActions } from '../appMenu';
 import { matchesShortcut, shortcutsBlocked } from '../shortcuts';
 import { readDrag, type DragPayload } from '../dragging';
 import { Spinner } from './Spinner';
@@ -144,21 +145,39 @@ export function RepositoryToolbar({
     }
   }
 
+  const newBranch = () => onInput('branch_create', 'Create branch', 'feature/my-branch');
+  const stash = () => onInput('stash_save', 'Stash changes', 'A note for later');
+  const pull = () => void run({ action: 'pull' });
+  const fetch = () => void run({ action: 'fetch', value: state.remote });
+  function push() {
+    if (state.action === 'publish_repo') onPublishRepository?.();
+    else void run({ action: 'push', value: state.remote });
+  }
+  useMenuActions({
+    new_branch: !blocked && newBranch,
+    push: !blocked && state.action !== 'none' && push,
+    pull: !blocked && !!snapshot.upstream && pull,
+    fetch: !blocked && !!state.remote && fetch,
+    force_push: !blocked && diverged && onForcePush,
+    create_pull: !!snapshot.upstream && !onDefault && onCreatePullRequest,
+    stash: !blocked && !!snapshot.files.length && stash,
+    remotes: onRemotes,
+  });
+
   useEffect(() => {
     const keydown = (event: KeyboardEvent) => {
       if (blocked || shortcutsBlocked()) return;
       if (matchesShortcut(event, 'newBranch')) {
         event.preventDefault();
-        onInput('branch_create', 'Create branch', 'feature/my-branch');
+        newBranch();
       }
       if (matchesShortcut(event, 'push') && state.action !== 'none') {
         event.preventDefault();
-        if (state.action === 'publish_repo') onPublishRepository?.();
-        else void run({ action: 'push', value: state.remote });
+        push();
       }
       if (matchesShortcut(event, 'pull') && snapshot.upstream) {
         event.preventDefault();
-        void run({ action: 'pull' });
+        pull();
       }
     };
     window.addEventListener('keydown', keydown);
@@ -270,7 +289,7 @@ export function RepositoryToolbar({
           snapshot={snapshot}
           disabled={blocked}
           onMutate={onMutate}
-          onNewBranch={() => onInput('branch_create', 'Create branch', 'feature/my-branch')}
+          onNewBranch={newBranch}
           onRefMenu={onRefMenu}
         />
       </div>
@@ -320,10 +339,7 @@ export function RepositoryToolbar({
                 />
               </label>
             )}
-            <button
-              disabled={blocked || !state.remote}
-              onClick={() => void run({ action: 'fetch', value: state.remote })}
-            >
+            <button disabled={blocked || !state.remote} onClick={fetch}>
               Fetch {state.remote || 'remote'}
             </button>
             {snapshot.remotes.length > 1 && (
@@ -334,7 +350,7 @@ export function RepositoryToolbar({
             <button
               disabled={blocked || !snapshot.upstream}
               data-tooltip="Merges when your branch has diverged, or rebases if Git's pull.rebase is set"
-              onClick={() => void run({ action: 'pull' })}
+              onClick={pull}
             >
               Pull
             </button>
@@ -378,10 +394,7 @@ export function RepositoryToolbar({
                 Create pull request
               </button>
             )}
-            <button
-              disabled={blocked}
-              onClick={() => onInput('stash_save', 'Stash changes', 'A note for later')}
-            >
+            <button disabled={blocked} onClick={stash}>
               Stash changes…
             </button>
             {onRemotes && <button onClick={onRemotes}>Manage remotes…</button>}

@@ -1,3 +1,6 @@
+import { isTauri } from '@tauri-apps/api/core';
+import { inSandbox } from './sandbox/flag';
+
 export const shortcuts = {
   open: { key: 'o', label: 'Open repository', keys: 'O' },
   refresh: { key: 'r', label: 'Refresh repository', keys: 'R' },
@@ -11,8 +14,15 @@ export const shortcuts = {
   help: { key: '/', label: 'Keyboard shortcuts', keys: '/' },
 } as const;
 
+/** On macOS the desktop app has a menu bar, which handles the ⌘ keys of its items. */
+export const hasAppMenu = () => isTauri() && !inSandbox() && /^Mac/.test(navigator.platform);
+/** ⌘Enter has no item, and the menu's own ⌘Z is undo in text fields. */
+const notInMenu: (keyof typeof shortcuts)[] = ['commit', 'undo'];
+
 export function matchesShortcut(event: KeyboardEvent, action: keyof typeof shortcuts) {
   const shortcut = shortcuts[action];
+  // Left unhandled here, the key reaches the menu, so the action runs once.
+  if (event.metaKey && !notInMenu.includes(action) && hasAppMenu()) return false;
   return (
     !event.defaultPrevented &&
     !event.repeat &&

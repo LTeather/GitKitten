@@ -7,6 +7,8 @@ import { relaunch } from '@tauri-apps/plugin-process';
 import { desktop } from '../api';
 import { errorMessage } from '../types';
 import { Spinner } from './Spinner';
+import { useToast } from './Toasts';
+import { useMenuActions } from '../appMenu';
 
 type Phase =
   | 'idle'
@@ -28,7 +30,8 @@ function useAppUpdates() {
   const locked = useRef(false);
   const installed = useRef(false);
 
-  async function checkNow() {
+  /** Check for an update, returning the outcome unless it failed. */
+  async function checkNow(): Promise<string | undefined> {
     if (!desktop || locked.current || installed.current) return;
     locked.current = true;
     setPhase('checking');
@@ -36,13 +39,16 @@ function useAppUpdates() {
     try {
       if (!(await invoke<boolean>('updater_configured'))) {
         setPhase('disabled');
-        return;
+        return 'Updates are not configured for this build.';
       }
       const update = await check({ timeout: 15000 });
       await pending.current?.close();
       pending.current = update;
       setVersion(update?.version || '');
       setPhase(update ? 'available' : 'current');
+      return update
+        ? `Version ${update.version} is ready to download from the footer.`
+        : 'You are running the latest version.';
     } catch (error) {
       setMessage(`Could not check for updates: ${errorMessage(error)}`);
       setPhase('error');
@@ -110,6 +116,12 @@ function useAppUpdates() {
 const Updates = createContext<ReturnType<typeof useAppUpdates> | null>(null);
 export function UpdateProvider({ children }: { children: ReactNode }) {
   const updates = useAppUpdates();
+  const toast = useToast();
+  useMenuActions({
+    check_updates:
+      !['checking', 'installing', 'installed'].includes(updates.phase) &&
+      (() => void updates.checkNow().then((result) => result && toast.info(result))),
+  });
   return <Updates.Provider value={updates}>{children}</Updates.Provider>;
 }
 

@@ -159,6 +159,8 @@ function loadColumns(): Columns {
 interface Props {
   /** A GitHub avatar URL for the commit's author, when one is known. */
   avatarFor?: (commit: Commit) => string | null;
+  /** Published commits on screen that show their author, once scrolling settles. */
+  onAuthorsVisible?: (commits: Commit[]) => void;
   commits: Commit[];
   references: Reference[];
   /** Commits not on any remote yet; drawn with a dashed ring and an up arrow. */
@@ -187,6 +189,7 @@ interface Props {
 
 export function CommitGraph({
   avatarFor,
+  onAuthorsVisible,
   commits,
   references,
   unpushed = [],
@@ -255,6 +258,17 @@ export function CommitGraph({
   const [scrollTop, setScrollTop] = useState(0);
   const start = Math.max(0, Math.floor(scrollTop / ROW_HEIGHT) - 8);
   const count = Math.ceil((scroll.current?.clientHeight || 900) / ROW_HEIGHT) + 16;
+  useEffect(() => {
+    if (!onAuthorsVisible) return;
+    const timer = setTimeout(() => {
+      onAuthorsVisible(
+        commits
+          .slice(start, start + count)
+          .filter((commit) => commit.parents.length < 2 && !local.has(commit.oid)),
+      );
+    }, 150);
+    return () => clearTimeout(timer);
+  }, [commits, start, count, local, onAuthorsVisible]);
   const [columns, setColumns] = useState(loadColumns);
   // Avatars that failed to load fall back to initials for the rest of the session.
   const [brokenAvatars, setBrokenAvatars] = useState<Set<string>>(() => new Set());

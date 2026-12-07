@@ -3,6 +3,7 @@ import { StatusBar } from './components/StatusBar';
 import { StashDialog } from './components/StashDialog';
 import { Modal } from './components/Modal';
 import { KeyboardShortcuts } from './components/KeyboardShortcuts';
+import { useMenuActions, useMenuEvents } from './appMenu';
 import { matchesShortcut, shortcutsBlocked } from './shortcuts';
 import { AccountMenu } from './components/AccountMenu';
 import { CommandDialog, type Dialog } from './components/CommandDialog';
@@ -119,8 +120,11 @@ const initialEnvironment: Environment = {
   gitError: null,
 };
 
+const PROJECT_URL = 'https://github.com/LTeather/GitKitten';
+
 export default function App() {
   useDismissMenus();
+  useMenuEvents();
   const [environment, setEnvironment] = useState(initialEnvironment);
   const settingsStore = useRef<SettingsStore | null>(null);
   settingsStore.current ??= new SettingsStore(
@@ -226,7 +230,7 @@ export default function App() {
     setFile(null);
     setBlameFile(path);
   };
-  const avatarFor = useAuthorAvatars(repo.path, !!auth.account);
+  const { avatarFor, wantAvatars } = useAuthorAvatars(repo.path, !!auth.account);
   // Unfinished commit messages by repository, kept while other panels are open.
   const [drafts, setDrafts] = useState<Record<string, CommitDraft>>({});
   const updateDraft = (root: string, change: (draft: CommitDraft) => CommitDraft) =>
@@ -554,24 +558,31 @@ export default function App() {
     }
   }
 
+  // A held shortcut must not open a second folder window.
+  const choosing = useRef(false);
+  async function chooseFolder(title: string) {
+    if (choosing.current) return null;
+    choosing.current = true;
+    try {
+      return await open({ directory: true, multiple: false, title });
+    } finally {
+      choosing.current = false;
+    }
+  }
   async function chooseRepository() {
     if (!requireAccount()) return;
     if (!desktop) {
       reportError('Native repository access is available in the desktop app. Run npm run desktop.');
       return;
     }
-    const path = await open({ directory: true, multiple: false, title: 'Open a Git repository' });
+    const path = await chooseFolder('Open a Git repository');
     if (typeof path === 'string') await openRepository(path);
   }
 
   async function initializeRepository() {
     if (!requireAccount()) return;
     if (!desktop) return reportError('Run npm run desktop to access your filesystem.');
-    const destination = await open({
-      directory: true,
-      multiple: false,
-      title: 'Choose a folder to initialize',
-    });
+    const destination = await chooseFolder('Choose a folder to initialize');
     if (typeof destination !== 'string') return;
     try {
       await api.create(destination);
@@ -848,6 +859,75 @@ export default function App() {
       });
   }, [file, repo.path, diffRevision, reportError, diffOptions]);
 
+  function showChanges() {
+    setSidebarTab('changes');
+    setSelected(null);
+    setComparing(null);
+    setGithubVisible(false);
+  }
+  function showGraph() {
+    setFile(null);
+    setBlameFile(null);
+  }
+  function findInHistory() {
+    showGraph();
+    requestAnimationFrame(() => document.getElementById('history-search')?.focus());
+  }
+  function showGitHub(tab: GitHubTab) {
+    // An earlier request for the new pull request form is over.
+    setPullRequestForm(0);
+    setGithubTab({ tab });
+    setGithubVisible(true);
+    setSidebarTab('changes');
+  }
+  const attempt = (task: Promise<unknown>) =>
+    void task.catch((error) => reportError(errorMessage(error)));
+  const openTerminal = () => attempt(api.openTerminal(repo.path));
+  const idle = !!snapshot && !repo.loading && !repo.busy;
+  const currentBranch = snapshot?.references.find(
+    (ref) => ref.current && ref.name.startsWith('refs/heads/'),
+  );
+  useMenuActions({
+    settings: () => setDialog({ kind: 'settings' }),
+    new_repository: initializeRepository,
+    open: chooseRepository,
+    clone: () => clone(),
+    activity: !!auth.account && (() => setActivityOpen(true)),
+    help: () => setShortcutsOpen(true),
+    website: () => attempt(api.openUrl(PROJECT_URL)),
+    report_issue: () => attempt(api.openUrl(`${PROJECT_URL}/issues/new`)),
+    ...(snapshot && {
+      changes: showChanges,
+      history: showGraph,
+      find: findInHistory,
+      branches: () => setSidebarTab('branches'),
+      pulls: () => showGitHub('pulls'),
+      issues: () => showGitHub('issues'),
+      actions: () => showGitHub('actions'),
+      refresh: idle && (() => void repo.refresh()),
+      undo: idle && !!snapshot.undo && !snapshot.operation && undoLastOperation,
+      rename_branch:
+        idle &&
+        !snapshot.operation &&
+        !!currentBranch &&
+        (() => menuActions.rename(shortRef(currentBranch.name))),
+      view_github:
+        snapshot.remotes.length > 0 &&
+        (() =>
+          attempt(
+            api.githubRemote(repo.path).then((remote) => {
+              if (!remote) throw new Error('This repository has no GitHub remote.');
+              return api.openUrl(
+                remote.webUrl ?? `https://github.com/${remote.owner}/${remote.repo}`,
+              );
+            }),
+          )),
+      terminal: !repo.busy && openTerminal,
+      reveal: () => attempt(api.openFolder(repo.path, 'reveal')),
+      editor: () => attempt(api.openFolder(repo.path, 'editor')),
+    }),
+  });
+
   useEffect(() => {
     const keydown = (event: KeyboardEvent) => {
       if (
@@ -882,8 +962,7 @@ export default function App() {
       }
       if (snapshot && matchesShortcut(event, 'find')) {
         event.preventDefault();
-        setFile(null);
-        requestAnimationFrame(() => document.getElementById('history-search')?.focus());
+        findInHistory();
       }
     };
     window.addEventListener('keydown', keydown);
@@ -991,14 +1070,7 @@ export default function App() {
           account={auth.account}
           onShortcuts={() => setShortcutsOpen(true)}
           onActivity={() => setActivityOpen(true)}
-          onTerminal={
-            snapshot
-              ? () =>
-                  void api
-                    .openTerminal(repo.path)
-                    .catch((error) => reportError(errorMessage(error)))
-              : undefined
-          }
+          onTerminal={snapshot ? openTerminal : undefined}
           terminalDisabled={!!repo.busy}
           onSettings={() => setDialog({ kind: 'settings' })}
           onSignOut={async () => setConfirmSignOut(true)}
@@ -1115,12 +1187,7 @@ export default function App() {
                   tabIndex={sidebarTab === 'changes' ? 0 : -1}
                   aria-selected={sidebarTab === 'changes'}
                   aria-controls="changes-panel"
-                  onClick={() => {
-                    setSidebarTab('changes');
-                    setSelected(null);
-                    setComparing(null);
-                    setGithubVisible(false);
-                  }}
+                  onClick={showChanges}
                 >
                   Changes <span className="badge">{snapshot.files.length}</span>
                 </button>
@@ -1153,13 +1220,7 @@ export default function App() {
                   onStash={setSelectedStash}
                   onInput={input}
                   onConfirm={confirm}
-                  onGitHub={(tab) => {
-                    // An earlier request for the new pull request form is over.
-                    setPullRequestForm(0);
-                    setGithubTab({ tab });
-                    setGithubVisible(true);
-                    setSidebarTab('changes');
-                  }}
+                  onGitHub={showGitHub}
                   onRemotes={() => setRemotesOpen(true)}
                   onLinked={() => setLinkedOpen(true)}
                   onApplyPatch={() => setPatching(true)}
@@ -1361,6 +1422,7 @@ export default function App() {
                 )}
                 <CommitGraph
                   avatarFor={avatarFor}
+                  onAuthorsVisible={wantAvatars}
                   commits={commits}
                   references={snapshot.references}
                   unpushed={snapshot.unpushed}

@@ -137,3 +137,42 @@ test('sandbox supports branch creation through keyboard shortcuts', async ({ pag
   await expect(switching).toBeHidden();
   await expect(page.locator('.branch-picker > summary')).toContainText('feature/keyboard');
 });
+
+test('the macOS menu bar runs actions, follows availability and owns its keys', async ({
+  page,
+}) => {
+  await page.addInitScript(() =>
+    Object.defineProperty(navigator, 'platform', { get: () => 'MacIntel' }),
+  );
+  await desktop(page);
+  const available = () => page.evaluate(() => (window as any).__gitkittenTest.menuActions);
+  const choose = (id: string) =>
+    page.evaluate((id) => (window as any).__gitkittenTest.chooseMenuItem(id), id);
+  await expect.poll(available).toEqual(expect.arrayContaining(['clone', 'push', 'switch_branch']));
+  // Not diverged, so there is nothing to force push.
+  expect(await available()).not.toContain('force_push');
+
+  // The menu receives ⌘ keys; handling them here too would run the action twice.
+  await page.keyboard.press('Meta+Shift+n');
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  await choose('new_branch');
+  await expect(page.getByRole('dialog', { name: 'Create branch' })).toBeVisible();
+  await choose('clone');
+  await expect(page.getByRole('dialog')).toHaveCount(1);
+  await page.keyboard.press('Escape');
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+
+  await choose('clone');
+  await expect(page.getByRole('dialog')).toHaveCount(1);
+  await page.keyboard.press('Escape');
+  await choose('branches');
+  await expect(page.getByRole('tab', { name: 'Branches' })).toHaveAttribute(
+    'aria-selected',
+    'true',
+  );
+  await choose('switch_branch');
+  await expect(page.getByRole('textbox', { name: 'Filter branches' }).first()).toBeFocused();
+  await page.keyboard.press('Escape');
+  await choose('push');
+  await expect.poll(async () => (await mutations(page)).at(-1)?.action).toBe('push');
+});

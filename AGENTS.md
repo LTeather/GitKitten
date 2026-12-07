@@ -202,6 +202,11 @@ branch exploration; preserve that direction and GitKitten's own branding.
   must set `trash_dir` (see `test_service`) rather than use the real Trash. Patches
   are applied atomically with `git apply` from stdin, never with `--unsafe-paths`. Keep selected-file stashes and stash identity checks,
   validated remotes/tag operations, worktree restrictions and large-file warnings.
+- Graph avatars are looked up only for published commits on screen, through the
+  bounded, one-at-a-time `AvatarLookup` in `src/avatars.ts`.
+- The macOS menu bar only sends fixed action IDs. Keep `app_menu.rs` and
+  `src/appMenu.ts` in step, reuse the toolbar's handlers and guards, and leave each
+  ⌘ key to either the menu or `keydown`, never both.
 - Background fetches refresh tracking refs, never pull or rewrite working files.
   Preserve per-repository mutation locking and the expected OID on force-push
   requests even when background fetches have moved a remote-tracking ref.

@@ -44,6 +44,9 @@ const largerImageData =
 
 const state = {
   historyCommits: null as Commit[] | null,
+  avatarsFrom: null as string | null,
+  menuActions: [] as string[],
+  chooseMenuItem: (id: string) => emit('menu-action', id),
   historyReferences: null as Reference[] | null,
   largeHistory: false,
   largeDiff: false,
@@ -415,7 +418,15 @@ mockIPC(
           avatarUrl: 'https://avatars.githubusercontent.com/u/123?v=4',
           verified: state.mode === 'verified-commit',
         };
+      case 'set_menu_actions':
+        state.menuActions = args.actions as string[];
+        return;
       case 'author_avatars':
+        // An author who is not among the default branch's latest commits.
+        if (state.avatarsFrom)
+          return args.from === state.avatarsFrom
+            ? { 'branch@example.com': 'https://avatars.githubusercontent.com/u/456?v=4' }
+            : {};
         return { 'developer@example.com': 'https://avatars.githubusercontent.com/u/123?v=4' };
       case 'file_action':
         state.fileActions.push({ file: args.file as string, action: args.action as string });

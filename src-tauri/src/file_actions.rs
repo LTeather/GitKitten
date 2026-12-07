@@ -118,6 +118,26 @@ fn open_in_editor(file: &Path, editor: &Editor) -> Result<()> {
     open::that(format!("{scheme}://file{}", file_url.path())).map_err(io_error)
 }
 
+/// Open a validated repository's own folder.
+pub fn open_folder(git: &GitService, path: &str, action: &str, editor: &Editor) -> Result<()> {
+    let root = git.root(path)?;
+    match action {
+        // Opening a folder named like an app bundle would start it on macOS.
+        "reveal" if cfg!(target_os = "macos") => std::process::Command::new("open")
+            .arg("-R")
+            .arg(&root)
+            .spawn()
+            .map(|_| ())
+            .map_err(io_error),
+        "reveal" => open::that(&root).map_err(io_error),
+        "editor" => open_in_editor(&root, editor),
+        _ => Err(AppError::new(
+            "invalid_request",
+            "Unsupported folder action.",
+        )),
+    }
+}
+
 pub fn open_file(
     git: &GitService,
     path: &str,
