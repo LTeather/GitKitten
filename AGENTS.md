@@ -4,8 +4,10 @@
 
 GitKitten is a local-first desktop Git client for Windows, macOS and Linux. The
 frontend uses React 19, TypeScript and Vite; the native backend uses Rust and Tauri 2.
-Use `README.md` for the public overview and `docs/development.md` for build, OAuth
-and release instructions. `docs/workflows.md` describes user workflows. The product
+Use `README.md` for the public overview, `docs/workflows.md` for user workflows,
+and `docs/development.md` as the contributor entry point. Focused guides cover
+architecture (`docs/architecture.md`), OAuth (`docs/github.md`) and packaging
+and releases (`docs/releases.md`). The product
 blends GitHub Desktop's focused change workflow with GitKraken's visual graph and
 branch exploration; preserve that direction and GitKitten's own branding.
 
@@ -16,7 +18,8 @@ branch exploration; preserve that direction and GitKitten's own branding.
 - Install dependencies: `npm ci`.
 - Desktop development: `npm run desktop`.
 - Native packaging on the target OS: `npm run build:windows`, `npm run build:mac`,
-  `npm run build:mac:arm64`, `npm run build:mac:x64`, `npm run build:linux`.
+  `npm run build:mac:arm64`, `npm run build:linux`. Automated packages target Windows
+  x64, Apple Silicon macOS and Linux x64; Intel Mac support is paused.
   `npm run build` builds only the frontend. Desktop development applies
   `src-tauri/tauri.dev.conf.json`; release builds keep DevTools disabled.
 - Side-by-side local test installers: `npm run build:local:windows`,
@@ -105,6 +108,8 @@ branch exploration; preserve that direction and GitKitten's own branding.
 
 ## Implementation conventions
 
+### Shared contracts and repository access
+
 - Follow the existing component, hook and Rust service boundaries. Keep frontend
   bridge calls and their Rust command contracts in sync, including serialized
   field names and structured errors.
@@ -119,6 +124,9 @@ branch exploration; preserve that direction and GitKitten's own branding.
   between scrolls, retain original hunk/line identities and reuse unchanged commit
   arrays on refresh. Preserve comparison/highlighting fallbacks for large files;
   check `docs/performance.md` when changing these paths.
+
+### Selection and commits
+
 - Commit checkboxes choose working-tree files/hunks/lines; they are not a direct view of
   Git's index. Preserve the temporary-index commit flow, exact excluded-hunk
   validation, index locking and reconciliation of selected paths. Unchecked index
@@ -130,7 +138,10 @@ branch exploration; preserve that direction and GitKitten's own branding.
 - Non-default diff context or hidden whitespace is display-only: preserve existing
   selections and require the default three-line, whitespace-visible diff before
   line/hunk commit or discard actions.
-- Keep conflict saves guarded against changes since opening. GitHub writes use
+
+### GitHub content, permissions and external requests
+
+- GitHub writes use
   the fixed `github_pull` create/review/merge/comment/edit/close/reopen/reviewer/draft
   actions, plus the separate
   `github_create_repository` for publishing, `github_issue`
@@ -173,6 +184,9 @@ branch exploration; preserve that direction and GitKitten's own branding.
   not stored. Restoring an
   undone message must not replace an existing draft; adding an issue-closing
   trailer must preserve text and avoid duplicate trailers. See `src/commitDraft.ts`.
+
+### Merging, rewriting history and transfers
+
 - Both conflict editor views must share stale-content and unresolved-marker guards.
   Three-way sources come from bounded index-stage reads. Sync scrolling must map
   through inserted/deleted lines; line/word highlights are bounded, text-only
@@ -201,6 +215,9 @@ branch exploration; preserve that direction and GitKitten's own branding.
   describe the current Git phase, not the complete operation. Cancellation must
   stop the transfer's process group/helpers and keep repository mutation locks
   until the operation has settled.
+
+### Conversations, recovery and local preferences
+
 - PR conversation loading uses `loadPages` limits and completion/error indicators.
   Do not hide already-loaded comments after a later page fails or mistake an
   incomplete review list for absence of reviews. Latest reviewer decisions and
@@ -240,10 +257,17 @@ branch exploration; preserve that direction and GitKitten's own branding.
   means a branch has no unique commits; show its unmerged count for review.
 - Pins are device-local preferences, not refs or GitHub state. Preserve per-repository
   full-ref keys and the 50-item bounds when reading malformed or stale storage.
+
+### App lifecycle, background work and credentials
+
 - Commands that change a repository hold a `quitting::begin` guard, so closing the app asks first.
 - `skipHooks` applies to one commit and is never stored. Starter files never replace
   existing ones. Use `SuggestField` for fields whose text GitHub reads, and never let it
   take Ctrl/⌘+Enter.
+- Repository and clone lists group by GitHub owner. Preserve pinned/workspace
+  ordering, filtering and keyboard selection. Change totals cover all working-tree
+  files, independently of filtering and commit selection. Keep the last-commit and
+  amend subject above timing/actions in the compact composer.
 - The macOS menu bar only sends fixed action IDs. Keep `app_menu.rs` and
   `src/appMenu.ts` in step, reuse the toolbar's handlers and guards, and leave each
   ⌘ key to either the menu or `keydown`, never both.
@@ -269,6 +293,9 @@ branch exploration; preserve that direction and GitKitten's own branding.
 - Retain preview limits, binary-file handling and the sandbox boundary: the
   sandbox loads only outside Tauri and keeps every change in memory. When a Git or
   GitHub command changes, update its sandbox simulation to match.
+
+### Presentation, performance and appearance
+
 - Use existing CSS patterns and accessible names for controls. Preserve keyboard
   navigation, resizable panels and clear busy/error states.
 - Use semantic theme tokens rather than hard-coded dark-only colours. Appearance
@@ -340,9 +367,10 @@ what was validated and any checks that could not run.
 
 Native packages must be built on their target OS. Stable `vMAJOR.MINOR.PATCH` tags
 trigger the release workflow, which synchronizes package versions, signs updater
-artifacts and publishes only after all four update targets are verified. Ordinary
-commits do not publish releases. Follow `docs/development.md` for signing and OAuth
-configuration; keep private keys and tokens out of source control.
+artifacts and publishes only after Windows x64, Apple Silicon macOS and Linux x64
+update targets are verified. Ordinary commits do not publish releases. Follow
+`docs/releases.md` for signing and `docs/github.md` for OAuth configuration;
+keep private keys and tokens out of source control.
 
 Use `scripts/tauri.mjs` through the npm scripts so native and frontend versions
 resolve consistently from the highest stable tag reachable from HEAD, falling back

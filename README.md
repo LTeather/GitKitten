@@ -24,20 +24,14 @@ _Sample data in Dark mode with the Default accent._
 
 ## What you can do
 
-- **Explore your history:** a visual commit graph, branch comparisons, full-history search, file history and blame.
-- **Commit precisely:** select files, hunks or individual lines; review split diffs, syntax-highlighted source and image dimensions and size changes.
-- **Manage branches:** merge, rebase, cherry-pick, amend, squash and reorder commits, with guarded undo and force push with lease.
-- **Resolve conflicts:** compare base, current and incoming versions alongside an editable result, with synchronized scrolling and word highlights.
-- **Work with GitHub:** manage pull requests, conversations and reviewers, organize issues, and start, inspect, re-run or cancel Actions workflows. GitHub Enterprise Server is supported.
-- **Move quickly:** a command palette, find in diffs, pinned branches and repositories, and reviewed clean-up of merged or abandoned branches.
-- **Keep projects organized:** workspaces, background fetches, stashes, tags, remotes, worktrees, submodules and Git LFS tools.
-- **Investigate and recover:** bisect, patch import/export, an activity log and whole-file discards backed by the system Trash.
+- **See the whole story:** a visual commit graph, branch comparisons, history search, file history and blame.
+- **Commit exactly what you mean:** choose files, hunks or lines, review split and image diffs, and keep unfinished messages across restarts.
+- **Work with branches:** merge, rebase, cherry-pick and edit history, with guarded undo and a three-way conflict editor.
+- **Stay on GitHub:** create and review pull requests, follow conversations and checks, manage issues and run Actions workflows. GitHub Enterprise Server is supported.
+- **Keep work organized:** owner-grouped repositories, workspaces, pins, a command palette and branch cleanup, plus stashes, tags, worktrees, submodules and Git LFS tools.
 
-GitKitten uses your installed Git and existing SSH agent or credential helper.
-Track progress and cancel active transfers. Choose your editor, set your Git
-identity and signing, and personalize Light/Dark mode, accent colours and diff text.
-Reduced motion follows your system or your preference. Optional
-alerts cover review requests, failed checks and finished workflow runs.
+Uses your installed Git, SSH agent and credential helper. Transfer progress,
+notifications, editor integration and customizable appearance keep everyday work close by.
 
 ## Screenshots
 

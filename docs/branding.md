@@ -1,23 +1,22 @@
 # GitKitten branding
 
+[Developer guide](development.md) · [Screenshots](screenshots.md)
+
 The application and installers consume `public/brand/gitkitten-logo.png`, the selected
-purple kitten artwork. The active source was updated during implementation; it is
-preserved by the packaging script. Light/dark wordmark PNGs sit alongside it, and
+purple kitten artwork. The packaging script preserves this source. Light/dark wordmark PNGs sit alongside it, and
 Windows/macOS/Linux icon derivatives live in `src-tauri/icons/`.
+
+## Regenerate assets
 
 Run `npm run brand` after changing the selected source. The script creates native
 icons and preview sheets at 16, 32, 64 and 256 pixels, without editing the source.
 It trims transparent margins to maximize the Windows/Linux mark, producing
 `public/brand/gitkitten-app-icon.png` without a background. macOS alone uses the
 purple rounded-square composition in `public/brand/gitkitten-macos-icon.png`.
+
 The script generates transparent ICO/PNG assets, then replaces only the macOS
 `icon.icns` container with the backed version. In-app logos and wordmarks keep
 their original transparent composition.
-
-Initial exploration used the built-in `image_gen` tool, with transparency enabled,
-and the following prompt (the active purple refinement supersedes this teal concept):
-
-> Use case: logo-brand. Create an original app logo for GitKitten, a visual Git desktop client. One centered bold geometric kitten head silhouette cleverly integrated with three Git commit dots and branching connection lines. Friendly clever character, minimal flat graphic, crisp clean edges, strong recognizable silhouette readable at 16px. Teal and mint mark with a restrained coral accent, designed for a dark charcoal interface. Transparent background, square canvas, generous safe padding. No text, no watermark, no mockup, no gradients or shadows, no resemblance to GitHub Octocat or GitKraken. This is a production application icon source, single symbol only.
 
 The interface defaults to lavender `#ad98ff` as its main accent to match the selected icon.
 Semantic diff colours and secondary graph lanes remain distinct.
@@ -79,3 +78,11 @@ Motion uses shared duration/easing tokens and a single reduced-motion root state
 Respect the system preference until the user overrides it. Use the same theme and
 motion patterns in command palettes, menus, pins and momentary success feedback;
 keep semantic diff colours distinct from branch colours and the selected accent.
+
+## Sandbox portraits
+
+The demo account, graph authors and GitHub conversations use three bundled kitten
+portraits in `public/sandbox/avatars/`. Their generation prompts are recorded in
+`prompts.json` in that folder. `src/sandbox/avatars.ts` allows only these fixed
+local paths in browser mode; desktop avatar validation stays separate. Keep README
+captures on demo data so personal names or account images cannot appear.
