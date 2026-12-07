@@ -23,7 +23,7 @@ in the app's keyboard help. On macOS the native menu bar offers the same command
 
 Download the package for your platform from
 [GitHub Releases](https://github.com/LTeather/GitKitten/releases): the Windows x64
-installer, the matching Apple Silicon/Intel DMG, or Linux x64 AppImage/DEB. Install
+installer, the Apple Silicon DMG, or Linux x64 AppImage/DEB. Intel Mac support is paused. Install
 Git separately, then launch GitKitten and sign in with GitHub before opening a
 repository. Linux sign-in also requires a working Secret Service/keyring.
 

@@ -9,7 +9,6 @@
     "build:windows": "node scripts/tauri.mjs build --bundles nsis",
     "build:mac": "node scripts/tauri.mjs build --bundles dmg",
     "build:mac:arm64": "node scripts/tauri.mjs build --target aarch64-apple-darwin --bundles dmg",
-    "build:mac:x64": "node scripts/tauri.mjs build --target x86_64-apple-darwin --bundles dmg",
     "build:linux": "node scripts/tauri.mjs build --bundles appimage,deb",
     "build:local:windows": "node scripts/tauri.mjs build --config src-tauri/tauri.local.conf.json --bundles nsis",
     "build:local:mac": "node scripts/tauri.mjs build --config src-tauri/tauri.local.conf.json --bundles dmg",

@@ -20,9 +20,6 @@ jobs:
           - os: macos-latest
             target: aarch64-apple-darwin
             bundle: dmg
-          - os: macos-15-intel
-            target: x86_64-apple-darwin
-            bundle: dmg
           - os: ubuntu-24.04
             target: x86_64-unknown-linux-gnu
             bundle: appimage,deb

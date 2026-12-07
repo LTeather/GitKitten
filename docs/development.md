@@ -431,15 +431,15 @@ application, then package it; `npm run build` alone builds only the frontend.
 npm run build:windows
 # macOS (run on macOS, install the matching Rust target)
 npm run build:mac:arm64
-npm run build:mac:x64
 # Linux (host architecture)
 npm run build:linux
 ```
 
 `npm run build:mac` builds a DMG for the current Mac's architecture. Windows and
 Linux commands also use the host architecture. Explicit macOS architecture builds
-require the matching Rust target (`rustup target add aarch64-apple-darwin` or
-`rustup target add x86_64-apple-darwin`). Extra Tauri options can be forwarded, for
+require the matching Rust target (`rustup target add aarch64-apple-darwin`). Intel
+Mac support is paused; automated builds and releases target Apple Silicon only.
+Extra Tauri options can be forwarded, for
 example `npm run build:windows -- --no-sign` for an unsigned local package.
 
 Installers appear under `src-tauri/target[/TARGET]/release/bundle/`.
@@ -451,8 +451,8 @@ older release cannot finish later and replace the latest update. Each target
 uploads only its own assets. The publish job alone writes `latest.json`, preventing
 concurrent manifest updates from losing platforms. Failed builds leave a draft.
 
-Both workflows use native runners for each architecture, including
-`macos-15-intel` for Intel Macs. Rust dependency caches use the same per-target key
+Both workflows use native runners for Windows x64, Apple Silicon macOS and
+Linux x64. Rust dependency caches use the same per-target key
 across the manual build and release workflows. Run **Build and test GitKitten** on
 the default branch after toolchain or dependency changes to warm caches available
 to future release tags. GitHub scopes caches by ref: one release tag cannot restore
@@ -481,7 +481,7 @@ They apply `src-tauri/tauri.local.conf.json`, which packages **GitKitten Local**
 location and keeps separate settings, window state and GitHub sign-in vault
 entry. The local build never checks for updates, so it cannot be replaced by a
 production release.
-The **Build and test GitKitten** workflow builds all four desktop targets and
+The **Build and test GitKitten** workflow builds all three desktop targets and
 uploads artifacts. It does not run on pushes or pull requests; start it manually
 from the Actions tab. Automatic builds happen only through the tag-triggered
 release workflow.
@@ -491,7 +491,7 @@ also work without publisher signing; signing and notarization are optional.
 ### Publisher signing and notarization
 
 Publisher signing is optional and separate from the updater key below. With no
-publisher configuration, tagged releases continue to build and publish all four
+publisher configuration, tagged releases continue to build and publish all three
 platforms, using the existing updater signatures. Windows publisher signing and
 macOS notarization are skipped. These packages can show operating-system trust
 warnings; signing does not need to be set up to continue releasing.
@@ -610,7 +610,7 @@ normal app use; retry from Settings.
    Choose a new stable version higher than the published one.
 
 5. The workflow checks the frontend once, creates a draft GitHub Release, then
-   builds and signs all four platforms concurrently. A single publish job assembles
+   builds and signs all three platforms concurrently. A single publish job assembles
    and verifies the complete update manifest after every build succeeds, then publishes it as the
    latest release. Installed apps discover it on their next update check.
    Failed builds leave a draft and do not publish a partial update. Ordinary

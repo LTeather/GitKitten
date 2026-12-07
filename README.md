@@ -55,7 +55,7 @@ alerts cover review requests, failed checks and finished workflow runs.
 
 ## Get started
 
-1. Download a build from [GitHub Releases](https://github.com/LTeather/GitKitten/releases): Windows x64 (`.exe`), macOS Apple Silicon/Intel (`.dmg`), or Linux x64 (`.AppImage`/`.deb`).
+1. Download a build from [GitHub Releases](https://github.com/LTeather/GitKitten/releases): Windows x64 (`.exe`), macOS Apple Silicon (`.dmg`), or Linux x64 (`.AppImage`/`.deb`). Intel Mac support is paused.
    See the [installation notes](docs/workflows.md#installation) for platform setup.
 2. Install Git, launch GitKitten and sign in with GitHub.
 3. Open, clone or create a repository.

@@ -14,7 +14,6 @@ export function releaseManifest(tag, repository, release, signature) {
   const expected = {
     'windows-x86_64': `GitKitten_${version}_x64-setup.exe`,
     'darwin-aarch64': 'GitKitten_aarch64.app.tar.gz',
-    'darwin-x86_64': 'GitKitten_x64.app.tar.gz',
     'linux-x86_64': `GitKitten_${version}_amd64.AppImage`,
   };
   const platforms = {};
