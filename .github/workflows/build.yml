@@ -20,7 +20,7 @@ jobs:
           - os: macos-latest
             target: aarch64-apple-darwin
             bundle: dmg
-          - os: macos-latest
+          - os: macos-15-intel
             target: x86_64-apple-darwin
             bundle: dmg
           - os: ubuntu-24.04
@@ -28,6 +28,7 @@ jobs:
             bundle: appimage,deb
     runs-on: ${{ matrix.os }}
     env:
+      CARGO_BUILD_TARGET: ${{ matrix.target }}
       GITKITTEN_GITHUB_CLIENT_ID: ${{ vars.GITKITTEN_GITHUB_CLIENT_ID }}
     steps:
       - uses: actions/checkout@v5
@@ -42,6 +43,7 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: src-tauri -> target
+          shared-key: desktop-${{ matrix.target }}
       - name: Linux prerequisites
         if: runner.os == 'Linux'
         run: sudo apt-get update && sudo apt-get install -y libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev patchelf libdbus-1-dev

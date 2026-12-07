@@ -437,6 +437,28 @@ example `npm run build:windows -- --no-sign` for an unsigned local package.
 
 Installers appear under `src-tauri/target[/TARGET]/release/bundle/`.
 
+### Actions build time and queued runners
+
+Release targets run in parallel; separate release runs remain serialized so an
+older release cannot finish later and replace the latest update. Each target
+uploads only its own assets. The publish job alone writes `latest.json`, preventing
+concurrent manifest updates from losing platforms. Failed builds leave a draft.
+
+Both workflows use native runners for each architecture, including
+`macos-15-intel` for Intel Macs. Rust dependency caches use the same per-target key
+across the manual build and release workflows. Run **Build and test GitKitten** on
+the default branch after toolchain or dependency changes to warm caches available
+to future release tags. GitHub scopes caches by ref: one release tag cannot restore
+another tag's cache, but can restore the default branch's cache. Cold builds still
+compile dependencies. Manual Rust checks use the packaging target directory to
+avoid compiling the same dependencies in separate host and target directories.
+
+A queued job can still be waiting for GitHub-hosted runner capacity or account
+concurrency limits. Workflow edits affect future runs; re-running an existing tag
+uses that tag's workflow. Avoid cancelling and re-running a healthy queued release
+just to pick up these changes; use a new stable tag containing them for the next
+release.
+
 ### Local test builds
 
 To install a test build alongside the production app, use the local variants:
@@ -580,8 +602,9 @@ normal app use; retry from Settings.
    The tag shown is an example, not an instruction to reuse an existing release.
    Choose a new stable version higher than the published one.
 
-5. The workflow builds and signs all four platforms into a draft GitHub Release,
-   verifies the complete update manifest, then automatically publishes it as the
+5. The workflow checks the frontend once, creates a draft GitHub Release, then
+   builds and signs all four platforms concurrently. A single publish job assembles
+   and verifies the complete update manifest after every build succeeds, then publishes it as the
    latest release. Installed apps discover it on their next update check.
    Failed builds leave a draft and do not publish a partial update. Ordinary
    commits do not publish updates. Only stable `vMAJOR.MINOR.PATCH` tags are

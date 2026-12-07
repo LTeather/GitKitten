@@ -12,14 +12,49 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  prepare:
+    runs-on: ubuntu-24.04
+    outputs:
+      release-id: ${{ steps.draft.outputs.id }}
+    env:
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      GH_REPO: ${{ github.repository }}
+      RELEASE_TAG: ${{ github.ref_name }}
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: '26'
+          cache: npm
+      - run: npm ci
+      - name: Validate stable tag and set version
+        run: node scripts/release-version.mjs
+      - run: npm run check
+      - run: node --test scripts/*.test.mjs
+      - name: Create or reuse draft release
+        id: draft
+        shell: bash
+        run: |
+          if ! gh release view "$RELEASE_TAG" --json databaseId,isDraft > release.json; then
+            gh release create "$RELEASE_TAG" --verify-tag --draft --title "GitKitten $RELEASE_TAG"
+            gh release view "$RELEASE_TAG" --json databaseId,isDraft > release.json
+          fi
+          node --input-type=module <<'NODE'
+          import fs from 'node:fs';
+          const release = JSON.parse(fs.readFileSync('release.json', 'utf8'));
+          if (!release.isDraft) throw Error('Refusing to change a published release');
+          fs.appendFileSync(process.env.GITHUB_OUTPUT, `id=${release.databaseId}\n`);
+          NODE
+
   release:
+    needs: prepare
     permissions:
       contents: write
       id-token: write
     strategy:
       fail-fast: false
-      # Each target merges its platform into the same latest.json asset.
-      max-parallel: 1
+      # Only publish writes latest.json, so all targets can package concurrently.
+      max-parallel: 4
       matrix:
         include:
           - os: windows-latest
@@ -28,7 +63,7 @@ jobs:
           - os: macos-latest
             target: aarch64-apple-darwin
             bundle: app,dmg
-          - os: macos-latest
+          - os: macos-15-intel
             target: x86_64-apple-darwin
             bundle: app,dmg
           - os: ubuntu-24.04
@@ -36,6 +71,7 @@ jobs:
             bundle: appimage,deb
     runs-on: ${{ matrix.os }}
     env:
+      CARGO_BUILD_TARGET: ${{ matrix.target }}
       GITKITTEN_GITHUB_CLIENT_ID: ${{ vars.GITKITTEN_GITHUB_CLIENT_ID }}
       GITKITTEN_UPDATER_PUBLIC_KEY: ${{ vars.GITKITTEN_UPDATER_PUBLIC_KEY }}
       TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
@@ -52,6 +88,7 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: src-tauri -> target
+          shared-key: desktop-${{ matrix.target }}
       - name: Linux prerequisites
         if: runner.os == 'Linux'
         run: sudo apt-get update && sudo apt-get install -y libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev patchelf libdbus-1-dev
@@ -95,8 +132,6 @@ jobs:
           AZURE_SIGNING_CERTIFICATE_PROFILE: ${{ vars.AZURE_SIGNING_CERTIFICATE_PROFILE }}
       - name: Set app version from tag
         run: node scripts/release-version.mjs
-      - run: npm run check
-      - run: node --test scripts/*.test.mjs
       - run: node scripts/configure-updater.mjs
       - name: Package release (Windows, Linux or unsigned macOS)
         if: runner.os != 'macOS' || steps.signing.outputs.enabled != 'true'
@@ -104,12 +139,9 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         with:
-          tagName: ${{ github.ref_name }}
-          releaseName: GitKitten ${{ github.ref_name }}
-          releaseDraft: true
-          prerelease: false
-          includeUpdaterJson: true
-          updaterJsonPreferNsis: true
+          releaseId: ${{ needs.prepare.outputs.release-id }}
+          includeUpdaterJson: false
+          tauriScript: npm run tauri
           args: --target ${{ matrix.target }} --bundles ${{ matrix.bundle }} -- --locked
       # Keep Apple variables absent, rather than empty, for unsigned builds.
       - name: Package signed and notarized macOS release
@@ -124,12 +156,9 @@ jobs:
           APPLE_PASSWORD: ${{ secrets.APPLE_PASSWORD }}
           APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
         with:
-          tagName: ${{ github.ref_name }}
-          releaseName: GitKitten ${{ github.ref_name }}
-          releaseDraft: true
-          prerelease: false
-          includeUpdaterJson: true
-          updaterJsonPreferNsis: true
+          releaseId: ${{ needs.prepare.outputs.release-id }}
+          includeUpdaterJson: false
+          tauriScript: npm run tauri
           args: --target ${{ matrix.target }} --bundles ${{ matrix.bundle }} -- --locked
       - name: Verify Windows publisher signatures
         if: runner.os == 'Windows' && steps.signing.outputs.enabled == 'true'
@@ -163,22 +192,13 @@ jobs:
       GH_REPO: ${{ github.repository }}
       RELEASE_TAG: ${{ github.ref_name }}
     steps:
-      - name: Download completed update manifest
-        run: gh release download "$RELEASE_TAG" --pattern latest.json --dir release-metadata
-      - name: Verify all update platforms are present
-        run: |
-          node --input-type=module <<'NODE'
-          import fs from 'node:fs';
-          const manifest = JSON.parse(fs.readFileSync('release-metadata/latest.json', 'utf8'));
-          if (manifest.version.replace(/^v/, '') !== process.env.RELEASE_TAG.slice(1)) {
-            throw Error('Update manifest version does not match the tag');
-          }
-          for (const platform of ['windows-x86_64', 'darwin-aarch64', 'darwin-x86_64', 'linux-x86_64']) {
-            const entry = manifest.platforms[platform];
-            if (!entry?.signature?.trim() || !entry?.url?.startsWith('https://')) {
-              throw Error(`Missing signed update for ${platform}`);
-            }
-          }
-          NODE
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: '26'
+      - name: Assemble and verify all signed update platforms
+        run: node scripts/release-manifest.mjs
+      - name: Upload completed update manifest
+        run: gh release upload "$RELEASE_TAG" release-metadata/latest.json --clobber
       - name: Publish completed release
         run: gh release edit "$RELEASE_TAG" --draft=false --latest
