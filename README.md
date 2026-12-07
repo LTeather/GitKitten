@@ -29,13 +29,14 @@ _Sample data in Dark mode with the Default accent._
 - **Manage branches:** merge, rebase, cherry-pick, amend, squash and reorder commits, with guarded undo and force push with lease.
 - **Resolve conflicts:** compare base, current and incoming versions alongside an editable result, with synchronized scrolling and word highlights.
 - **Work with GitHub:** manage pull requests, conversations and reviewers, organize issues, and start, inspect, re-run or cancel Actions workflows. GitHub Enterprise Server is supported.
-- **Move quickly:** a command palette, find in diffs, pinned branches and repositories, and one-step clean-up of merged branches.
+- **Move quickly:** a command palette, find in diffs, pinned branches and repositories, and reviewed clean-up of merged or abandoned branches.
 - **Keep projects organized:** workspaces, background fetches, stashes, tags, remotes, worktrees, submodules and Git LFS tools.
 - **Investigate and recover:** bisect, patch import/export, an activity log and whole-file discards backed by the system Trash.
 
 GitKitten uses your installed Git and existing SSH agent or credential helper.
 Track progress and cancel active transfers. Choose your editor, set your Git
-identity and signing, and personalize Light/Dark mode and accent colours. Optional
+identity and signing, and personalize Light/Dark mode, accent colours and diff text.
+Reduced motion follows your system or your preference. Optional
 alerts cover review requests, failed checks and finished workflow runs.
 
 ## Screenshots

@@ -50,7 +50,8 @@ Git transport still uses your configured SSH agent or Git credential helper.
 `src/styles/main.scss` is the single stylesheet entry point imported by
 `src/main.tsx`. It loads underscore-prefixed Sass partials with `@use`, in cascade
 order: `_base.scss` for global defaults, `_app.scss` for application styles, then
-`_theme.scss` for palettes and appearance overrides. Keep runtime theme and accent
+`_theme.scss` for palettes and appearance overrides, then `_motion.scss` for motion
+tokens, transitions and animations. Keep runtime theme and accent
 values as CSS custom properties so appearance changes apply without recompiling.
 
 Vite compiles SCSS using the pinned `sass` development dependency. Production
@@ -245,6 +246,35 @@ credential requests can be answered in the app. Configure your identity and exte
 merge tool through your normal Git configuration. Plain force push is never exposed.
 An existing `pr/NUMBER` branch is preserved when checking out a PR; fetched updates
 are available under `refs/remotes/REMOTE/pull/NUMBER` for an explicit merge.
+
+## Navigation and display behavior
+
+The command palette (`Ctrl+K` / `⌘K`) searches available actions, branches and
+repositories. It shares the `appMenu.ts` handler registry with the macOS menu bar,
+so enabling conditions and mutation guards must stay identical. The open diff
+handles Find before history does; keyboard help derives from `shortcuts.ts`.
+
+`diffFind.ts` searches parsed source/diff lines literally, case-insensitively, and
+stops at 5,000 matches. It must not search only virtualized DOM rows. Text sizes
+are 10, 11 (default), 13 and 15 pixels. Wrapping is limited to 2,000 lines because
+wrapped rows cannot use fixed-height virtualization; larger diffs keep sideways
+scrolling. Display changes retain original hunk and line selection identities.
+
+Pins in `pins.ts` are local preferences, bounded to 50 repositories and 50 refs
+per repository. Branch cleanup is handled in `branch_cleanup.rs`: list local
+branches merged into the default branch or with gone upstreams, exclude the default
+and checked-out branches, show unique-commit counts, then revalidate the selected
+names/OIDs against a fresh list before deleting. It is not a blanket remote prune.
+
+Motion follows the system until overridden in Settings. `useAppearance` sets the
+single root `data-motion` attribute; `_motion.scss` provides the global reduced
+mode. Diff display and motion settings save through the existing serialized queue.
+
+Graph avatars use one request at a time, up to 60 requests per repository/session,
+with 100 commits per request. Unresolved authors are tried through up to three
+published commits; failures wait a minute before retrying. Noreply emails carrying
+a GitHub account ID can provide the avatar URL directly. Offline/missing authors
+keep initials, and Enterprise images continue through the desktop data-URL path.
 
 ## GitHub sign-in: one-time build setup
 
@@ -587,6 +617,13 @@ Linux automatic updates use AppImage; `.deb` users should use package installati
   before/after image rendering.
 - `src/sandbox/`: isolated in-memory Git/GitHub backend and seed data.
 - `src/api.ts` and `src/types.ts`: typed desktop bridge and shared frontend models.
+- `src/appMenu.ts`, `src-tauri/src/app_menu.rs`, `src/palette.ts`: fixed action IDs,
+  enabled handlers and cross-platform palette search.
+- `src/avatars.ts`: bounded sequential author lookups for visible published commits.
+- `src/pins.ts`, `src/components/CleanupDialog.tsx`, `src-tauri/src/branch_cleanup.rs`:
+  local pins and guarded branch cleanup.
+- `src/diffFind.ts`, `src/codeDisplay.ts`: full parsed-line search, change navigation,
+  text-size and wrapping limits.
 - `src/issues.ts`, `src/components/IssuesPanel.tsx`,
   `src/components/ActionsPanel.tsx`: issues, run/job state and bounded log rendering.
   `src/components/Pagination.tsx` supplies list navigation. Reads and writes remain

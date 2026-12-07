@@ -7,6 +7,18 @@ visual history and branch exploration. These workflows describe the desktop app.
 The browser sandbox simulates repository and GitHub actions with invented data;
 it does not access real repositories or accounts.
 
+## Quick navigation
+
+Press **Ctrl+K** (**⌘K** on macOS) to search commands, branches and repositories.
+Only available commands are offered; their usual confirmations and permissions
+still apply. Pin frequently used repositories or branches to keep them near the
+top of their menus. Pins are remembered on this device.
+
+**Ctrl+F / ⌘F** searches the open diff, or history when no diff is open. Diff find
+is literal and case-insensitive, steps through up to 5,000 matches, and reaches
+lines outside the visible viewport. Change/file navigation shortcuts are listed
+in the app's keyboard help. On macOS the native menu bar offers the same commands.
+
 ## Installation
 
 Download the package for your platform from
@@ -137,6 +149,14 @@ Cancelling is not an undo: a server may already have received some or all of a p
 Refresh the repository before deciding what to retry. If cancellation arrives after
 the network phase has settled, GitKitten reports that it is too late and lets the
 local operation finish.
+
+### Reviewing branch cleanup
+
+**Clean up branches…** lists local branches already merged into the default branch
+or whose upstream has disappeared. Review each selection, particularly any unique
+commits on a branch with a gone upstream. The default branch and branches checked
+out in any worktree are excluded. If a selected branch moved since the list was
+opened, deletion is refused and the list needs refreshing.
 
 ## Edit history and resolve conflicts
 
@@ -303,6 +323,10 @@ A link opens your clone if it is among your recent repositories, and otherwise t
 clone dialog. Links to a pull request show it. Links to a branch ask before switching.
 
 ## Settings and shortcuts
+
+Diff text sizes are Small (10 px), Default (11 px), Large (13 px) and Larger
+(15 px). **Wrap long lines** applies to previews up to 2,000 lines; larger diffs
+retain horizontal scrolling. Changing display settings preserves commit selections.
 
 Recent activity under 24 hours is shown as an age, such as **5 min ago** or
 **2 hours ago**; older entries use dates. The label reflects the time when the

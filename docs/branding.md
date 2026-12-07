@@ -49,7 +49,7 @@ contrast colours, and `src/styles/_theme.scss` supplies semantic surface and dif
 Use these tokens for UI work so both colour schemes stay usable.
 
 The stylesheet entry point is `src/styles/main.scss`, importing `_base.scss`,
-`_app.scss` and `_theme.scss` in that order. Sass compiles at build time; theme and
+`_app.scss`, `_theme.scss` and `_motion.scss` in that order. Sass compiles at build time; theme and
 accent values remain runtime CSS custom properties. Graph lane colours, author
 initials/avatars and local/remote/tag label icons keep references distinguishable
 without relying only on the selected accent.
@@ -74,3 +74,8 @@ text into a screenshot; linked remote images stay links in the application.
 
 File lists use theme-aware icons from the pinned `material-icon-theme` dependency;
 interface controls use Lucide. These are separate from GitKitten's brand artwork.
+
+Motion uses shared duration/easing tokens and a single reduced-motion root state.
+Respect the system preference until the user overrides it. Use the same theme and
+motion patterns in command palettes, menus, pins and momentary success feedback;
+keep semantic diff colours distinct from branch colours and the selected accent.

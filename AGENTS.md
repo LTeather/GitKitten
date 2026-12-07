@@ -96,6 +96,8 @@ branch exploration; preserve that direction and GitKitten's own branding.
 | `src/components/Pagination.tsx`                                                      | Shared paginated GitHub lists                                          |
 | `src-tauri/src/transfer.rs`, `src/hooks/useTransfer.ts`                              | Progress and cancelling for clone, fetch, pull and push                |
 | `src/paging.ts`, `src/components/Comment.tsx`                                        | Bounded loading of comments and their shared display                   |
+| `src/avatars.ts`, `src/hooks/useAuthorAvatars.ts`                                    | Sequential visible-author lookups and cached avatar state              |
+| `src/appMenu.ts`, `src-tauri/src/app_menu.rs`                                        | Fixed macOS menu actions shared with the command palette               |
 
 ## Implementation conventions
 
@@ -221,6 +223,16 @@ branch exploration; preserve that direction and GitKitten's own branding.
   changes cannot come back cleanly.
 - Find in diff searches the parsed lines, never the rendered rows. Wrapped diffs are not
   virtualized, so keep `WRAP_LIMIT`.
+- Keep find literal and case-insensitive with `FIND_LIMIT`; changing text size,
+  wrapping or find state must not change original hunk/line selection identities.
+  Display preferences are saved through the settings queue, independently of
+  unsaved Git-setting drafts.
+- Branch cleanup excludes the default branch and branches checked out in any
+  worktree. Revalidate every selected name/OID against a fresh stale list while
+  holding the repository lock before deletion. Do not infer that a gone upstream
+  means a branch has no unique commits; show its unmerged count for review.
+- Pins are device-local preferences, not refs or GitHub state. Preserve per-repository
+  full-ref keys and the 50-item bounds when reading malformed or stale storage.
 - The macOS menu bar only sends fixed action IDs. Keep `app_menu.rs` and
   `src/appMenu.ts` in step, reuse the toolbar's handlers and guards, and leave each
   ⌘ key to either the menu or `keydown`, never both.

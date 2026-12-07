@@ -11,6 +11,9 @@ The app normally defaults to System mode; set Dark explicitly for documentation.
 1. Run `npm ci` if needed, then `npm run dev`. Open `http://127.0.0.1:1420` in a
    fresh browser context with a 1600 × 1100 CSS-pixel viewport and device scale 1.
    Use the `en-GB` locale and `Europe/London` timezone for consistent formatting.
+   Emulate `prefers-reduced-motion: reduce` for stable captures; leave the app's
+   motion preference following the system. Keep Default diff text size and wrapping
+   off so the screenshots represent the default display.
 2. Choose **Sign in with GitHub**, then **Open a repository**. In the browser these
    are simulated actions: they open the sample `idle-airways` repository without
    real authentication or filesystem access. Keep the **BROWSER SANDBOX** label.
@@ -47,6 +50,8 @@ The app normally defaults to System mode; set Dark explicitly for documentation.
    Wait for the conversation count and reviewer decision to appear before taking
    the PR capture. Recent sample timestamps can appear as relative ages; preserve
    the app's display rather than substituting dates.
+   Capture the workspace with the command palette closed and no search/filter
+   active. Do not add pins merely to prepare the image; use the initial sample state.
 
 5. Wait for the launch screen to disappear, fonts to load, and PR checks/details to
    finish loading. Move the pointer into empty space to avoid
