@@ -26,6 +26,8 @@ export interface MenuActions {
   rewordCommit: (commit: Commit) => void;
   /** Ask for a new name for a local branch. */
   rename: (branch: string) => void;
+  /** Ask before deleting a local branch, and offer to delete it on its remote too. */
+  deleteBranch: (branch: Reference) => void;
   /** Squash, reorder or drop the commits from this one to the branch tip. */
   rewriteCommits?: (commit: Commit) => void;
   /** Open the new pull request form for the current branch. */
@@ -186,30 +188,12 @@ export function refMenu(
     },
   );
   if (kind === 'local' && !ref.current)
-    items.push(
-      'separator',
-      {
-        label: 'Delete branch…',
-        disabled: busy && 'Wait for the current action to finish.',
-        onSelect: () =>
-          actions.confirm(
-            'Delete branch?',
-            `Delete local branch ${name}? Git will refuse if it contains unmerged commits.`,
-            { action: 'branch_delete', value: name },
-          ),
-      },
-      {
-        label: 'Force-delete branch…',
-        danger: true,
-        disabled: busy && 'Wait for the current action to finish.',
-        onSelect: () =>
-          actions.confirm(
-            'Delete unmerged branch?',
-            `Force-delete ${name} including its reference to unmerged commits?`,
-            { action: 'branch_delete', value: name, force: true },
-          ),
-      },
-    );
+    items.push('separator', {
+      label: 'Delete branch…',
+      danger: true,
+      disabled: busy && 'Wait for the current action to finish.',
+      onSelect: () => actions.deleteBranch(ref),
+    });
   const remote =
     kind === 'remote' && !symbolic
       ? snapshot.remotes

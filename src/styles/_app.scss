@@ -5819,6 +5819,28 @@ button.blame-commit:hover {
   font-size: 11px;
   white-space: pre;
 }
+.delete-branch-body {
+  display: grid;
+  gap: 12px;
+  padding: 22px 24px;
+  color: var(--tone-abb9ce);
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+  p {
+    margin: 0;
+  }
+  label {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+  input {
+    width: auto;
+  }
+}
+.delete-branch-body .delete-branch-warning {
+  color: var(--tone-dfbe83);
+}
 .tag-dialog textarea {
   resize: vertical;
 }

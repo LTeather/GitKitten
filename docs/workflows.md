@@ -137,6 +137,11 @@ and shows their latest activity. Pin a branch from its row or its menu to keep i
 the top. The graph's coloured lane headers and reference
 labels help trace branches through merges; author nodes use avatars or initials.
 
+**Delete branch…** in a local branch's menu asks first, and warns when its commits were
+not found on the current branch, the default branch or a remote copy. If the branch
+also exists on a remote, tick the box to delete it there too; this is off by default and
+never offered for the default branch. **Undo** brings back only the local branch.
+
 ### Compare and select commits
 
 Right-click a branch to compare it with the current branch, merge, rebase or

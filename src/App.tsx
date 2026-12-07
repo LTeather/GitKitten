@@ -64,6 +64,8 @@ import { CloneDialog } from './components/CloneDialog';
 import { RemotesDialog } from './components/RemotesDialog';
 import { RewordDialog } from './components/RewordDialog';
 import { TagDialog } from './components/TagDialog';
+import { DeleteBranchDialog } from './components/DeleteBranchDialog';
+import type { RemoteCopy } from './branchDeletion';
 import { PatchDialog } from './components/PatchDialog';
 import { BisectBar } from './components/BisectBar';
 import { RewriteDialog } from './components/RewriteDialog';
@@ -118,6 +120,7 @@ import {
   type FileSelection,
   type Mutation,
   type Reference,
+  type Snapshot,
   type Settings,
   type StarterFiles,
 } from './types';
@@ -236,6 +239,7 @@ export default function App() {
   const [confirmSignOut, setConfirmSignOut] = useState(false);
   const [remotesOpen, setRemotesOpen] = useState(false);
   const [rewording, setRewording] = useState<Commit | null>(null);
+  const [deleting, setDeleting] = useState<{ branch: Reference; snapshot: Snapshot } | null>(null);
   const [tagging, setTagging] = useState<{ title: string; base?: string } | null>(null);
   const [patching, setPatching] = useState(false);
   // Commits picked with Ctrl/Shift-click in the graph.
@@ -787,6 +791,19 @@ export default function App() {
       }
     },
   });
+  /** Delete a local branch, then its copy on the remote, each only where the user saw it. */
+  async function deleteBranch(root: string, branch: Reference, copy?: RemoteCopy) {
+    setDeleting(null);
+    // The local branch goes first: Git may refuse it, and only that step can be undone.
+    const done = await mutate({
+      action: 'branch_delete',
+      value: shortRef(branch.name),
+      force: true,
+      base: branch.oid,
+    });
+    if (done && copy && currentRoot.current === root)
+      await mutate({ action: 'remote_branch_delete', value: copy.ref.name, base: copy.ref.oid });
+  }
   /** Replace the diverged upstream, leased on the commit the user last fetched. */
   function forcePush() {
     if (!snapshot?.upstream) return;
@@ -863,6 +880,7 @@ export default function App() {
         rename: branch,
       });
     },
+    deleteBranch: (branch) => snapshot && setDeleting({ branch, snapshot }),
     amendCommit: (commit) => {
       const root = snapshot!.root;
       void api
@@ -1994,6 +2012,15 @@ export default function App() {
                 void openRepository(path);
               }}
               onClose={() => setLinkedOpen(false)}
+            />
+          )}
+          {deleting && snapshot?.root === deleting.snapshot.root && (
+            <DeleteBranchDialog
+              branch={deleting.branch}
+              snapshot={deleting.snapshot}
+              busy={!!repo.busy}
+              onDelete={(copy) => void deleteBranch(deleting.snapshot.root, deleting.branch, copy)}
+              onClose={() => setDeleting(null)}
             />
           )}
           {tagging && (

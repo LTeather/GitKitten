@@ -89,6 +89,7 @@ branch exploration; preserve that direction and GitKitten's own branding.
 | `src/diffFind.ts`, `src/codeDisplay.ts`                                              | Find in diff, change stepping, diff text size and wrapping             |
 | `src/pins.ts`                                                                        | Pinned repositories and branches, stored on this device                |
 | `src-tauri/src/branch_cleanup.rs`, `src/components/CleanupDialog.tsx`                | Finding and deleting merged or abandoned local branches                |
+| `src/branchDeletion.ts`, `src/components/DeleteBranchDialog.tsx`                     | Deleting one branch, its remote copy and the lost-commit warning       |
 | `src/components/FolderDrop.tsx`                                                      | Opening a folder dropped on the window                                 |
 | `src/markdown.ts`, `src/components/Markdown.tsx`                                     | GitHub Markdown as React elements, and its link rules                  |
 | `src/alerts.ts`, `src/hooks/useAlerts.ts`                                            | Review, check and workflow-run notifications                           |

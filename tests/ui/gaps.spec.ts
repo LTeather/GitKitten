@@ -149,6 +149,39 @@ test('chooses a GitHub Enterprise server while signed out', async ({ page }) => 
   await expect(server.getByRole('status')).toHaveText('Saved.');
 });
 
+test('deletes a branch from one dialog, on the remote too only when asked', async ({ page }) => {
+  const errors = await openSample(page);
+  await page.getByRole('tab', { name: 'Branches', exact: true }).click();
+  const rows = (name: string) => page.locator('.branch-row', { hasText: name });
+  const dialog = page.getByRole('dialog', { name: 'Delete branch' });
+  const open = async (name: string) => {
+    await rows(name).first().click({ button: 'right' });
+    await expect(page.getByRole('menuitem', { name: /delete branch/i })).toHaveCount(1);
+    await page.getByRole('menuitem', { name: 'Delete branch…' }).click();
+    await expect(dialog.getByRole('button', { name: 'Delete', exact: true })).toBeEnabled();
+  };
+
+  await open('feature/flight-board');
+  await expect(dialog.getByRole('button', { name: 'Cancel' })).toBeFocused();
+  const remote = dialog.getByRole('checkbox', { name: 'Yes, delete this branch on origin' });
+  await expect(remote).not.toBeChecked();
+  await expect(dialog.getByRole('alert')).toBeHidden();
+  await dialog.getByRole('button', { name: 'Delete', exact: true }).click();
+  await expect(toast(page, 'Deleted branch feature/flight-board.')).toBeVisible();
+  await expect(rows('feature/flight-board')).toHaveCount(1);
+
+  // Its commits are only on origin, so deleting it there as well would lose them.
+  await open('fix/passenger-routing');
+  await expect(dialog.getByRole('alert')).toBeHidden();
+  await remote.check();
+  await expect(dialog.getByRole('alert')).toContainText('may be lost');
+  await dialog.screenshot({ path: 'test-results/delete-branch.png' });
+  await dialog.getByRole('button', { name: 'Delete', exact: true }).click();
+  await expect(toast(page, 'Deleted origin/fix/passenger-routing from the remote.')).toBeVisible();
+  await expect(rows('fix/passenger-routing')).toHaveCount(0);
+  expect(errors).toEqual([]);
+});
+
 test('pushes a new tag with the branch, like GitHub Desktop', async ({ page }) => {
   await openSample(page);
   const sync = page.locator('.sync-primary');

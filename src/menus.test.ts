@@ -16,6 +16,7 @@ const actions = (): MenuActions => ({
   rewordCommit: vi.fn(),
   compare: vi.fn(),
   rename: vi.fn(),
+  deleteBranch: vi.fn(),
 });
 const labels = (items: MenuItem[]) =>
   items.map((item) => (item === 'separator' ? '—' : item.label));
@@ -42,10 +43,11 @@ describe('branch and tag menus', () => {
       'Copy branch name',
       '—',
       'Delete branch…',
-      'Force-delete branch…',
     ]);
     find(items, 'Check out feature/flight-board').onSelect();
     expect(a.mutate).toHaveBeenCalledWith({ action: 'checkout', value: 'feature/flight-board' });
+    find(items, 'Delete branch…').onSelect();
+    expect(a.deleteBranch).toHaveBeenCalledWith(ref('refs/heads/feature/flight-board'));
     find(items, 'Compare with main').onSelect();
     expect(a.compare).toHaveBeenCalledWith('refs/heads/main', 'refs/heads/feature/flight-board');
     find(items, 'Create branch from feature/flight-board…').onSelect();
