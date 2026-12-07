@@ -26,10 +26,12 @@ test('shortcut list works from signed-out home and blocks repository shortcuts',
   const help = page.getByRole('dialog', { name: 'Keyboard shortcuts' });
   await expect(help).toContainText('Switch branch');
   await expect(help).toContainText('Shift+P');
-  await expect(help.getByRole('region')).toHaveCount(3);
-  const pull = help.locator('.keyboard-shortcuts > div').filter({ hasText: 'Pull' });
+  await expect(help.getByRole('region')).toHaveCount(5);
+  const pull = help.locator('.keyboard-shortcuts > div').filter({ hasText: /^Pull/ });
   await expect(pull.locator('kbd')).toHaveText(['Ctrl', 'Shift', 'P']);
-  await expect(help.locator('dt')).toHaveCount(10);
+  await expect(help.locator('dt')).toHaveCount(21);
+  const nextFile = help.locator('.keyboard-shortcuts > div').filter({ hasText: 'Next file' });
+  await expect(nextFile.locator('kbd')).toHaveText(['Alt', 'Shift', '↓']);
   await page.keyboard.press('Control+Shift+n');
   await expect(page.getByRole('dialog')).toHaveCount(1);
   await page.screenshot({ path: 'test-results/keyboard-shortcuts.png' });

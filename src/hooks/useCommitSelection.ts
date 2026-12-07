@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { changeLines, type LineExclusions } from '../diff';
-import { isConflicted, type FileChange } from '../types';
+import { changeLines, exclusionRequest, type LineExclusions } from '../diff';
+import { isConflicted, type FileChange, type Mutation } from '../types';
 
 const EMPTY: FileChange[] = [];
 
@@ -188,3 +188,15 @@ export function useCommitSelection(files: FileChange[] = EMPTY, root = '') {
 }
 
 export type CommitSelection = ReturnType<typeof useCommitSelection>;
+
+/** The chosen files, and what to leave out of partly chosen ones, for a request. */
+export function chosenChanges(
+  files: FileChange[],
+  selection: Pick<CommitSelection, 'selected' | 'excluded' | 'isPartial'>,
+): Pick<Mutation, 'hunks'> & { paths: string[] } {
+  const paths = files.map((file) => file.path).filter((path) => selection.selected.has(path));
+  const hunks = paths
+    .filter(selection.isPartial)
+    .map((path) => exclusionRequest(path, selection.excluded[path]));
+  return { paths, ...(hunks.length ? { hunks } : {}) };
+}

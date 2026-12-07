@@ -109,6 +109,7 @@ export function CompareView({
               <button
                 className={`historical-file${file.path === selectedPath ? ' selected' : ''}`}
                 key={file.path}
+                data-file={file.path}
                 disabled={!range}
                 onClick={() => range && onFile({ file, source: 'compare', oid: range })}
               >

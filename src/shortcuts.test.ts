@@ -33,4 +33,13 @@ describe('keyboard shortcut matching', () => {
       expect(matchesShortcut(key(overrides), 'push')).toBe(false);
     }
   });
+  it('matches digits by position and Alt shortcuts without Control', () => {
+    expect(matchesShortcut(key({ key: '1' }), 'changes')).toBe(true);
+    expect(matchesShortcut(key({ key: '&', code: 'Digit1' }), 'changes')).toBe(true);
+    const alt = { key: 'ArrowDown', ctrlKey: false, altKey: true };
+    expect(matchesShortcut(key(alt), 'nextChange')).toBe(true);
+    expect(matchesShortcut(key({ ...alt, shiftKey: true }), 'nextChange')).toBe(false);
+    expect(matchesShortcut(key({ ...alt, shiftKey: true }), 'nextFile')).toBe(true);
+    expect(matchesShortcut(key({ ...alt, ctrlKey: true }), 'nextChange')).toBe(false);
+  });
 });

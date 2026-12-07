@@ -12,6 +12,7 @@ export const menuActions = [
   'open',
   'clone',
   'find',
+  'palette',
   'changes',
   'history',
   'branches',
@@ -35,6 +36,7 @@ export const menuActions = [
   'rename_branch',
   'stash',
   'merge',
+  'cleanup_branches',
   'create_pull',
   'help',
   'website',
@@ -50,11 +52,16 @@ let reported = '';
 let scheduled = false;
 
 function handler(action: MenuAction) {
-  for (const source of sources) {
+  // What was shown last goes first: an open diff answers Find before the history does.
+  for (const source of [...sources].reverse()) {
     const run = source.current[action];
     if (run) return run;
   }
 }
+
+/** The actions that can run now, for the command palette. */
+export const availableActions = () => menuActions.filter(handler);
+export const runAction = (action: MenuAction) => handler(action)?.();
 
 /** Tell the menu bar which items to enable, once per batch of renders. */
 function report() {
@@ -62,7 +69,7 @@ function report() {
   scheduled = true;
   queueMicrotask(() => {
     scheduled = false;
-    const available = menuActions.filter(handler);
+    const available = availableActions();
     const next = available.join();
     if (next === reported) return;
     reported = next;
@@ -93,7 +100,7 @@ export function useMenuEvents() {
   useEffect(() => {
     if (!isTauri()) return;
     const unlisten = listen<MenuAction>('menu-action', ({ payload }) => {
-      if (!shortcutsBlocked()) handler(payload)?.();
+      if (!shortcutsBlocked()) runAction(payload);
     });
     return () => void unlisten.then((stop) => stop());
   }, []);

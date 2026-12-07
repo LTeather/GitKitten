@@ -1,7 +1,8 @@
-import { Download, FolderOpen, Github, Plus } from 'lucide-react';
+import { Download, FolderOpen, Github, Pin, Plus } from 'lucide-react';
 import { desktop } from '../api';
 import type { GitHubAuth } from '../hooks/useGitHubAuth';
 import { repositoryName } from '../paths';
+import { usePins } from '../pins';
 import { inSandbox } from '../sandbox/flag';
 import { GitHubConnection } from './GitHubConnection';
 import { SyncCounts } from './SyncCounts';
@@ -30,6 +31,8 @@ export function Welcome({
   onGitHub,
 }: Props) {
   const locked = !auth.account;
+  const pinned = usePins().repositories;
+  const repositories = [...new Set([...pinned, ...recentRepositories])];
   return (
     <main className="welcome">
       <div className="welcome-card">
@@ -71,15 +74,16 @@ export function Welcome({
                 Browse GitHub
               </button>
             </div>
-            {recentRepositories.length ? (
+            {repositories.length ? (
               <div className="recent-list">
-                {recentRepositories.map((path) => (
+                {repositories.map((path) => (
                   <button className="recent-repo" key={path} onClick={() => void onRecent(path)}>
                     <FolderOpen size={17} />
                     <div>
                       <strong>{repositoryName(path)}</strong>
                       <span>{path}</span>
                     </div>
+                    {pinned.includes(path) && <Pin size={13} aria-label="Pinned" />}
                     {remoteStatus[path] && (
                       <SyncCounts
                         ahead={remoteStatus[path].ahead}

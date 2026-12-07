@@ -142,6 +142,8 @@ export function installSandbox() {
           );
         case 'merge_count':
           return repoAt(args.path).mergeCount(String(args.reference));
+        case 'stale_branches':
+          return repoAt(args.path).staleBranches();
         case 'merge_preflight':
           requireSignIn();
           return repoAt(args.path).mergePreflight(String(args.target));

@@ -1,10 +1,12 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { splitSyntaxLines, type SyntaxToken } from '../syntax';
-import { SyntaxTokens } from './SyntaxTokens';
+import { SyntaxTokens, type FoundRanges } from './SyntaxTokens';
+import { useCodeDisplay, WRAP_LIMIT } from '../codeDisplay';
 import { mergeLineLabels, mergeLineSymbols, type MergeLineMarks } from '../mergeDiff';
 import type { TextRange } from '../wordDiff';
 import type { CodeScroll } from '../mergeNavigation';
 
+/** Merge panes line up with the editor beside them, so only diffs change size. */
 const LINE_HEIGHT = 20;
 
 /** Keep source line numbers cheap even when a large file falls back to plain text. */
@@ -12,6 +14,7 @@ export function SourcePreview({
   text,
   tokens,
   added = false,
+  found,
   lineMarks,
   wordMarks,
   scrollRequest,
@@ -21,11 +24,15 @@ export function SourcePreview({
   tokens: SyntaxToken[];
   /** A new file: every line is shown as added, as in a diff. */
   added?: boolean;
+  /** Where searched text occurs in a line, counted from 0. */
+  found?: (line: number) => FoundRanges | undefined;
   lineMarks?: MergeLineMarks;
   wordMarks?: Record<number, TextRange[]>;
   scrollRequest?: CodeScroll;
   onSourceScroll?: (line: number, left: number) => void;
 }) {
+  const display = useCodeDisplay();
+  const rowHeight = added ? display.rowHeight : LINE_HEIGHT;
   const container = useRef<HTMLDivElement>(null);
   const [viewport, setViewport] = useState({ top: 0, height: 300 });
   const lines = useMemo(() => {
@@ -40,12 +47,13 @@ export function SourcePreview({
         .reduce((max, line) => Math.max(max, line.replaceAll('\t', '    ').length), 0),
     [text],
   );
-  const first = Math.max(0, Math.floor(viewport.top / LINE_HEIGHT) - 8);
-  const count = Math.ceil(viewport.height / LINE_HEIGHT) + 16;
+  const wrapping = added && display.wrap && lines.length <= WRAP_LIMIT;
+  const first = wrapping ? 0 : Math.max(0, Math.floor(viewport.top / rowHeight) - 8);
+  const count = wrapping ? lines.length : Math.ceil(viewport.height / rowHeight) + 16;
   useEffect(() => {
     if (scrollRequest)
       container.current?.scrollTo({
-        top: scrollRequest.line * LINE_HEIGHT,
+        top: scrollRequest.line * rowHeight,
         left: scrollRequest.left,
       });
   }, [scrollRequest?.line, scrollRequest?.left, scrollRequest?.revision]);
@@ -62,33 +70,36 @@ export function SourcePreview({
 
   return (
     <div
-      className={`untracked-preview numbered-source${added ? ' added-source' : ''}`}
+      className={`untracked-preview numbered-source${added ? ' added-source' : ''}${wrapping ? ' wrapped-source' : ''}`}
       ref={container}
       aria-label="Source code"
       tabIndex={onSourceScroll ? 0 : undefined}
       onScroll={(event) => {
         const top = event.currentTarget.scrollTop;
         setViewport((current) => ({ ...current, top }));
-        onSourceScroll?.(
-          event.currentTarget.scrollTop / LINE_HEIGHT,
-          event.currentTarget.scrollLeft,
-        );
+        onSourceScroll?.(event.currentTarget.scrollTop / rowHeight, event.currentTarget.scrollLeft);
       }}
     >
       <div className="source-code">
         <div
           className="source-lines"
-          style={{
-            height: lines.length * LINE_HEIGHT,
-            minWidth: `calc(${columns}ch + ${added ? 98 : 78}px)`,
-          }}
+          style={
+            wrapping
+              ? undefined
+              : {
+                  height: lines.length * rowHeight,
+                  // Wide enough for the line numbers at any text size.
+                  minWidth: `calc(${columns}ch + ${added ? 52 + display.size * 4.2 : 78}px)`,
+                }
+          }
         >
           {lines.slice(first, first + count).map((line, offset) => (
             <div
               className={`source-line${lineMarks?.[first + offset] ? ` merge-line-${lineMarks[first + offset]}` : ''}`}
               data-line={first + offset + 1}
+              data-row={first + offset}
               key={first + offset}
-              style={{ top: (first + offset) * LINE_HEIGHT }}
+              style={wrapping ? undefined : { top: (first + offset) * rowHeight }}
             >
               <span
                 className="line-number"
@@ -117,7 +128,11 @@ export function SourcePreview({
                 </span>
               )}
               <code className="syntax-code">
-                <SyntaxTokens tokens={line} ranges={wordMarks?.[first + offset]} />
+                <SyntaxTokens
+                  tokens={line}
+                  ranges={wordMarks?.[first + offset]}
+                  found={found?.(first + offset)}
+                />
               </code>
             </div>
           ))}

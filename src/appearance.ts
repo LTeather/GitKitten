@@ -1,4 +1,5 @@
 import { useEffect, useLayoutEffect, useSyncExternalStore } from 'react';
+import { codeSizes } from './codeDisplay';
 import type { Appearance } from './types';
 
 export const DEFAULT_ACCENT = '#ad98ff';
@@ -19,6 +20,8 @@ export function normalizeAppearance(value: Partial<Appearance>): Appearance {
       ? value.accentColor!.toLowerCase()
       : DEFAULT_ACCENT,
     reducedMotion: typeof value.reducedMotion === 'boolean' ? value.reducedMotion : undefined,
+    codeSize: codeSizes.some(([size]) => size === value.codeSize) ? value.codeSize : undefined,
+    wrapLines: value.wrapLines === true,
   };
 }
 export function luminance(hex: string) {

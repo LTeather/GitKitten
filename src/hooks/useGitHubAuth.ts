@@ -23,7 +23,7 @@ function accountFromUser(user: GitHubUser): GitHubAccount {
 }
 
 /** One account state shared by the home screen, settings and repository gates. */
-export function useGitHubAuth() {
+export function useGitHubAuth(onSignedOut?: () => void) {
   const [account, setAccount] = useState<GitHubAccount | null>(null);
   const [checking, setChecking] = useState(desktop);
   const [starting, setStarting] = useState(false);
@@ -123,6 +123,7 @@ export function useGitHubAuth() {
       await api.signOut();
       cancel();
       setAccount(null);
+      onSignedOut?.();
     } catch (error) {
       setError(errorMessage(error));
     }

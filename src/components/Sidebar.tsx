@@ -1,7 +1,10 @@
 import { startDrag } from '../dragging';
 import { defaultFirst } from '../branches';
+import { pinnedFirst, usePins } from '../pins';
 import {
   GitBranch,
+  Pin,
+  Brush,
   GitPullRequest,
   CircleDot,
   CirclePlay,
@@ -32,6 +35,8 @@ interface Props {
   onRemotes?: () => void;
   onLinked?: () => void;
   onApplyPatch?: () => void;
+  /** Choose merged and abandoned local branches to delete. */
+  onCleanup?: () => void;
 }
 
 type SectionId = 'local' | 'remotes' | 'tags' | 'stashes';
@@ -99,16 +104,21 @@ export function Sidebar({
   onRemotes,
   onLinked,
   onApplyPatch,
+  onCleanup,
 }: Props) {
-  // The default branch leads each list, so it is always easy to find.
-  const local = defaultFirst(
-    snapshot.references.filter((ref) => ref.name.startsWith('refs/heads/')),
-    snapshot,
-  );
-  const remote = defaultFirst(
-    snapshot.references.filter((ref) => ref.name.startsWith('refs/remotes/')),
-    snapshot,
-  );
+  const pins = usePins().branches[snapshot.root] ?? [];
+  // Pinned branches and then the default branch lead each list, so they are easy to find.
+  const listed = (prefix: string) =>
+    pinnedFirst(
+      defaultFirst(
+        snapshot.references.filter((ref) => ref.name.startsWith(prefix)),
+        snapshot,
+      ),
+      pins,
+      (ref) => ref.name,
+    );
+  const local = listed('refs/heads/');
+  const remote = listed('refs/remotes/');
   const tags = snapshot.references.filter((ref) => ref.name.startsWith('refs/tags/'));
   const [collapsed, setCollapsed] = useState(readCollapsed);
   const toggle = (id: SectionId) =>
@@ -142,6 +152,7 @@ export function Sidebar({
       >
         <GitBranch size={14} />
         <span>{shortRef(ref.name)}</span>
+        {pins.includes(ref.name) && <Pin size={11} className="pinned-mark" aria-label="Pinned" />}
         {ref.current && <i className="status-dot" />}
       </button>
       <button
@@ -194,14 +205,26 @@ export function Sidebar({
         label="LOCAL BRANCHES"
         count={local.length}
         action={
-          <button
-            data-tooltip="New branch"
-            aria-label="New branch"
-            disabled={busy || !!snapshot.operation}
-            onClick={() => onInput('branch_create', 'Create branch', 'feature/my-branch')}
-          >
-            <Plus size={14} />
-          </button>
+          <>
+            {onCleanup && (
+              <button
+                data-tooltip="Clean up merged branches"
+                aria-label="Clean up branches"
+                disabled={busy || !!snapshot.operation}
+                onClick={onCleanup}
+              >
+                <Brush size={13} />
+              </button>
+            )}
+            <button
+              data-tooltip="New branch"
+              aria-label="New branch"
+              disabled={busy || !!snapshot.operation}
+              onClick={() => onInput('branch_create', 'Create branch', 'feature/my-branch')}
+            >
+              <Plus size={14} />
+            </button>
+          </>
         }
       >
         {local.map((ref) => branchRow(ref))}

@@ -9,11 +9,21 @@ import {
 
 describe('appearance preferences', () => {
   it('defaults old settings and normalizes custom colours', () => {
-    expect(normalizeAppearance({})).toEqual({ theme: 'system', accentColor: DEFAULT_ACCENT });
+    expect(normalizeAppearance({})).toEqual({
+      theme: 'system',
+      accentColor: DEFAULT_ACCENT,
+      wrapLines: false,
+    });
     expect(normalizeAppearance({ theme: 'dark', accentColor: '#ABCDEF' })).toEqual({
       theme: 'dark',
       accentColor: '#abcdef',
+      wrapLines: false,
     });
+    expect(normalizeAppearance({ codeSize: 13, wrapLines: true })).toMatchObject({
+      codeSize: 13,
+      wrapLines: true,
+    });
+    expect(normalizeAppearance({ codeSize: 400 }).codeSize).toBeUndefined();
     expect(normalizeAppearance({ reducedMotion: false }).reducedMotion).toBe(false);
     expect(normalizeAppearance({ accentColor: 'red' }).accentColor).toBe(DEFAULT_ACCENT);
   });

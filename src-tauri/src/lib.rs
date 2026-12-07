@@ -1,4 +1,5 @@
 mod app_menu;
+mod branch_cleanup;
 mod conflicts;
 mod credentials;
 mod file_actions;
@@ -41,6 +42,11 @@ pub struct Settings {
     /// Follows the system until it is switched on or off.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     reduced_motion: Option<bool>,
+    /// Text size of diffs in pixels, and whether their long lines wrap.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    code_size: Option<u8>,
+    #[serde(default)]
+    wrap_lines: bool,
     /// Which editor "Open in editor" uses: a known editor or a chosen program.
     #[serde(default = "default_editor")]
     editor: String,
@@ -124,6 +130,7 @@ fn save_settings(
         settings.git_executable = default_git();
     }
     settings.accent_color = normalize_accent(&settings.accent_color);
+    settings.code_size = settings.code_size.filter(|size| (9..=20).contains(size));
     settings.github_host = github::normalize_host(&settings.github_host)?;
     settings.github_client_id = settings.github_client_id.trim().to_owned();
     if !file_actions::EDITORS.contains(&settings.editor.as_str()) {
@@ -178,6 +185,15 @@ async fn history(
 async fn merge_count(state: State<'_, AppState>, path: String, reference: String) -> Result<u64> {
     let git = state.git.clone();
     blocking(move || git.merge_count(&path, &reference)).await
+}
+/// Local branches that were merged or whose remote branch is gone.
+#[tauri::command]
+async fn stale_branches(
+    state: State<'_, AppState>,
+    path: String,
+) -> Result<branch_cleanup::StaleBranches> {
+    let git = state.git.clone();
+    blocking(move || git.stale_branches(&path)).await
 }
 #[tauri::command]
 async fn merge_preflight(
@@ -873,6 +889,7 @@ pub fn run() {
                     ..Default::default()
                 });
             settings.accent_color = normalize_accent(&settings.accent_color);
+            settings.code_size = settings.code_size.filter(|size| (9..=20).contains(size));
             settings.github_host = github::normalize_host(&settings.github_host)
                 .unwrap_or_else(|_| default_github_host());
             github::set_host(&settings.github_host);
@@ -909,6 +926,7 @@ pub fn run() {
             history,
             merge_count,
             merge_preflight,
+            stale_branches,
             github_branch_policy,
             blame,
             commit_details,
@@ -982,6 +1000,7 @@ mod appearance_tests {
         assert_eq!(settings.theme, ThemeMode::System);
         assert_eq!(settings.accent_color, default_accent());
         assert_eq!(settings.reduced_motion, None);
+        assert!(settings.code_size.is_none() && !settings.wrap_lines);
         assert_eq!(settings.recent_repositories, vec!["/repo"]);
         assert!(settings.notifications && settings.notify_reviews);
         assert!(settings.notify_checks && settings.notify_actions);
@@ -1002,12 +1021,14 @@ mod appearance_tests {
     #[test]
     fn appearance_round_trips_and_validates_accent() {
         let settings: Settings = serde_json::from_str(
-            r##"{"theme":"light","accentColor":"#ABCDEF","reducedMotion":false}"##,
+            r##"{"theme":"light","accentColor":"#ABCDEF","reducedMotion":false,"codeSize":13,"wrapLines":true}"##,
         )
         .unwrap();
         let json = serde_json::to_value(&settings).unwrap();
         assert_eq!(json["theme"], "light");
         assert_eq!(json["reducedMotion"], false);
+        assert_eq!(json["codeSize"], 13);
+        assert_eq!(json["wrapLines"], true);
         assert_eq!(normalize_accent(&settings.accent_color), "#abcdef");
         assert_eq!(normalize_accent("invalid"), default_accent());
         assert_eq!(normalize_accent("#é1234"), default_accent());

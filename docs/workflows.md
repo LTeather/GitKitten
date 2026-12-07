@@ -40,8 +40,13 @@ These checkboxes select working-tree content, independently of what another Git
 tool has staged. Unchecked files' staged content is preserved. New, deleted,
 renamed and binary files are committed whole. Enter a summary and optional
 description/co-authors, then commit. GitKitten warns before committing large files
-not stored in Git LFS. An unfinished message is kept for each repository until you
-sign out or quit.
+not stored in Git LFS. An unfinished message is kept on this device for each
+repository, also after a restart, until you commit it or sign out.
+
+Ctrl+F (⌘F) or the magnifying glass finds text in the open diff, ignoring case;
+Enter and Shift+Enter step through the matches. Alt+↓/↑ (⌥) moves between the
+changes of a diff and Alt+Shift+↓/↑ between files. Text size and line wrapping are
+in Settings; diffs of more than 2,000 lines do not wrap, so that they stay quick.
 
 An image diff shows both versions with their dimensions and file size, and the size
 difference in bytes and percent.
@@ -69,7 +74,8 @@ Select a commit for details and changed files. Switch to **Branches** for local 
 remotes, tags and stashes, or use the toolbar's searchable branch picker.
 
 The branch picker groups the default branch, recent branches and other branches,
-and shows their latest activity. The graph's coloured lane headers and reference
+and shows their latest activity. Pin a branch from its row or its menu to keep it at
+the top. The graph's coloured lane headers and reference
 labels help trace branches through merges; author nodes use avatars or initials.
 
 Right-click a branch to compare it with the current branch, merge, rebase or
@@ -100,6 +106,14 @@ always enforces the actual rules and permissions when publishing.
 The sync control offers publish, pull, push or fetch according to branch state.
 Pull fast-forwards when possible, otherwise merges; Git's `pull.rebase` setting
 selects rebase instead. Fast-forward-only pull remains in the sync menu.
+When uncommitted changes block a pull, **Stash, pull and reapply** puts them aside,
+pulls and brings them back. If they conflict with the new commits, resolve the marked
+files in **Changes**; the stash is kept until you drop it.
+
+**Clean up branches**, beside the local branches, lists those already merged into the
+default branch and those whose branch on the remote was deleted. Branches with commits
+found nowhere else, as after a squash merge, start unticked. Checked-out branches and
+remote branches are left alone, and **Undo** brings deleted branches back.
 Background fetches refresh the open repository every five minutes and other
 recent projects every fifteen minutes without pulling into working files.
 
@@ -131,11 +145,18 @@ earlier commit while keeping changes staged. The commit menu also offers message
 editing, squash, fixup, reorder and drop. Rewording or rewriting pushed history
 requires checking **Rewrite pushed history** after reviewing the warning; it changes
 shared commit IDs and needs a later force push with lease. Amend, undo and reset
-retain their unpushed-history guards. Rebase preserves merges; plans containing
+retain their unpushed-history guards.
+
+To fix an earlier unpushed commit, tick the changes in **Changes**, right-click the
+commit and choose **Add selected changes to this commit…**. That commit and those after
+it are replaced; working files and unticked changes stay as they are. If later commits
+changed the same lines, nothing happens and a message says so. Commit hooks do not run.
+
+Rebase preserves merges; plans containing
 merges keep their order and the merge commits themselves are retained.
 
-After a merge, pull, cherry-pick, revert, rebase, rewrite, message edit, reset, or
-deleting a branch or tag, the history toolbar offers **Undo** (also Ctrl+Z / Cmd+Z
+After a merge, pull, cherry-pick, revert, rebase, rewrite, message edit, reset,
+adding changes to a commit, or deleting branches or a tag, the history toolbar offers **Undo** (also Ctrl+Z / Cmd+Z
 outside text fields). It moves the branch back with `git reset --keep`, so working
 changes are kept, and it refuses once the result has been pushed or the branch has
 moved on. Only the latest operation of the current session can be undone.
@@ -239,7 +260,9 @@ limits.
 
 ## Projects and activity
 
-Switch repositories from the **Current repository** menu. **Workspaces…** in that
+Switch repositories from the **Current repository** menu, where a pin keeps one at
+the top. Ctrl+K (⌘K) opens the command palette, which finds actions, branches and
+repositories as you type. **Workspaces…** in that
 menu groups recent repositories into named local workspaces. When the current
 repository belongs to a workspace, the menu lists that workspace's repositories
 first, then the other recent repositories. Fetch all of a workspace's repositories
@@ -257,7 +280,8 @@ In the browser sandbox this action is simulated and never launches a real progra
 
 ## Open from a terminal or a link
 
-Start GitKitten with a folder to open that repository. If GitKitten is already
+Drop a folder from your file manager onto the window to open it, or start GitKitten
+with a folder to open that repository. If GitKitten is already
 running, its window comes to the front and opens the folder.
 
 ```powershell
@@ -286,8 +310,8 @@ view is rendered.
 
 Open Settings from the account menu. Appearance follows the system by default;
 choose Light or Dark and an accent preset or custom hex colour. **Reduced motion**
-turns animations off; it follows the system until you change it. Appearance saves
-immediately. Git executable, external editor, GitHub server and signing have their
+turns animations off; it follows the system until you change it. **Diff text size** and
+**Wrap long lines** change how diffs read. Appearance saves immediately. Git executable, external editor, GitHub server and signing have their
 own controls and save actions.
 
 **Notifications** has switches for review requests, failed checks on your pull
@@ -319,14 +343,20 @@ Use **Ctrl** on Windows/Linux or **⌘** on macOS with these keys:
 | ------- | --------------------------------------- |
 | O       | Open repository                         |
 | R       | Refresh repository                      |
-| F       | Find in history                         |
+| K       | Command palette                         |
+| F       | Find in the open diff, or in history    |
 | Enter   | Submit commit or dialog form            |
 | B       | Switch branch                           |
 | Shift+N | New branch                              |
 | P       | Push/publish branch                     |
 | Shift+P | Pull                                    |
 | Z       | Undo last operation outside text fields |
+| 1, 2, 3 | Show changes, history or branches       |
+| 4, 5, 6 | Show pull requests, issues or actions   |
 | /       | Show keyboard shortcuts                 |
+
+With **Alt** (⌥ on macOS), ↓ and ↑ move to the next or previous change in a diff, and
+Shift+↓ and Shift+↑ to the next or previous file.
 
 On macOS these actions, and others such as **New Repository…** (⌘N), **Clone
 Repository…** (⇧⌘O), **Fetch** (⇧⌘T) and **Show in Finder** (⇧⌘F), are also in the

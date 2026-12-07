@@ -1,15 +1,24 @@
-import { GitBranch, Keyboard, FolderGit2, Info } from 'lucide-react';
-import { shortcuts } from '../shortcuts';
+import { FileDiff, GitBranch, Keyboard, FolderGit2, Info, PanelLeft } from 'lucide-react';
+import { shortcutKeys, shortcuts } from '../shortcuts';
 import { Modal } from './Modal';
 
 const groups = [
-  { title: 'Repository', icon: FolderGit2, actions: ['open', 'refresh', 'find'] },
+  { title: 'Repository', icon: FolderGit2, actions: ['palette', 'open', 'refresh', 'find'] },
   { title: 'Branches & sync', icon: GitBranch, actions: ['branch', 'newBranch', 'push', 'pull'] },
+  {
+    title: 'Changes & diffs',
+    icon: FileDiff,
+    actions: ['nextChange', 'previousChange', 'nextFile', 'previousFile'],
+  },
+  {
+    title: 'Panels',
+    icon: PanelLeft,
+    actions: ['changes', 'history', 'branches', 'pulls', 'issues', 'actions'],
+  },
   { title: 'Actions & help', icon: Keyboard, actions: ['commit', 'undo', 'help'] },
 ] as const;
 
 export function KeyboardShortcuts({ onClose }: { onClose: () => void }) {
-  const modifier = /Mac|iPhone|iPad/.test(navigator.platform) ? '⌘' : 'Ctrl';
   return (
     <Modal title="Keyboard shortcuts" onClose={onClose} className="shortcuts-dialog">
       <div className="shortcuts-body">
@@ -21,11 +30,10 @@ export function KeyboardShortcuts({ onClose }: { onClose: () => void }) {
             </h3>
             <dl className="keyboard-shortcuts">
               {actions.map((action) => {
-                const shortcut = shortcuts[action];
-                const keys = [modifier, ...shortcut.keys.split('+')];
+                const keys = shortcutKeys(action);
                 return (
                   <div key={action}>
-                    <dt>{shortcut.label}</dt>
+                    <dt>{shortcuts[action].label}</dt>
                     <dd aria-label={keys.join('+')}>
                       {keys.map((key, index) => (
                         <span className="shortcut-key" key={key}>

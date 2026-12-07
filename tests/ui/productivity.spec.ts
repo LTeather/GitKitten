@@ -51,17 +51,17 @@ test('groups repositories into a workspace, opens tabs and fetches the group', a
   await dialog.getByRole('button', { name: 'Close dialog', exact: true }).click();
   await page.locator('.repo-picker summary').click();
   const group = page.getByRole('group', { name: 'Airport workspace' });
-  await expect(group.getByRole('button', { name: /idle-airways/ })).toHaveAttribute(
+  await expect(group.getByRole('button', { name: /^idle-airways/ })).toHaveAttribute(
     'aria-current',
     'true',
   );
   await page.screenshot({ path: 'test-results/productivity-workspace-menu.png' });
-  await group.getByRole('button', { name: /runway-tools/ }).click();
+  await group.getByRole('button', { name: /^runway-tools/ }).click();
   await expect(page.locator('.repo-picker summary strong')).toHaveText('runway-tools');
   await page.locator('.repo-picker summary').click();
   await page
     .getByRole('group', { name: 'Airport workspace' })
-    .getByRole('button', { name: /idle-airways/ })
+    .getByRole('button', { name: /^idle-airways/ })
     .click();
   await expect(page.locator('.repo-picker summary strong')).toHaveText('idle-airways');
   await page.getByRole('button', { name: 'Account menu' }).click();
@@ -168,9 +168,10 @@ for (const theme of ['light', 'dark'] as const) {
     const groupBox = await page.locator('.repo-picker .repository-group').first().boundingBox();
     const rowBox = await repositoryRow.boundingBox();
     expect(rowBox!.width).toBeCloseTo(groupBox!.width, 0);
-    await repositoryRow.hover({ position: { x: rowBox!.width - 8, y: rowBox!.height / 2 } });
+    // Up to the pin at the end, the whole row opens the repository.
+    await repositoryRow.hover({ position: { x: rowBox!.width - 40, y: rowBox!.height / 2 } });
     await page.screenshot({ path: `test-results/repository-menu-${theme}.png` });
-    await repositoryRow.click({ position: { x: rowBox!.width - 8, y: rowBox!.height / 2 } });
+    await repositoryRow.click({ position: { x: rowBox!.width - 40, y: rowBox!.height / 2 } });
     await expect(page.locator('.repo-picker')).not.toHaveAttribute('open');
     await page.locator('.repo-picker summary').click();
     await page.getByRole('button', { name: 'Workspaces…' }).click();

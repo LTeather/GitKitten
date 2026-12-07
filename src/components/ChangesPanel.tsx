@@ -1,8 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import type { CommitSelection } from '../hooks/useCommitSelection';
+import { chosenChanges, type CommitSelection } from '../hooks/useCommitSelection';
 import { fileRange } from '../fileSelection';
 import { parseCoAuthors, withCoAuthors } from '../coauthors';
-import { exclusionRequest } from '../diff';
 import { api } from '../api';
 import { inSandbox } from '../sandbox/flag';
 import { ContextMenu, useContextMenu, type MenuItem } from './ContextMenu';
@@ -129,8 +128,8 @@ export function ChangesPanel({
   /** Commit the chosen files, first warning about files GitHub may refuse. */
   function commitNow(confirmedLarge: boolean) {
     if (!ready) return;
-    const paths = snapshot.files.filter((file) => selected.has(file.path)).map((file) => file.path);
-    const large = (snapshot.largeFiles ?? []).filter((file) => paths.includes(file.path));
+    const chosen = chosenChanges(snapshot.files, selection);
+    const large = (snapshot.largeFiles ?? []).filter((file) => chosen.paths.includes(file.path));
     if (large.length && !confirmedLarge) {
       setLargeWarning(large);
       return;
@@ -145,14 +144,10 @@ ${description.trimEnd()}`
           : ''),
       coAuthorList.authors,
     );
-    const hunks = paths
-      .filter(isPartial)
-      .map((path) => exclusionRequest(path, selection.excluded[path]));
     void onMutate({
       action: 'commit_selected',
       value,
-      paths,
-      ...(hunks.length ? { hunks } : {}),
+      ...chosen,
       ...(amending ? { amend: true, base: amending.oid } : {}),
     }).then((success) => {
       if (success) {
@@ -520,6 +515,7 @@ ${description.trimEnd()}`
               />
               <button
                 className="change-file"
+                data-file={file.path}
                 data-tooltip={displayPath(
                   file.originalPath ? `${file.originalPath} → ${file.path}` : file.path,
                 )}
@@ -527,6 +523,8 @@ ${description.trimEnd()}`
                 onClick={(event) => selectRow(file, event.shiftKey, event.ctrlKey || event.metaKey)}
                 onDoubleClick={() => openFile(file)}
                 onKeyDown={(event) => {
+                  // Alt with the arrows steps through changes and files.
+                  if (event.altKey) return;
                   if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'a') {
                     event.preventDefault();
                     event.stopPropagation();

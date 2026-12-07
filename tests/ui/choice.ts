@@ -11,6 +11,12 @@ export async function chooseChoice(trigger: Locator, value: string) {
         .map((animation) => animation.finished) ?? [],
     ),
   );
+  // Scroll first, and let its event pass, so that clicking does not scroll.
+  await trigger.evaluate(async (node) => {
+    node.scrollIntoView({ block: 'center' });
+    for (let frame = 0; frame < 2; frame++)
+      await new Promise((resolve) => requestAnimationFrame(resolve));
+  });
   await trigger.click();
   await trigger
     .page()

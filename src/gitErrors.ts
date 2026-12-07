@@ -155,6 +155,12 @@ const RULES: { test: RegExp; describe: (text: string) => FriendlyError }[] = [
   },
 ];
 
+/** Whether Git refused because uncommitted changes to tracked files are in the way. */
+export const blockedByChanges = (text: string) =>
+  /local changes (to the following files )?would be overwritten by|cannot (pull with rebase|rebase): (You have unstaged changes|Your index contains)/.test(
+    text,
+  );
+
 /** A title and plain explanation for an error message, raw Git output included. */
 export function describeError(text: string): FriendlyError {
   const rule = RULES.find((rule) => rule.test.test(text));

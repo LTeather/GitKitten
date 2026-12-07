@@ -1,5 +1,6 @@
 //! Undoing the last operation, `git bisect`, patches and recoverable discards.
 //! Git is invoked directly with argument arrays; every commit ID is validated.
+use crate::branch_cleanup::BranchTip;
 use crate::git::{
     io_error, operation_state, validate_oid, validate_ref, AppError, GitService, Mutation,
     Reference, Result, Snapshot,
@@ -28,10 +29,7 @@ pub enum UndoKind {
         /// even though the remote contains `after`.
         pulled: bool,
     },
-    Branch {
-        name: String,
-        oid: String,
-    },
+    Branches(Vec<BranchTip>),
     /// `object` is the tag object itself, so annotated tags come back whole.
     Tag {
         name: String,
@@ -55,7 +53,7 @@ pub struct UndoInfo {
 /// Where refs stood before a mutation that can be undone.
 pub(crate) enum Before {
     Head { branch: String, oid: String },
-    Branch { name: String, oid: String },
+    Branches(Vec<BranchTip>),
     Tag { name: String, object: String },
     None,
 }
@@ -85,6 +83,7 @@ fn head_label(action: &str, value: Option<&str>) -> Option<String> {
         "rebase" => format!("rebase onto {}", value.unwrap_or("branch")),
         "rebase_interactive" => "rewrite of commits".into(),
         "commit_reword" => "message edit".into(),
+        "commit_fixup" => "added changes".into(),
         "reset_to" => "reset".into(),
         _ => return None,
     })
@@ -115,10 +114,14 @@ impl GitService {
         };
         match request.action.as_str() {
             "branch_delete" if validate_ref(value).is_ok() => lookup(format!("refs/heads/{value}"))
-                .map_or(Before::None, |oid| Before::Branch {
-                    name: value.into(),
-                    oid,
+                .map_or(Before::None, |oid| {
+                    Before::Branches(vec![BranchTip {
+                        name: value.into(),
+                        oid,
+                    }])
                 }),
+            // Deleting checks that every branch is still at its listed commit.
+            "branches_delete" => Before::Branches(request.branches.clone()),
             "tag_delete" if validate_ref(value).is_ok() => lookup(format!("refs/tags/{value}"))
                 .map_or(Before::None, |object| Before::Tag {
                     name: value.into(),
@@ -155,7 +158,9 @@ impl GitService {
                             branch,
                             before: oid,
                             after,
-                            soft: action == "reset_to",
+                            // After adding changes to a commit, the working files
+                            // hold them too; a soft reset brings them back staged.
+                            soft: matches!(action, "reset_to" | "commit_fixup"),
                             pulled: matches!(action, "pull" | "pull_ff_only"),
                         },
                     },
@@ -166,10 +171,13 @@ impl GitService {
                     }
                 }
             }
-            Before::Branch { name, oid } => UndoEntry {
+            Before::Branches(branches) => UndoEntry {
                 id: NEXT_ID.fetch_add(1, Ordering::Relaxed),
-                label: format!("deletion of branch {name}"),
-                kind: UndoKind::Branch { name, oid },
+                label: match &branches[..] {
+                    [only] => format!("deletion of branch {}", only.name),
+                    all => format!("deletion of {} branches", all.len()),
+                },
+                kind: UndoKind::Branches(branches),
             },
             Before::Tag { name, object } => UndoEntry {
                 id: NEXT_ID.fetch_add(1, Ordering::Relaxed),
@@ -190,7 +198,9 @@ impl GitService {
                         .iter()
                         .any(|r| r.name == format!("refs/heads/{on}") && r.oid == *after)
             }
-            UndoKind::Branch { name, .. } => !has(format!("refs/heads/{name}")),
+            UndoKind::Branches(branches) => branches
+                .iter()
+                .all(|branch| !has(format!("refs/heads/{}", branch.name))),
             UndoKind::Tag { name, .. } => !has(format!("refs/tags/{name}")),
         }
     }
@@ -210,9 +220,16 @@ impl GitService {
                 "Moves {branch} back to {}. Your working changes are kept.",
                 short(before)
             ),
-            UndoKind::Branch { name, oid } => {
-                format!("Recreates {name} at {}.", short(oid))
-            }
+            UndoKind::Branches(branches) => match &branches[..] {
+                [only] => format!("Recreates {} at {}.", only.name, short(&only.oid)),
+                all => format!(
+                    "Recreates {}.",
+                    all.iter()
+                        .map(|branch| branch.name.as_str())
+                        .collect::<Vec<_>>()
+                        .join(", ")
+                ),
+            },
             UndoKind::Tag { name, .. } => format!("Recreates the local tag {name}."),
         };
         Some(UndoInfo {
@@ -284,10 +301,13 @@ impl GitService {
                 let mode = if *soft { "--soft" } else { "--keep" };
                 self.text(root, &["reset", mode, before])?
             }
-            UndoKind::Branch { name, oid } => {
-                validate_ref(name)?;
-                validate_oid(oid)?;
-                self.text(root, &["branch", name, oid])?
+            UndoKind::Branches(branches) => {
+                for branch in branches {
+                    validate_ref(&branch.name)?;
+                    validate_oid(&branch.oid)?;
+                    self.run(root, &["branch", &branch.name, &branch.oid])?;
+                }
+                String::new()
             }
             UndoKind::Tag { name, object } => {
                 validate_ref(name)?;

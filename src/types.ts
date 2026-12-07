@@ -5,6 +5,9 @@ export interface Appearance {
   accentColor: string;
   /** Follows the system until it is switched on or off. */
   reducedMotion?: boolean;
+  /** Text size of diffs in pixels, and whether their long lines wrap. */
+  codeSize?: number;
+  wrapLines?: boolean;
 }
 
 export interface Settings extends Appearance {
@@ -166,7 +169,7 @@ export interface FileSelection {
   oid?: string;
 }
 export interface Mutation {
-  /** Preserve local changes while switching branches. */
+  /** Preserve local changes while switching branches, or (`move` only) pulling. */
   changes?: 'stash' | 'move';
   action: string;
   value?: string;
@@ -191,6 +194,23 @@ export interface Mutation {
   plan?: { action: 'pick' | 'squash' | 'fixup' | 'drop'; oid: string }[];
   /** For cherry_pick_many: full commit IDs, oldest first. */
   oids?: string[];
+  /** For branches_delete: local branches and the commits they were listed at. */
+  branches?: { name: string; oid: string }[];
+}
+/** A local branch that was merged, or whose branch on the remote is gone. */
+export interface StaleBranch {
+  name: string;
+  oid: string;
+  date: string;
+  merged: boolean;
+  gone: boolean;
+  /** Commits that neither the default branch nor any remote branch has. */
+  unmerged: number;
+}
+export interface StaleBranches {
+  /** The default branch they were compared with, when there is one. */
+  base: string | null;
+  branches: StaleBranch[];
 }
 /**
  * Two branches compared like a pull request: commits only `head` has (ahead),

@@ -1,4 +1,6 @@
-import { defaultBranch, defaultFirst } from '../branches';
+import { defaultBranch, switchableBranches, switchRequest } from '../branches';
+import { pinnedFirst, toggleBranchPin, usePins } from '../pins';
+import { PinToggle } from './PinToggle';
 import { timeAgo } from '../time';
 import { useEffect, useRef, useState, type KeyboardEvent, type MouseEvent, type Ref } from 'react';
 import { useMenuActions } from '../appMenu';
@@ -83,12 +85,8 @@ export function BranchPicker({ snapshot, disabled, onMutate, onNewBranch, onRefM
             isDisabled={() => disabled}
             // The dropdown stays open underneath the branch's menu.
             onRefMenu={onRefMenu}
-            onPick={(ref) =>
-              void onMutate({
-                action: ref.name.startsWith('refs/remotes/') ? 'checkout_remote' : 'checkout',
-                value: ref.name.startsWith('refs/heads/') ? shortRef(ref.name) : ref.name,
-              })
-            }
+            onPick={(ref) => void onMutate(switchRequest(ref))}
+            pinnable
           />
           <hr className="menu-divider" />
           <button
@@ -141,8 +139,9 @@ export function BranchFilter({
   );
 }
 
-/** Local and remote-only branches, grouped like GitHub Desktop: the default
- * branch, recently checked-out branches, then everything else (as origin/...). */
+/** Local and remote-only branches. Pinned ones come first, then groups like GitHub
+ * Desktop's: the default branch, recently checked-out branches, then everything
+ * else (as origin/...). */
 export function BranchList({
   snapshot,
   query,
@@ -151,6 +150,7 @@ export function BranchList({
   isDisabled,
   onPick,
   onRefMenu,
+  pinnable = false,
 }: {
   snapshot: Snapshot;
   query: string;
@@ -159,17 +159,11 @@ export function BranchList({
   isDisabled: (ref: Reference) => boolean;
   onPick: (ref: Reference) => void;
   onRefMenu?: (ref: Reference, event: MouseEvent<HTMLElement>) => void;
+  /** Offer a button to pin each branch. */
+  pinnable?: boolean;
 }) {
-  const local = snapshot.references.filter((ref) => ref.name.startsWith('refs/heads/'));
-  const remotes = snapshot.references.filter((ref) => {
-    if (!ref.name.startsWith('refs/remotes/') || ref.name.endsWith('/HEAD')) return false;
-    const remote = snapshot.remotes.find((remote) =>
-      ref.name.startsWith(`refs/remotes/${remote}/`),
-    );
-    const name = remote ? ref.name.slice(`refs/remotes/${remote}/`.length) : '';
-    return !local.some((branch) => shortRef(branch.name) === name);
-  });
-  const branches = defaultFirst([...local, ...remotes], snapshot).filter((ref) =>
+  const pins = usePins().branches[snapshot.root] ?? [];
+  const branches = switchableBranches(snapshot).filter((ref) =>
     shortRef(ref.name).toLowerCase().includes(query.toLowerCase()),
   );
   const defaultName = defaultBranch(snapshot);
@@ -177,12 +171,17 @@ export function BranchList({
     !!defaultName &&
     (ref.name === `refs/heads/${defaultName}` ||
       snapshot.remotes.some((remote) => ref.name === `refs/remotes/${remote}/${defaultName}`));
-  const defaults = branches.filter(isDefault);
+  const isPinned = (ref: Reference) => pins.includes(ref.name);
+  const pinned = pinnedFirst(branches.filter(isPinned), pins, (ref) => ref.name);
+  const defaults = branches.filter((ref) => isDefault(ref) && !isPinned(ref));
   const recent = snapshot.recentBranches
     .map((name) => branches.find((ref) => ref.name === `refs/heads/${name}`))
-    .filter((ref): ref is Reference => !!ref && !isDefault(ref));
-  const others = branches.filter((ref) => !isDefault(ref) && !recent.includes(ref));
+    .filter((ref): ref is Reference => !!ref && !isDefault(ref) && !isPinned(ref));
+  const others = branches.filter(
+    (ref) => !isDefault(ref) && !isPinned(ref) && !recent.includes(ref),
+  );
   const sections = [
+    { title: 'Pinned', refs: pinned },
     { title: 'Default branch', refs: defaults },
     { title: 'Recent branches', refs: recent },
     { title: 'Other branches', refs: others },
@@ -212,23 +211,31 @@ export function BranchList({
             {section.title}
           </div>
           {section.refs.map((ref) => (
-            <button
-              type="button"
-              role="option"
-              aria-selected={isSelected(ref)}
-              key={ref.name}
-              disabled={isDisabled(ref)}
-              onContextMenu={onRefMenu && ((event) => onRefMenu(ref, event))}
-              onClick={() => onPick(ref)}
-            >
-              {isSelected(ref) ? <Check size={13} /> : <GitBranch size={13} />}
-              <span>{shortRef(ref.name)}</span>
-              {ref.date && (
-                <time className="branch-age" dateTime={ref.date} aria-hidden="true">
-                  {timeAgo(ref.date)}
-                </time>
+            <div className="branch-option" role="presentation" key={ref.name}>
+              <button
+                type="button"
+                role="option"
+                aria-selected={isSelected(ref)}
+                disabled={isDisabled(ref)}
+                onContextMenu={onRefMenu && ((event) => onRefMenu(ref, event))}
+                onClick={() => onPick(ref)}
+              >
+                {isSelected(ref) ? <Check size={13} /> : <GitBranch size={13} />}
+                <span>{shortRef(ref.name)}</span>
+                {ref.date && (
+                  <time className="branch-age" dateTime={ref.date} aria-hidden="true">
+                    {timeAgo(ref.date)}
+                  </time>
+                )}
+              </button>
+              {pinnable && (
+                <PinToggle
+                  name={shortRef(ref.name)}
+                  pinned={isPinned(ref)}
+                  onToggle={() => toggleBranchPin(snapshot.root, ref.name)}
+                />
               )}
-            </button>
+            </div>
           ))}
         </div>
       ))}

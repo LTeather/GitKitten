@@ -12,6 +12,10 @@ test('the commit menu is keyboard operable and returns focus when closed', async
   // The first enabled item takes focus: this commit is unpushed, so its message can change.
   await expect(menu.getByRole('menuitem', { name: 'Edit message…' })).toBeFocused();
   await page.keyboard.press('ArrowDown');
+  await expect(
+    menu.getByRole('menuitem', { name: 'Add selected changes to this commit…' }),
+  ).toBeFocused();
+  await page.keyboard.press('ArrowDown');
   await expect(menu.getByRole('menuitem', { name: 'Create branch from commit…' })).toBeFocused();
   await page.keyboard.press('ArrowDown');
   await expect(menu.getByRole('menuitem', { name: 'Create tag…' })).toBeFocused();

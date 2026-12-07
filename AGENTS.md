@@ -81,7 +81,12 @@ branch exploration; preserve that direction and GitKitten's own branding.
 | `scripts/`, `.github/workflows/`                                                     | Branding, versioning, updater setup and CI/releases                    |
 | `scripts/app-version.mjs`, `scripts/tauri.mjs`                                       | Shared tag-derived app version and native CLI wrapper                  |
 | `scripts/configure-release-signing.mjs`, `scripts/sign-windows.ps1`                  | Optional publisher signing, separate from updater signatures           |
-| `src/commitDraft.ts`                                                                 | In-memory per-repository messages and issue-closing trailers           |
+| `src/commitDraft.ts`                                                                 | Per-repository commit messages, kept across restarts                   |
+| `src/palette.ts`, `src/components/CommandPalette.tsx`                                | Command palette search over menu actions, branches and repositories    |
+| `src/diffFind.ts`, `src/codeDisplay.ts`                                              | Find in diff, change stepping, diff text size and wrapping             |
+| `src/pins.ts`                                                                        | Pinned repositories and branches, stored on this device                |
+| `src-tauri/src/branch_cleanup.rs`, `src/components/CleanupDialog.tsx`                | Finding and deleting merged or abandoned local branches                |
+| `src/components/FolderDrop.tsx`                                                      | Opening a folder dropped on the window                                 |
 | `src/markdown.ts`, `src/components/Markdown.tsx`                                     | GitHub Markdown as React elements, and its link rules                  |
 | `src/alerts.ts`, `src/hooks/useAlerts.ts`                                            | Review, check and workflow-run notifications                           |
 | `src/components/ToggleList.tsx`, `src/hooks/useRepositoryNames.ts`                   | Reviewer, label and assignee editing                                   |
@@ -157,7 +162,9 @@ branch exploration; preserve that direction and GitKitten's own branding.
   issue/run/job IDs and actions validated in the backend. Job logs are plain text,
   limited to the bounded tail; re-run/cancel must remain explicit user actions
   subject to GitHub's permissions. Switching tabs must stop run polling.
-- Commit drafts live per repository in memory and clear on sign-out. Restoring an
+- Commit drafts are kept per repository in local storage (never in the sandbox) and
+  clear when the user signs out, not when a session expires. Messages being amended are
+  not stored. Restoring an
   undone message must not replace an existing draft; adding an issue-closing
   trailer must preserve text and avoid duplicate trailers. See `src/commitDraft.ts`.
 - Both conflict editor views must share stale-content and unresolved-marker guards.
@@ -205,6 +212,15 @@ branch exploration; preserve that direction and GitKitten's own branding.
   validated remotes/tag operations, worktree restrictions and large-file warnings.
 - Graph avatars are looked up only for published commits on screen, through the
   bounded, one-at-a-time `AvatarLookup` in `src/avatars.ts`.
+- The command palette runs the menu bar's actions through `availableActions` and
+  `runAction`, so describe every new menu action in `src/palette.ts`.
+- `branches_delete` removes only branches from a fresh stale list that are still at the
+  commits the user saw. `commit_fixup` rewrites unpushed commits without touching
+  working files, and refuses entirely when the changes do not fit one of them.
+  A pull with `changes: "move"` stashes after fetching and keeps the stash whenever the
+  changes cannot come back cleanly.
+- Find in diff searches the parsed lines, never the rendered rows. Wrapped diffs are not
+  virtualized, so keep `WRAP_LIMIT`.
 - The macOS menu bar only sends fixed action IDs. Keep `app_menu.rs` and
   `src/appMenu.ts` in step, reuse the toolbar's handlers and guards, and leave each
   ⌘ key to either the menu or `keydown`, never both.

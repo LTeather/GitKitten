@@ -332,3 +332,49 @@ describe('bisect, patches and picked commits', () => {
     ).toMatch(/Merge/);
   });
 });
+
+describe('adding changes to an earlier commit', () => {
+  const label = 'Add selected changes to this commit…';
+  const [tip, older] = demoCommits;
+  const item = (files: number, snapshot: Snapshot, commit = older) => {
+    const start = vi.fn();
+    const items = commitMenu(
+      commit,
+      snapshot,
+      false,
+      { ...actions(), addChanges: { files, start } },
+      demoCommits,
+    );
+    return { ...find(items, label), start };
+  };
+  const snapshot = (unpushed: string[]): Snapshot => ({
+    ...demoSnapshot,
+    remotes: ['origin'],
+    operation: null,
+    files: [],
+    unpushed,
+  });
+
+  it('offers it for unpushed commits once changes are ticked', () => {
+    const open = snapshot([tip.oid, older.oid]);
+    expect(item(0, open).disabled).toMatch(/Tick the changes/);
+    expect(item(2, snapshot([tip.oid])).disabled).toMatch(/already been pushed/);
+    const ready = item(2, open);
+    expect(ready.disabled).toBeFalsy();
+    ready.onSelect();
+    expect(ready.start).toHaveBeenCalledWith(older);
+    expect(item(2, { ...snapshot([]), remotes: [] }).disabled).toBeFalsy();
+  });
+
+  it('pins and unpins branches, not tags', () => {
+    const branch = ref('refs/heads/feature/flight-board');
+    const toggle = vi.fn();
+    const menu = (names: string[], item = branch) =>
+      refMenu(item, demoSnapshot, false, { ...actions(), pins: { names, toggle } });
+    find(menu([]), 'Pin branch').onSelect();
+    expect(toggle).toHaveBeenCalledWith(branch.name);
+    expect(labels(menu([branch.name]))).toContain('Unpin branch');
+    const tag = demoSnapshot.references.find((item) => item.name.startsWith('refs/tags/'))!;
+    expect(labels(menu([], tag))).not.toContain('Pin branch');
+  });
+});

@@ -616,7 +616,8 @@ export function CommitGraph({
         tabIndex={0}
         aria-label="Commit history"
         onKeyDown={(event) => {
-          if (event.target !== event.currentTarget) return;
+          // Alt with the arrows steps through changed files instead.
+          if (event.target !== event.currentTarget || event.altKey) return;
           if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
             event.preventDefault();
             selectNext(event.key === 'ArrowDown' ? 1 : -1, event.shiftKey);

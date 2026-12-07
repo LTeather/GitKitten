@@ -1140,13 +1140,14 @@ summary::-webkit-details-marker {
 .diff-content {
   overflow: auto;
   flex: 1;
-  font-size: 11px;
-  line-height: 20px;
+  font-size: var(--code-size, 11px);
+  line-height: var(--code-line, 20px);
+  outline: none;
 }
 .diff-line,
 .diff-cell {
   display: flex;
-  min-height: 20px;
+  min-height: var(--code-line, 20px);
   white-space: pre;
 }
 .diff-line code,
@@ -5479,4 +5480,278 @@ button.blame-commit:hover {
     margin-left: auto;
     padding: 4px 10px;
   }
+}
+
+/* Diff text size and wrapping, from Settings (codeDisplay.ts). */
+.diff-content .line-number {
+  width: max(38px, calc(var(--code-size, 11px) * 3.45));
+}
+.added-source .source-line {
+  height: var(--code-line, 20px);
+  line-height: var(--code-line, 20px);
+}
+.added-source .source-line .line-number {
+  width: max(46px, calc(var(--code-size, 11px) * 4.2));
+}
+.wrap-lines .diff-code:not(.split-diff) {
+  width: auto;
+}
+.wrap-lines .diff-line,
+.wrap-lines .diff-cell,
+.wrapped-source .source-line {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.wrap-lines .diff-line .line-toggle,
+.wrap-lines .diff-cell .line-toggle {
+  align-self: flex-start;
+  margin-top: calc((var(--code-line, 20px) - 14px) / 2);
+}
+.wrap-lines .diff-code > .diff-line > code,
+.wrap-lines .diff-cell > code,
+.wrapped-source .source-line > code {
+  flex: 1 1 0;
+  min-width: 0;
+}
+.wrapped-source .source-code {
+  width: auto;
+}
+.wrapped-source .source-line {
+  position: static;
+  height: auto;
+  min-height: var(--code-line, 20px);
+}
+
+/* Find in diff, and the change last stepped to. */
+.diff-find {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 6px 14px;
+  border-bottom: 1px solid var(--line);
+  .search-field {
+    flex: 1;
+    max-width: 340px;
+  }
+  .search-field input {
+    padding: 6px 8px;
+  }
+  > button {
+    padding: 5px;
+  }
+}
+.find-status {
+  min-width: 78px;
+  padding: 0 6px;
+  font-size: 10px;
+  font-variant-numeric: tabular-nums;
+  color: var(--muted);
+}
+.syntax-code .find-match {
+  background: color-mix(in srgb, var(--tone-dfbe83) 38%, transparent);
+  border-radius: 2px;
+}
+.syntax-code .find-match.find-current {
+  background: var(--accent-fill);
+  color: var(--accent-contrast);
+}
+.diff-line.current-change,
+.split-row.current-change {
+  box-shadow: inset 3px 0 0 var(--accent);
+}
+.split-row.current-change .diff-cell:first-child,
+.diff-line.current-change {
+  border-left-color: var(--accent);
+}
+
+/* A pin sits over the end of its row, showing on hover and focus, or always once pinned. */
+.branch-option,
+.recent-menu-row {
+  position: relative;
+}
+.menu-popover .branch-option > [role='option'],
+.menu-popover .recent-menu-item {
+  padding-right: 36px;
+}
+.menu-popover .pin-toggle {
+  position: absolute;
+  top: 50%;
+  right: 4px;
+  transform: translateY(-50%);
+  padding: 6px;
+  color: var(--muted);
+  opacity: 0;
+  &.pinned {
+    color: var(--accent);
+  }
+}
+.menu-popover :hover > .pin-toggle,
+.menu-popover .pin-toggle.pinned,
+.menu-popover .pin-toggle:focus-visible {
+  opacity: 1;
+}
+.branch-name .pinned-mark {
+  flex-shrink: 0;
+  color: var(--muted);
+}
+
+/* Command palette: a search field with its results, near the top of the window. */
+.command-palette {
+  width: 600px;
+  margin-top: 12vh;
+  overflow: hidden;
+  > header {
+    display: none;
+  }
+  .subtle-empty {
+    padding: 18px;
+  }
+}
+.palette-search {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 4px 18px;
+  border-bottom: 1px solid var(--line);
+  color: var(--muted);
+  input,
+  input:focus {
+    flex: 1;
+    min-width: 0;
+    padding: 12px 0;
+    border: 0;
+    background: transparent;
+    box-shadow: none;
+    font-size: 14px;
+  }
+}
+.palette-list {
+  max-height: min(420px, 60vh);
+  overflow-y: auto;
+  padding: 6px;
+  &:empty {
+    display: none;
+  }
+}
+.palette-item {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 34px;
+  padding: 0 12px;
+  border-radius: 6px;
+  font-size: 12px;
+  cursor: pointer;
+  > svg {
+    flex-shrink: 0;
+    color: var(--muted);
+  }
+  &[aria-selected='true'] {
+    background: color-mix(in srgb, var(--accent) 18%, transparent);
+  }
+}
+.palette-label,
+.palette-detail {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.palette-label {
+  flex-shrink: 0;
+  max-width: 65%;
+}
+.palette-detail {
+  flex: 1;
+  min-width: 0;
+  text-align: right;
+  font-size: 10px;
+  color: var(--muted);
+}
+.palette-keys {
+  display: flex;
+  gap: 4px;
+  kbd {
+    padding: 2px 6px;
+    border: 1px solid var(--tone-384559);
+    border-radius: 4px;
+    background: var(--raised);
+    font-size: 10px;
+  }
+}
+
+/* Clean up branches. */
+.cleanup-all {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 0 24px 8px;
+  font-size: 11px;
+  color: var(--muted);
+}
+.cleanup-list {
+  list-style: none;
+  margin: 0;
+  padding: 4px 12px;
+  max-height: 320px;
+  overflow-y: auto;
+  border-top: 1px solid var(--line);
+  label {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 8px 12px;
+    border-radius: 6px;
+    cursor: pointer;
+    &:hover {
+      background: var(--hover-08);
+    }
+  }
+  span {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+  }
+  strong {
+    font-size: 12px;
+    font-weight: 550;
+    overflow-wrap: anywhere;
+  }
+  small,
+  time {
+    font-size: 10px;
+    color: var(--muted);
+  }
+  time {
+    white-space: nowrap;
+  }
+  .cleanup-unmerged {
+    color: var(--tone-dfbe83);
+  }
+}
+.cleanup-message {
+  margin: 0;
+  padding: 10px 24px;
+  font-size: 11px;
+  line-height: 1.5;
+  color: var(--tone-dfbe83);
+}
+
+/* A folder dragged over the window from the file manager. */
+.folder-drop {
+  position: fixed;
+  inset: 10px;
+  z-index: 950;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  border: 2px dashed var(--accent);
+  border-radius: 12px;
+  background: color-mix(in srgb, var(--surface) 88%, transparent);
+  color: var(--accent);
+  pointer-events: none;
+  animation: fade-in var(--motion-fast) var(--ease-out);
 }

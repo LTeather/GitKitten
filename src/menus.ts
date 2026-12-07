@@ -1,7 +1,14 @@
 // Right-click menus for branches, tags and commits. Items are plain data so
 // the rules (what is offered, and why something is unavailable) are testable.
 import type { MenuItem } from './components/ContextMenu';
-import { shortRef, type Commit, type Mutation, type Reference, type Snapshot } from './types';
+import {
+  isConflicted,
+  shortRef,
+  type Commit,
+  type Mutation,
+  type Reference,
+  type Snapshot,
+} from './types';
 
 export interface MenuActions {
   mutate: (request: Mutation) => void;
@@ -25,6 +32,10 @@ export interface MenuActions {
   createPullRequest?: () => void;
   /** Copy a commit as a `git format-patch` patch. */
   copyPatch?: (commit: Commit) => void;
+  /** Add the changes ticked for the next commit to an earlier one. */
+  addChanges?: { files: number; start: (commit: Commit) => void };
+  /** Keep a branch at the top of its lists, or stop doing so. */
+  pins?: { names: string[]; toggle: (name: string) => void };
 }
 
 const DETACHED = 'Detached HEAD';
@@ -126,6 +137,14 @@ export function refMenu(
             label: 'Rename…',
             disabled: unavailable,
             onSelect: () => actions.rename(name),
+          },
+        ]
+      : []),
+    ...(kind !== 'tag' && !ref.name.endsWith('/HEAD') && actions.pins
+      ? [
+          {
+            label: actions.pins.names.includes(ref.name) ? 'Unpin branch' : 'Pin branch',
+            onSelect: () => actions.pins!.toggle(ref.name),
           },
         ]
       : []),
@@ -268,6 +287,25 @@ export function rewordBlocker(
   return false;
 }
 
+/**
+ * Why the ticked changes cannot be added to `commit`, or false if they can: it must
+ * be an unpushed commit of the current branch. The backend checks again, and that
+ * the changes fit.
+ */
+export function addChangesBlocker(
+  commit: Commit,
+  snapshot: Snapshot,
+  history: Commit[],
+  files: number,
+): string | false {
+  if (snapshot.files.some(isConflicted)) return 'Resolve conflicts first.';
+  if (!files) return 'Tick the changes to add in the Changes list first.';
+  // Without a remote nothing has been pushed, and nothing is listed as unpushed.
+  if (snapshot.remotes.length && isPushed(commit, snapshot))
+    return 'This commit has already been pushed. Make a new commit instead.';
+  return rewordBlocker(commit, snapshot, history);
+}
+
 /** Whether a remote branch already has this commit, so rewriting it needs a force push. */
 export const isPushed = (commit: Commit, snapshot: Snapshot) =>
   !snapshot.unpushed.includes(commit.oid);
@@ -383,6 +421,16 @@ export function commitMenu(
       disabled: unavailable || rewordBlocker(commit, snapshot, history),
       onSelect: () => actions.rewordCommit(commit),
     },
+    ...(actions.addChanges
+      ? [
+          {
+            label: 'Add selected changes to this commit…',
+            disabled:
+              unavailable || addChangesBlocker(commit, snapshot, history, actions.addChanges.files),
+            onSelect: () => actions.addChanges!.start(commit),
+          },
+        ]
+      : []),
     ...(actions.rewriteCommits
       ? [
           {

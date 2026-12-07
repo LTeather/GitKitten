@@ -140,6 +140,7 @@ export function CommitInspector({ path, commit, details, onFile, onClose, onErro
           details.files.map((file) => (
             <button
               className="historical-file"
+              data-file={file.path}
               key={file.path}
               onClick={() => onFile({ file, source: 'commit', oid: commit.oid })}
               onDoubleClick={() => openFile(file.path)}

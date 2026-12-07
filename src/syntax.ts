@@ -7,8 +7,12 @@ const highlighter = createLowlight(common);
 const MAX_HIGHLIGHT_LENGTH = 200_000;
 
 export type SyntaxToken = string | { classes: string[]; children: SyntaxToken[] };
-/** Split safe text tokens at word-change boundaries, retaining their syntax scopes. */
-export function markSyntaxRanges(tokens: SyntaxToken[], ranges: TextRange[]): SyntaxToken[] {
+/** Split safe text tokens at the edges of marked ranges, retaining their syntax scopes. */
+export function markSyntaxRanges(
+  tokens: SyntaxToken[],
+  ranges: TextRange[],
+  classes: (range: TextRange) => string[] = () => ['word-change'],
+): SyntaxToken[] {
   let offset = 0;
   const visit = (list: SyntaxToken[]): SyntaxToken[] =>
     list.flatMap((token): SyntaxToken[] => {
@@ -17,12 +21,13 @@ export function markSyntaxRanges(tokens: SyntaxToken[], ranges: TextRange[]): Sy
       offset += token.length;
       const result: SyntaxToken[] = [];
       let cursor = 0;
-      for (const [from, to] of ranges) {
+      for (const range of ranges) {
+        const [from, to] = range;
         const left = Math.max(0, from - start),
           right = Math.min(token.length, to - start);
         if (right <= left) continue;
         if (left > cursor) result.push(token.slice(cursor, left));
-        result.push({ classes: ['word-change'], children: [token.slice(left, right)] });
+        result.push({ classes: classes(range), children: [token.slice(left, right)] });
         cursor = right;
       }
       if (cursor < token.length) result.push(token.slice(cursor));

@@ -29,6 +29,7 @@ _Sample data in Dark mode with the Default accent._
 - **Manage branches:** merge, rebase, cherry-pick, amend, squash and reorder commits, with guarded undo and force push with lease.
 - **Resolve conflicts:** compare base, current and incoming versions alongside an editable result, with synchronized scrolling and word highlights.
 - **Work with GitHub:** manage pull requests, conversations and reviewers, organize issues, and start, inspect, re-run or cancel Actions workflows. GitHub Enterprise Server is supported.
+- **Move quickly:** a command palette, find in diffs, pinned branches and repositories, and one-step clean-up of merged branches.
 - **Keep projects organized:** workspaces, background fetches, stashes, tags, remotes, worktrees, submodules and Git LFS tools.
 - **Investigate and recover:** bisect, patch import/export, an activity log and whole-file discards backed by the system Trash.
 

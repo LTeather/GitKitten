@@ -211,6 +211,13 @@ impl GitService {
             .into())
     }
     pub fn root(&self, path: &str) -> Result<PathBuf> {
+        // Otherwise starting Git there fails as if Git itself were missing.
+        if !Path::new(path).is_dir() {
+            return Err(AppError::new(
+                "invalid_path",
+                format!("{path} is not a folder, or no longer exists."),
+            ));
+        }
         let root = self.text(Path::new(path), &["rev-parse", "--show-toplevel"])?;
         std::fs::canonicalize(root).map_err(io_error)
     }
@@ -1312,6 +1319,19 @@ impl GitService {
                 .map_or(&[][..], |item| &item.lines[..]);
             return crate::selected_commit::discard(self, &root, &snapshot, value, lines);
         }
+        if request.action == "commit_fixup" {
+            return crate::selected_commit::fixup(
+                self,
+                &root,
+                &snapshot,
+                value,
+                &request.paths,
+                &request.hunks,
+            );
+        }
+        if request.action == "branches_delete" {
+            return self.delete_branches(&root, &snapshot, &request.branches);
+        }
         if request.action == "commit_selected" {
             // Amending replaces the tip, so it follows the same rules as undo.
             if request.amend {
@@ -1868,10 +1888,17 @@ impl GitService {
             args.extend(literal_files.iter().map(String::as_str));
         }
         if let Some(mode) = request.changes.as_deref() {
+            let pulling = matches!(request.action.as_str(), "pull" | "pull_ff_only");
             if !matches!(mode, "stash" | "move")
+                || (pulling && mode != "move")
                 || !matches!(
                     request.action.as_str(),
-                    "checkout" | "checkout_remote" | "checkout_detached" | "branch_create"
+                    "checkout"
+                        | "checkout_remote"
+                        | "checkout_detached"
+                        | "branch_create"
+                        | "pull"
+                        | "pull_ff_only"
                 )
             {
                 return Err(AppError::new(
@@ -1879,14 +1906,14 @@ impl GitService {
                     "Choose whether to stash or move changes when switching branches.",
                 ));
             }
-            if !snapshot.files.is_empty() {
-                let note = format!("GitKitten: changes on {}", snapshot.branch);
-                self.run(
-                    &root,
-                    &["stash", "push", "--include-untracked", "-m", &note],
-                )?;
-                let saved = self.text(&root, &["rev-parse", "--verify", "refs/stash"])?;
-                let saved = saved.trim();
+            let note = format!("GitKitten: changes on {}", snapshot.branch);
+            // A pull puts changes aside only once it has downloaded.
+            let saved = if snapshot.files.is_empty() || pulling {
+                None
+            } else {
+                self.stash_changes(&root, &note)?
+            };
+            if let Some(saved) = saved.as_deref() {
                 let switched = self.text(&root, &args).map_err(|error| AppError::new(
                     "switch_failed", format!("{} Your changes are safe in the stash: {}. Apply it from Branches to restore your work.", error.message, note),
                 ))?;
@@ -1931,14 +1958,22 @@ impl GitService {
                 .join("\n"));
         }
         if matches!(request.action.as_str(), "pull" | "pull_ff_only") {
-            return self.pull(&root, &snapshot, &args);
+            return self.pull(&root, &snapshot, &args, request.changes.is_some());
         }
         self.text(&root, &args)
     }
     /// Does what `git pull` does in two steps, so that downloading can be
     /// cancelled while the merge or rebase after it always finishes. `args` is
-    /// the equivalent `git pull`, used as it is for less common setups.
-    fn pull(&self, root: &Path, snapshot: &Snapshot, args: &[&str]) -> Result<String> {
+    /// the equivalent `git pull`, used as it is for less common setups. With
+    /// `carry`, local changes step aside for the local part and come back after.
+    fn pull(&self, root: &Path, snapshot: &Snapshot, args: &[&str], carry: bool) -> Result<String> {
+        let finish = |step: &dyn Fn() -> Result<String>| {
+            if carry && !snapshot.files.is_empty() {
+                self.carry_changes(root, &snapshot.branch, step)
+            } else {
+                step()
+            }
+        };
         let get = |key: &str| {
             self.text(root, &["config", "--get-all", key])
                 .unwrap_or_default()
@@ -1952,13 +1987,13 @@ impl GitService {
                 && self.run(root, &["rev-parse", "--verify", "HEAD"]).is_ok()
         }) else {
             transfer::settle()?;
-            return self.text(root, args);
+            return finish(&|| self.text(root, args));
         };
         self.run(root, &["fetch", &remote])?;
         let tip = |name: &str| self.text(root, &["rev-parse", "--verify", "--quiet", name]);
         let fetched = tip("FETCH_HEAD")?;
         if tip("@{upstream}").ok().as_ref() != Some(&fetched) {
-            return self.text(root, args);
+            return finish(&|| self.text(root, args));
         }
         let ff = get("pull.ff");
         let steps = if args.contains(&"--rebase") {
@@ -1976,8 +2011,84 @@ impl GitService {
             steps.push("FETCH_HEAD");
             steps
         };
-        let output = self.run_with_env(root, &steps, None, &[("GIT_REFLOG_ACTION", "pull")])?;
-        Ok(String::from_utf8_lossy(&output).trim_end().into())
+        finish(&|| {
+            let output = self.run_with_env(root, &steps, None, &[("GIT_REFLOG_ACTION", "pull")])?;
+            Ok(String::from_utf8_lossy(&output).trim_end().into())
+        })
+    }
+    /// Stash every change, untracked files included. `None` when Git had nothing
+    /// to stash (as with changes inside a submodule), so that an older stash is
+    /// never mistaken for the new one.
+    fn stash_changes(&self, root: &Path, note: &str) -> Result<Option<String>> {
+        let latest = || {
+            self.text(root, &["rev-parse", "--verify", "--quiet", "refs/stash"])
+                .ok()
+        };
+        let before = latest();
+        self.run(root, &["stash", "push", "--include-untracked", "-m", note])?;
+        Ok(latest().filter(|saved| Some(saved) != before.as_ref()))
+    }
+    /// Put local changes aside while `step` runs, then bring them back. Whenever
+    /// they cannot come back cleanly the stash is kept, and the error names it.
+    fn carry_changes(
+        &self,
+        root: &Path,
+        branch: &str,
+        step: &dyn Fn() -> Result<String>,
+    ) -> Result<String> {
+        transfer::settle()?;
+        let note = format!("GitKitten: changes before pulling {branch}");
+        let Some(saved) = self.stash_changes(root, &note)? else {
+            return step();
+        };
+        let restore = || -> Result<()> {
+            if let Err(error) = self.run(root, &["stash", "apply", "--index", &saved]) {
+                // Only the staged half did not fit: bring everything back unstaged.
+                if !error.message.contains("without --index") {
+                    return Err(error);
+                }
+                self.run(root, &["stash", "apply", &saved])?;
+            }
+            if self.text(root, &["rev-parse", "refs/stash"])? == saved {
+                self.run(root, &["stash", "drop", "stash@{0}"])?;
+            }
+            Ok(())
+        };
+        let kept = format!("Your changes are safe in the stash “{note}”");
+        match step() {
+            Ok(output) => match restore() {
+                Ok(()) => Ok(output),
+                Err(error) => {
+                    let conflicts = self
+                        .text(root, &["ls-files", "--unmerged"])
+                        .is_ok_and(|files| !files.is_empty());
+                    Err(AppError::new(
+                        "changes_conflict",
+                        if conflicts {
+                            format!("Pulled, but some of your changes conflict with the new commits. Resolve the marked files in Changes. {kept} until you drop it.")
+                        } else {
+                            format!("Pulled, but your changes could not be put back. {kept}; apply it from Branches. {}", error.message)
+                        },
+                    ))
+                }
+            },
+            Err(error) => {
+                let git_dir = PathBuf::from(self.text(root, &["rev-parse", "--absolute-git-dir"])?);
+                if operation_state(&git_dir).is_some() {
+                    return Err(AppError::new(
+                        "changes_stashed",
+                        format!("The pull stopped on conflicts. Resolve them in Changes and continue. {kept}; apply it from Branches afterwards."),
+                    ));
+                }
+                match restore() {
+                    Ok(()) => Err(error),
+                    Err(_) => Err(AppError::new(
+                        &error.code,
+                        format!("{} {kept}; apply it from Branches.", error.message),
+                    )),
+                }
+            }
+        }
     }
     /// Clone into a folder that does not exist or is empty, with its submodules.
     /// Cancelling removes what was downloaded. A submodule that cannot be
@@ -2361,10 +2472,10 @@ impl GitService {
             ],
         )?;
         let mut rewritten: HashMap<String, String> = HashMap::new();
-        let first = self.recommit(root, oid, Some(message), &rewritten)?;
+        let first = self.recommit(root, oid, Some(message), None, &rewritten)?;
         rewritten.insert(oid.to_owned(), first);
         for commit in later.lines().filter(|line| !line.is_empty()) {
-            let copy = self.recommit(root, commit, None, &rewritten)?;
+            let copy = self.recommit(root, commit, None, None, &rewritten)?;
             rewritten.insert(commit.to_owned(), copy);
         }
         let new_head = rewritten.get(&head).cloned().ok_or_else(|| {
@@ -2386,13 +2497,14 @@ impl GitService {
         )?;
         Ok(String::new())
     }
-    /// Copy one commit with its tree and author, mapping rewritten parents and
-    /// optionally replacing its message. Returns the new commit ID.
-    fn recommit(
+    /// Copy one commit with its author, mapping rewritten parents and optionally
+    /// replacing its message or tree. Returns the new commit ID.
+    pub(crate) fn recommit(
         &self,
         root: &Path,
         oid: &str,
         message: Option<&str>,
+        tree: Option<&str>,
         rewritten: &HashMap<String, String>,
     ) -> Result<String> {
         let raw = self.run(root, &["cat-file", "commit", oid])?;
@@ -2405,7 +2517,10 @@ impl GitService {
                 .map(str::to_owned)
                 .collect()
         };
-        let tree = header("tree ").into_iter().next().unwrap_or_default();
+        let tree = tree
+            .map(str::to_owned)
+            .or_else(|| header("tree ").into_iter().next())
+            .unwrap_or_default();
         let author = header("author ").into_iter().next().unwrap_or_default();
         // "Name <email> 1700000000 +0100"
         let (identity, date) = author
@@ -2901,6 +3016,9 @@ pub struct Mutation {
     /// For `cherry_pick_many`: full commit IDs, oldest first.
     #[serde(default)]
     pub oids: Vec<String>,
+    /// For `branches_delete`: local branches and the commits they were listed at.
+    #[serde(default)]
+    pub branches: Vec<crate::branch_cleanup::BranchTip>,
 }
 
 /// Untracked files counted per refresh, and the largest one read, keep refreshes cheap.
@@ -3219,7 +3337,7 @@ fn parse_history(bytes: &[u8]) -> Vec<Commit> {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     #[test]
     fn merge_preview_preserves_dirty_index_worktree_and_refs() {
@@ -4906,6 +5024,187 @@ b
         assert_eq!(parents(&git, dir.path()), 1);
         assert!(dir.path().join("theirs").exists() && dir.path().join("ours").exists());
         assert_eq!(git.snapshot(path).unwrap().behind, 0);
+    }
+    #[test]
+    fn pull_carries_local_changes_past_incoming_commits() {
+        let carry = || Mutation {
+            changes: Some("move".into()),
+            ..request("pull", None, &[])
+        };
+        // The teammate changed the same file, on another line or on the same one.
+        let setup = |theirs: &str, ours: &str| {
+            let (dir, keep, git) = with_teammate();
+            let other = keep[1].path();
+            git.run(other, &["config", "core.autocrlf", "false"])
+                .unwrap();
+            let write = |root: &Path, text: &str| std::fs::write(root.join("lines"), text).unwrap();
+            git.run(dir.path(), &["pull", "--no-rebase", "--no-edit"])
+                .unwrap();
+            write(dir.path(), "1\n2\n3\n4\n5\n6\n7\n");
+            git.run(dir.path(), &["add", "lines"]).unwrap();
+            git.run(dir.path(), &["commit", "-m", "lines"]).unwrap();
+            git.run(dir.path(), &["push"]).unwrap();
+            git.run(other, &["pull"]).unwrap();
+            write(other, theirs);
+            git.run(other, &["commit", "-am", "their edit"]).unwrap();
+            git.run(other, &["push"]).unwrap();
+            write(dir.path(), ours);
+            std::fs::write(dir.path().join("new"), "untracked").unwrap();
+            (dir, keep, git)
+        };
+        let read = |dir: &tempfile::TempDir, name: &str| {
+            std::fs::read_to_string(dir.path().join(name)).unwrap_or_default()
+        };
+
+        let (dir, _keep, git) = setup("one\n2\n3\n4\n5\n6\n7\n", "1\n2\n3\n4\n5\n6\nseven\n");
+        let path = dir.path().to_str().unwrap();
+        // An older stash must never be mistaken for the one made here.
+        std::fs::write(dir.path().join("ours"), "older work").unwrap();
+        git.run(dir.path(), &["stash", "push", "-m", "older", "--", "ours"])
+            .unwrap();
+        let blocked = git.mutate(path, request("pull", None, &[])).unwrap_err();
+        assert!(
+            blocked.message.contains("overwritten by merge"),
+            "{}",
+            blocked.message
+        );
+        git.mutate(path, carry()).unwrap();
+        assert_eq!(read(&dir, "lines"), "one\n2\n3\n4\n5\n6\nseven\n");
+        assert_eq!(read(&dir, "new"), "untracked");
+        let snapshot = git.snapshot(path).unwrap();
+        assert_eq!(snapshot.behind, 0);
+        assert_eq!(snapshot.stashes.len(), 1);
+        assert!(snapshot.stashes[0].message.contains("older"));
+
+        // Conflicting edits are marked in the file, and the stash stays as a copy.
+        let (dir, _keep, git) = setup("one\n2\n3\n4\n5\n6\n7\n", "uno\n2\n3\n4\n5\n6\n7\n");
+        let path = dir.path().to_str().unwrap();
+        let error = git.mutate(path, carry()).unwrap_err();
+        assert_eq!(error.code, "changes_conflict");
+        assert!(read(&dir, "lines").contains("<<<<<<<"));
+        let snapshot = git.snapshot(path).unwrap();
+        assert_eq!((snapshot.behind, snapshot.stashes.len()), (0, 1));
+
+        // A pull that cannot happen puts the changes straight back.
+        let (dir, _keep, git) = setup("one\n2\n3\n4\n5\n6\n7\n", "1\n2\n3\n4\n5\n6\nseven\n");
+        let path = dir.path().to_str().unwrap();
+        git.run(dir.path(), &["commit", "--allow-empty", "-m", "diverge"])
+            .unwrap();
+        let only = Mutation {
+            action: "pull_ff_only".into(),
+            ..carry()
+        };
+        assert!(git.mutate(path, only).is_err());
+        assert_eq!(read(&dir, "lines"), "1\n2\n3\n4\n5\n6\nseven\n");
+        assert_eq!(read(&dir, "new"), "untracked");
+        assert!(git.snapshot(path).unwrap().stashes.is_empty());
+        let stash = Mutation {
+            changes: Some("stash".into()),
+            ..request("pull", None, &[])
+        };
+        assert_eq!(git.mutate(path, stash).unwrap_err().code, "invalid_request");
+    }
+    #[test]
+    fn adds_chosen_changes_to_an_earlier_commit() {
+        let (dir, git) = repo();
+        let (root, path) = (dir.path(), dir.path().to_str().unwrap());
+        let write = |name: &str, text: &str| std::fs::write(root.join(name), text).unwrap();
+        let commit = |message: &str| {
+            git.run(root, &["add", "-A"]).unwrap();
+            git.run(root, &["commit", "-m", message]).unwrap();
+            git.text(root, &["rev-parse", "HEAD"]).unwrap()
+        };
+        let show = |what: &str| git.text(root, &["show", what]).unwrap();
+        write("cat.txt", "1\n2\n3\n4\n5\n6\n7\n8\n9\n");
+        let first = commit("first");
+        write("cat.txt", "1\n2\n3\n4\nfive\n6\n7\n8\n9\n");
+        let target = commit("target");
+        write("dog.txt", "dog\n");
+        commit("later");
+        // Two hunks, of which only the second is chosen, and unrelated staged work.
+        let edited = "one\n2\n3\n4\nfive\n6\n7\n8\nnine\n";
+        write("cat.txt", edited);
+        write("dog.txt", "staged dog\n");
+        git.run(root, &["add", "dog.txt"]).unwrap();
+        write("dog.txt", "working dog\n");
+        write("bird.txt", "new\n");
+        let before = git.text(root, &["rev-parse", "HEAD"]).unwrap();
+        let diff = git.diff(path, "cat.txt", "working", None).unwrap().text;
+        let (_, hunks) = crate::selected_commit::split_hunks(&diff);
+        // Nearby edits share a hunk, so leave out the first line by position.
+        let line = |text: &str| hunks[0].split('\n').position(|l| l == text).unwrap();
+        let chosen = |oid: &str| Mutation {
+            hunks: vec![crate::selected_commit::HunkExclusion {
+                path: "cat.txt".into(),
+                exclude: vec![],
+                lines: vec![crate::selected_commit::LineExclusion {
+                    hunk: hunks[0].clone(),
+                    lines: vec![line("-1"), line("+one")],
+                }],
+            }],
+            ..request("commit_fixup", Some(oid), &["cat.txt", "bird.txt"])
+        };
+        git.mutate(path, chosen(&target)).unwrap();
+        let log = git
+            .text(root, &["log", "--format=%s", "--reverse"])
+            .unwrap();
+        assert_eq!(log, "first\ntarget\nlater");
+        assert_eq!(git.text(root, &["rev-parse", "HEAD~2"]).unwrap(), first);
+        for commit in ["HEAD~1", "HEAD"] {
+            assert_eq!(
+                show(&format!("{commit}:cat.txt")),
+                "1\n2\n3\n4\nfive\n6\n7\n8\nnine"
+            );
+            assert_eq!(show(&format!("{commit}:bird.txt")), "new");
+        }
+        // Working files and the unchecked file's staging are as they were.
+        assert_eq!(
+            std::fs::read_to_string(root.join("cat.txt")).unwrap(),
+            edited
+        );
+        assert_eq!(show(":dog.txt"), "staged dog");
+        assert_eq!(show("HEAD:dog.txt"), "dog");
+        assert_eq!(
+            git.snapshot(path)
+                .unwrap()
+                .files
+                .iter()
+                .map(|file| file.path.as_str())
+                .collect::<Vec<_>>(),
+            ["cat.txt", "dog.txt"]
+        );
+
+        // Undo brings the old commits back with the changes still in place.
+        let undo = git.snapshot(path).unwrap().undo.unwrap();
+        git.mutate(path, request("undo", Some(&undo.id), &[]))
+            .unwrap();
+        assert_eq!(git.text(root, &["rev-parse", "HEAD"]).unwrap(), before);
+        assert_eq!(
+            std::fs::read_to_string(root.join("cat.txt")).unwrap(),
+            edited
+        );
+        assert_eq!(
+            std::fs::read_to_string(root.join("bird.txt")).unwrap(),
+            "new\n"
+        );
+
+        // Changes to a file the commit did not have yet are refused whole.
+        let error = git
+            .mutate(path, request("commit_fixup", Some(&first), &["dog.txt"]))
+            .unwrap_err();
+        assert_eq!(error.code, "fixup_conflict");
+        assert_eq!(git.text(root, &["rev-parse", "HEAD"]).unwrap(), before);
+        assert!(!root.join(".git/index.lock").exists());
+        assert!(git
+            .mutate(path, request("commit_fixup", Some(&target), &[]))
+            .is_err());
+        // So are pushed commits.
+        git.run(root, &["update-ref", "refs/remotes/origin/main", &target])
+            .unwrap();
+        let error = git
+            .mutate(path, request("commit_fixup", Some(&target), &["cat.txt"]))
+            .unwrap_err();
+        assert_eq!(error.code, "already_pushed");
     }
     #[test]
     fn transfers_report_progress_and_a_cancelled_pull_changes_nothing() {

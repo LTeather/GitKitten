@@ -1,16 +1,37 @@
 import { ChoicePicker } from './ChoicePicker';
-import { useEffect, useMemo, useRef, useState, type MouseEvent, type PointerEvent } from 'react';
+import {
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  type MouseEvent,
+  type PointerEvent,
+} from 'react';
 import { ContextMenu, useContextMenu } from './ContextMenu';
-import { Columns2, History, Rows3, ScrollText, X } from 'lucide-react';
+import {
+  ChevronDown,
+  ChevronUp,
+  Columns2,
+  History,
+  Rows3,
+  ScrollText,
+  Search,
+  X,
+} from 'lucide-react';
 import { changeLines, parseDiff, splitDiff, type DiffLine, type LineExclusions } from '../diff';
 import type { Diff, FileChange, FileSelection } from '../types';
 import { LineCounts } from './LineCounts';
 import { highlightDiff, highlightSource } from '../syntax';
-import { SyntaxTokens } from './SyntaxTokens';
+import { SyntaxTokens, type FoundRanges } from './SyntaxTokens';
 import { ImageComparison } from './ImageComparison';
 import { fileStatus } from './FileStatusIcon';
 import { SourcePreview } from './SourcePreview';
 import { displayPath } from '../paths';
+import { useCodeDisplay, WRAP_LIMIT } from '../codeDisplay';
+import { changeBlocks, FIND_LIMIT, findText, step } from '../diffFind';
+import { isTyping, matchesShortcut, shortcutsBlocked } from '../shortcuts';
+import { useMenuActions } from '../appMenu';
 
 /** Hunk and line commit choices, offered for working changes that can be split. */
 export interface HunkChoice {
@@ -52,7 +73,9 @@ export function DiffViewer({
   onBlame,
   onDiscardLines,
 }: Props) {
+  const { size, rowHeight, wrap } = useCodeDisplay();
   const [split, setSplit] = useState(false);
+  const viewer = useRef<HTMLElement>(null);
   const content = useRef<HTMLDivElement>(null);
   const [viewport, setViewport] = useState({ top: 0, height: 800 });
   useEffect(() => {
@@ -87,9 +110,10 @@ export function DiffViewer({
   }, [lines]);
   const rows = useMemo(() => splitDiff(shown), [shown]);
   const rowCount = split ? rows.length : shown.length;
-  const virtual = rowCount > 500;
-  const firstRow = virtual ? Math.max(0, Math.floor(viewport.top / 20) - 10) : 0;
-  const visibleRows = virtual ? Math.ceil(viewport.height / 20) + 20 : rowCount;
+  const wrapping = wrap && rowCount <= WRAP_LIMIT;
+  const virtual = !wrapping && rowCount > 500;
+  const firstRow = virtual ? Math.max(0, Math.floor(viewport.top / rowHeight) - 10) : 0;
+  const visibleRows = virtual ? Math.ceil(viewport.height / rowHeight) + 20 : rowCount;
   // Rows stay in normal flow (a top padding stands in for the rows above) so the
   // diff widens to its longest line and row backgrounds follow horizontal scroll.
   // Every code cell is at least that wide, so virtual rows agree on one width.
@@ -103,7 +127,7 @@ export function DiffViewer({
   );
   const positionRow = (index: number, node: React.ReactNode) =>
     virtual ? (
-      <div className="virtual-diff-row" key={index} style={{ height: 20 }}>
+      <div className="virtual-diff-row" key={index} style={{ height: rowHeight }}>
         {node}
       </div>
     ) : (
@@ -131,8 +155,6 @@ export function DiffViewer({
     lines.filter(isHunkHeader).length === hunkChoice.hunks.length
       ? hunkChoice
       : null;
-  const isChange = (line: DiffLine | null): line is DiffLine =>
-    line?.kind === 'add' || line?.kind === 'remove';
 
   // Dragging down the gutter applies one choice to every line it passes; the
   // lines show the pending choice and it is saved once the pointer is released.
@@ -228,6 +250,7 @@ export function DiffViewer({
       <label
         className={`diff-line header hunk-header ${state === 'none' ? 'excluded' : ''}`}
         key={key}
+        data-row={key}
       >
         <input
           type="checkbox"
@@ -292,6 +315,154 @@ export function DiffViewer({
       },
     ]);
   };
+
+  // Finding text searches the whole diff, including rows that are not rendered.
+  const findInput = useRef<HTMLInputElement>(null);
+  const [finding, setFinding] = useState(false);
+  const [query, setQuery] = useState('');
+  const [match, setMatch] = useState<number | null>(null);
+  const [block, setBlock] = useState<number | null>(null);
+  // The query stays for the next file; where the user was in this one does not.
+  useEffect(() => {
+    setMatch(null);
+    setBlock(null);
+  }, [selection.file.path, selection.source, selection.oid, split]);
+  const untracked = selection.source === 'untracked';
+  const findable = !diff?.image && !diff?.binary;
+  const searched = useMemo(() => {
+    if (!finding || !findable) return [];
+    if (untracked) return (diff?.text ?? '').split('\n');
+    return shown.map((line) => (line.kind === 'header' ? '' : line.text.slice(1)));
+  }, [finding, findable, untracked, diff, shown]);
+  const matches = useMemo(() => findText(searched, query), [searched, query]);
+  const rangesByLine = useMemo(() => {
+    const ranges = new Map<number, FoundRanges['ranges']>();
+    for (const { line, range } of matches) {
+      const list = ranges.get(line);
+      if (list) list.push(range);
+      else ranges.set(line, [range]);
+    }
+    return ranges;
+  }, [matches]);
+  const currentMatch = match === null ? undefined : matches[match];
+  const foundIn = (line: number): FoundRanges | undefined => {
+    const ranges = rangesByLine.get(line);
+    return (
+      ranges && {
+        ranges,
+        current: currentMatch?.line === line ? currentMatch.range : undefined,
+      }
+    );
+  };
+  const lineIndex = useMemo(
+    () => new Map(shown.map((line, index) => [line, index] as const)),
+    [shown],
+  );
+  const foundOn = (line: DiffLine) => foundIn(lineIndex.get(line) ?? -1);
+
+  const blocks = useMemo(
+    () =>
+      changeBlocks(
+        split
+          ? rows.map((row) => isChange(row.left) || isChange(row.right))
+          : shown.map((line) => isChange(line)),
+      ),
+    [split, rows, shown],
+  );
+  const currentBlock = block === null ? undefined : blocks[block];
+  const inBlock = (row: number) =>
+    currentBlock && row >= currentBlock[0] && row < currentBlock[1] ? ' current-change' : '';
+
+  /** Scroll a row into view, with some lines around it. */
+  function showRow(row: number, end = row + 1) {
+    // A new file scrolls in its own container.
+    const scroller =
+      content.current?.querySelector<HTMLElement>('.numbered-source') ?? content.current;
+    if (!scroller) return;
+    const at = (index: number) => {
+      const node = scroller.querySelector(`[data-row="${index}"]`);
+      // Rows outside the window are not there to measure, but all have one height.
+      if (!node) return index * rowHeight;
+      return (
+        node.getBoundingClientRect().top - scroller.getBoundingClientRect().top + scroller.scrollTop
+      );
+    };
+    const top = at(row);
+    const bottom = at(end - 1) + rowHeight;
+    const height = scroller.clientHeight;
+    if (top < scroller.scrollTop + rowHeight || bottom > scroller.scrollTop + height - rowHeight)
+      scroller.scrollTo({ top: Math.max(0, top - height / 3) });
+  }
+  // Runs after the current match is marked; once its row is rendered, the match
+  // itself may still be off to the side.
+  useLayoutEffect(() => {
+    if (!currentMatch) return;
+    const line = shown[currentMatch.line];
+    showRow(
+      split && !untracked
+        ? rows.findIndex((row) => row.left === line || row.right === line)
+        : currentMatch.line,
+    );
+    let frame = requestAnimationFrame(() => {
+      frame = requestAnimationFrame(() =>
+        content.current
+          ?.querySelector('.find-current')
+          ?.scrollIntoView({ block: 'nearest', inline: 'nearest' }),
+      );
+    });
+    return () => cancelAnimationFrame(frame);
+    // A refresh of the same file must not scroll back to the match.
+  }, [match, query]);
+  const stepMatch = (by: 1 | -1) => {
+    if (matches.length) setMatch(step(match, by, matches.length));
+  };
+  function stepBlock(by: 1 | -1) {
+    if (!blocks.length) return;
+    const next = step(block, by, blocks.length);
+    setBlock(next);
+    showRow(...blocks[next]);
+  }
+  function openFind() {
+    // Start from the selected text, like editors do.
+    const selected = getSelection();
+    const text = selected?.toString() ?? '';
+    if (text && !/\n/.test(text) && content.current?.contains(selected!.anchorNode)) {
+      setQuery(text);
+      setMatch(null);
+    }
+    setFinding(true);
+    // Focusing waits for the field to appear, or selects its text if it is there.
+    requestAnimationFrame(() => findInput.current?.select());
+  }
+  function closeFind() {
+    setFinding(false);
+    setMatch(null);
+    content.current?.focus({ preventScroll: true });
+  }
+  useMenuActions({ find: findable && openFind });
+  useEffect(() => {
+    const keydown = (event: KeyboardEvent) => {
+      // A stash shows its diff in a dialog, where only that diff answers.
+      const dialog = viewer.current?.closest('dialog');
+      if (
+        dialog
+          ? document.querySelector('.context-menu') ||
+            [...document.querySelectorAll('dialog[open]')].at(-1) !== dialog
+          : shortcutsBlocked()
+      )
+        return;
+      const typing = isTyping(event) && event.target !== findInput.current;
+      if (findable && matchesShortcut(event, 'find')) openFind();
+      else if (!typing && matchesShortcut(event, 'nextChange')) stepBlock(1);
+      else if (!typing && matchesShortcut(event, 'previousChange')) stepBlock(-1);
+      else return;
+      event.preventDefault();
+    };
+    // Before the app's own handler, for which Find means the history.
+    window.addEventListener('keydown', keydown, true);
+    return () => window.removeEventListener('keydown', keydown, true);
+  });
+
   const sign = (line: DiffLine) => (line.kind === 'add' ? '+' : line.kind === 'remove' ? '−' : ' ');
   const cell = (line: DiffLine | null, side: 'old' | 'new') => (
     <div
@@ -307,6 +478,7 @@ export function DiffViewer({
         {line && (
           <SyntaxTokens
             tokens={tokensByLine.get(line)?.[side === 'old' ? 'old' : 'next'] || [line.text]}
+            found={foundOn(line)}
           />
         )}
       </code>
@@ -314,7 +486,12 @@ export function DiffViewer({
   );
 
   return (
-    <section className="diff-viewer" aria-label="File diff">
+    <section
+      className={`diff-viewer${wrapping ? ' wrap-lines' : ''}`}
+      aria-label="File diff"
+      ref={viewer}
+      style={{ '--code-size': `${size}px`, '--code-line': `${rowHeight}px` } as React.CSSProperties}
+    >
       <div className="diff-heading">
         <div>
           <strong>{displayPath(selection.file.path)}</strong>
@@ -358,6 +535,11 @@ export function DiffViewer({
             </label>
           </div>
         )}
+        {findable && (
+          <button data-tooltip="Find in diff" aria-label="Find in diff" onClick={openFind}>
+            <Search size={16} />
+          </button>
+        )}
         {!diff?.image && (
           <button
             data-tooltip={split ? 'Unified diff' : 'Split diff'}
@@ -389,6 +571,60 @@ export function DiffViewer({
           <X size={18} />
         </button>
       </div>
+      {finding && findable && (
+        <div className="diff-find" role="search">
+          <div className="search-field">
+            <Search size={13} aria-hidden="true" />
+            <input
+              ref={findInput}
+              autoFocus
+              value={query}
+              aria-label="Find in this diff"
+              placeholder="Find in this diff"
+              spellCheck={false}
+              onChange={(event) => {
+                setQuery(event.target.value);
+                setMatch(event.target.value ? 0 : null);
+              }}
+              onKeyDown={(event) => {
+                if (event.nativeEvent.isComposing) return;
+                if (event.key === 'Enter' && !event.ctrlKey && !event.metaKey) {
+                  event.preventDefault();
+                  stepMatch(event.shiftKey ? -1 : 1);
+                } else if (event.key === 'Escape') {
+                  event.preventDefault();
+                  closeFind();
+                }
+              }}
+            />
+          </div>
+          <span className="find-status" role="status">
+            {query &&
+              (matches.length
+                ? `${currentMatch ? `${match! + 1} of ` : ''}${matches.length}${matches.length === FIND_LIMIT ? '+' : ''}${currentMatch ? '' : ' found'}`
+                : diff && 'No matches')}
+          </span>
+          <button
+            aria-label="Previous match"
+            data-tooltip="Previous match"
+            disabled={!matches.length}
+            onClick={() => stepMatch(-1)}
+          >
+            <ChevronUp size={15} />
+          </button>
+          <button
+            aria-label="Next match"
+            data-tooltip="Next match"
+            disabled={!matches.length}
+            onClick={() => stepMatch(1)}
+          >
+            <ChevronDown size={15} />
+          </button>
+          <button aria-label="Close find" onClick={closeFind}>
+            <X size={15} />
+          </button>
+        </div>
+      )}
       {diff?.truncated && (
         <div className="notice">Preview truncated. Use your editor for the complete file.</div>
       )}
@@ -401,6 +637,7 @@ export function DiffViewer({
       <div
         className="diff-content"
         ref={content}
+        tabIndex={-1}
         onScroll={(event) => {
           const top = event.currentTarget.scrollTop;
           setViewport((current) => ({ ...current, top }));
@@ -419,14 +656,22 @@ export function DiffViewer({
         ) : !diff.text ? (
           <div className="empty-state">No text changes to display.</div>
         ) : selection.source === 'untracked' ? (
-          <SourcePreview key={selection.file.path} text={diff.text} tokens={sourceTokens} added />
+          <SourcePreview
+            key={selection.file.path}
+            text={diff.text}
+            tokens={sourceTokens}
+            found={foundIn}
+            added
+          />
         ) : (
           <div
             className={`diff-code${split ? ' split-diff' : ''}`}
             style={
               {
                 '--diff-chars': longestLine,
-                ...(virtual ? { height: rowCount * 20, paddingTop: firstRow * 20 } : {}),
+                ...(virtual
+                  ? { height: rowCount * rowHeight, paddingTop: firstRow * rowHeight }
+                  : {}),
               } as React.CSSProperties
             }
           >
@@ -437,7 +682,11 @@ export function DiffViewer({
                     (row.left &&
                       row.left === row.right &&
                       hunkHeader(row.left, firstRow + offset)) || (
-                      <div className="split-row" key={firstRow + offset}>
+                      <div
+                        className={`split-row${inBlock(firstRow + offset)}`}
+                        key={firstRow + offset}
+                        data-row={firstRow + offset}
+                      >
                         {cell(row.left, 'old')}
                         {cell(row.right, 'new')}
                       </div>
@@ -449,8 +698,9 @@ export function DiffViewer({
                     firstRow + offset,
                     hunkHeader(line, firstRow + offset) || (
                       <div
-                        className={`diff-line ${line.kind} ${excludedLine(line) ? 'excluded' : ''}`}
+                        className={`diff-line ${line.kind} ${excludedLine(line) ? 'excluded' : ''}${inBlock(firstRow + offset)}`}
                         key={firstRow + offset}
+                        data-row={firstRow + offset}
                         onContextMenu={(event) => discardMenu(line, event)}
                       >
                         {lineToggle(line)}
@@ -466,6 +716,7 @@ export function DiffViewer({
                                 line.text,
                               ]
                             }
+                            found={foundOn(line)}
                           />
                         </code>
                       </div>
@@ -481,3 +732,5 @@ export function DiffViewer({
 }
 
 const isHunkHeader = (line: DiffLine) => line.kind === 'header' && line.text.startsWith('@@ ');
+const isChange = (line: DiffLine | null): line is DiffLine =>
+  line?.kind === 'add' || line?.kind === 'remove';

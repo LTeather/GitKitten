@@ -4,6 +4,7 @@ import { Palette } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import type { Appearance } from '../types';
 import { accentPresets, useReducedMotion } from '../appearance';
+import { codeSizes, DEFAULT_CODE_SIZE } from '../codeDisplay';
 import { Monitor, Moon, Sun } from 'lucide-react';
 
 interface Props {
@@ -124,6 +125,34 @@ export function AppearanceSettings({ appearance, onSave, onError }: Props) {
           <small id="accent-help">Use a six-digit hex colour, such as #ad98ff.</small>
         </div>
       )}
+      <div className="appearance-row">
+        <div>
+          <span className="appearance-label">Diff text size</span>
+          <p>Set the size of code in diffs.</p>
+        </div>
+        <ChoicePicker
+          label="Diff text size"
+          value={String(appearance.codeSize ?? DEFAULT_CODE_SIZE)}
+          disabled={busy}
+          choices={codeSizes.map(([size, label]) => ({ value: String(size), label }))}
+          onChange={(size) => void save({ ...appearance, codeSize: Number(size) })}
+        />
+      </div>
+      <label className="appearance-row notification-row motion-row">
+        <span>
+          <span className="appearance-label">Wrap long lines</span>
+          <small>Break long lines in diffs instead of scrolling sideways.</small>
+        </span>
+        <input
+          type="checkbox"
+          role="switch"
+          className="switch"
+          aria-label="Wrap long lines"
+          checked={!!appearance.wrapLines}
+          disabled={busy}
+          onChange={(event) => void save({ ...appearance, wrapLines: event.target.checked })}
+        />
+      </label>
       <label className="appearance-row notification-row motion-row">
         <span>
           <span className="appearance-label">Reduced motion</span>

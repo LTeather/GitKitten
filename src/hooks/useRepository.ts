@@ -14,6 +14,8 @@ export function useRepository(
   reportError: (message: string) => void,
   /** A transfer the user stopped, such as "push". */
   onCancelled: (action: string) => void,
+  /** Offered a failure first; true when it was answered with something better. */
+  onFailure: (request: Mutation, message: string) => boolean,
 ) {
   const [path, setPath] = useState('');
   const [snapshot, setSnapshot] = useState<Snapshot | null>(null);
@@ -153,7 +155,7 @@ export function useRepository(
         return true;
       } catch (error) {
         if (isCancelled(error)) onCancelled(request.action.split('_')[0]);
-        else reportError(errorMessage(error));
+        else if (!onFailure(request, errorMessage(error))) reportError(errorMessage(error));
         return false;
       } finally {
         mutationRunning.current = false;
@@ -161,7 +163,7 @@ export function useRepository(
         await refresh();
       }
     },
-    [refresh, reportError, onCancelled],
+    [refresh, reportError, onCancelled, onFailure],
   );
 
   const close = useCallback(() => {

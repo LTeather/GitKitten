@@ -18,6 +18,7 @@ import type {
   Settings,
   Signing,
   Snapshot,
+  StaleBranches,
   StashDetails,
 } from './types';
 import type { Check, CreatedRepository, GitHubRemote, PullAction } from './github';
@@ -61,6 +62,8 @@ export const api = {
   /** Commits on `reference` that HEAD does not have yet. */
   mergeCount: (path: string, reference: string) =>
     invoke<number>('merge_count', { path, reference }),
+  /** Local branches that were merged or whose remote branch is gone. */
+  staleBranches: (path: string) => invoke<StaleBranches>('stale_branches', { path }),
   mergePreflight: (path: string, target: string) =>
     invoke<MergePreflight>('merge_preflight', { path, target }),
   branchPolicy: (owner: string, repo: string, branch: string) =>

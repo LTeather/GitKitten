@@ -27,6 +27,10 @@ test('working changes fill the main section and closing restores history', async
   await page.getByRole('button', { name: 'Close diff' }).click();
   await expect(page.getByRole('heading', { name: 'Commit history' })).toBeVisible();
   await page.getByRole('button', { name: 'src/Settings.tsx', exact: true }).click();
+  // Find searches an open diff, and the history otherwise.
+  await page.keyboard.press('Control+f');
+  await expect(page.getByRole('textbox', { name: 'Find in this diff' })).toBeFocused();
+  await page.getByRole('button', { name: 'Close diff' }).click();
   await page.keyboard.press('Control+f');
   await expect(page.getByRole('textbox', { name: 'Find a commit' })).toBeFocused();
   await expect(diff).toBeHidden();

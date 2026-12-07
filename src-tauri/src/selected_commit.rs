@@ -1,8 +1,8 @@
 //! Commit checkbox selections without disturbing unchecked staging or the worktree.
-use crate::git::{io_error, AppError, GitService, Result, Snapshot};
+use crate::git::{io_error, validate_oid, AppError, GitService, Result, Snapshot};
 use serde::Deserialize;
 use std::{
-    collections::HashSet,
+    collections::{HashMap, HashSet},
     fs::{self, File, OpenOptions},
     io::Write,
     path::{Path, PathBuf},
@@ -433,23 +433,49 @@ fn partial_patch(
     Ok(Some(patch))
 }
 
-/// The caller already holds GitKitten's per-repository mutation lock.
-pub fn commit(
+/// The chosen changes in a temporary index on top of HEAD, beside a copy of the
+/// real index. The real index stays locked until `finish` replaces it.
+struct Prepared {
+    lock: IndexLock,
+    index: PathBuf,
+    temporary: tempfile::TempDir,
+    /// Literal pathspecs of every chosen file.
+    selected: Vec<String>,
+}
+impl Prepared {
+    fn selected_index(&self) -> PathBuf {
+        self.temporary.path().join("selected-index")
+    }
+    /// HEAD now contains only the chosen files. Update those paths in the saved
+    /// real index, leaving every unchecked index entry at its original contents.
+    fn finish(mut self, git: &GitService, root: &Path) -> Result<()> {
+        let preserved = self.temporary.path().join("preserved-index");
+        let mut reconcile = || -> Result<()> {
+            // With no paths, `reset HEAD --` would reset everything; a message-only
+            // amend changes no file, so the saved index needs no update.
+            if !self.selected.is_empty() {
+                let mut reset = vec!["reset", "--quiet", "HEAD", "--"];
+                reset.extend(self.selected.iter().map(String::as_str));
+                git.run_with_index(root, &reset, Some(&preserved))?;
+            }
+            self.lock.install(&preserved, &self.index)
+        };
+        reconcile().map_err(|error| {
+            let oid = git
+                .text(root, &["rev-parse", "--short", "HEAD"])
+                .unwrap_or_default();
+            AppError::new("commit_index_refresh", format!("Commit {oid} was created, but its index could not be refreshed: {}. Refresh the repository before retrying; do not create the commit again.", error.message))
+        })
+    }
+}
+
+fn prepare(
     git: &GitService,
     root: &Path,
     snapshot: &Snapshot,
-    message: &str,
     paths: &[String],
     exclusions: &[HunkExclusion],
-    amend: bool,
-) -> Result<String> {
-    // Amending may change only the message, so it needs no files.
-    if message.trim().is_empty() || (paths.is_empty() && !amend) {
-        return Err(AppError::new(
-            "invalid_request",
-            "Enter a summary and select at least one file.",
-        ));
-    }
+) -> Result<Prepared> {
     if snapshot.files.iter().any(|file| file.conflicted()) {
         return Err(AppError::new(
             "conflicts",
@@ -508,7 +534,7 @@ pub fn commit(
         root,
         &["rev-parse", "--path-format=absolute", "--git-path", "index"],
     )?);
-    let mut lock = IndexLock::acquire(&index)?;
+    let lock = IndexLock::acquire(&index)?;
     let temporary = tempfile::Builder::new()
         .prefix("gitkitten-commit-")
         .tempdir_in(git_dir)
@@ -550,30 +576,169 @@ pub fn commit(
             Some(&selected_index),
         )?;
     }
+    Ok(Prepared {
+        lock,
+        index,
+        temporary,
+        selected,
+    })
+}
+
+/// The caller already holds GitKitten's per-repository mutation lock.
+pub fn commit(
+    git: &GitService,
+    root: &Path,
+    snapshot: &Snapshot,
+    message: &str,
+    paths: &[String],
+    exclusions: &[HunkExclusion],
+    amend: bool,
+) -> Result<String> {
+    // Amending may change only the message, so it needs no files.
+    if message.trim().is_empty() || (paths.is_empty() && !amend) {
+        return Err(AppError::new(
+            "invalid_request",
+            "Enter a summary and select at least one file.",
+        ));
+    }
+    let prepared = prepare(git, root, snapshot, paths, exclusions)?;
     let mut commit = vec!["-c", "core.editor=true", "commit"];
     if amend {
         commit.push("--amend");
     }
     commit.extend(["-m", message]);
-    let output = git.run_with_index(root, &commit, Some(&selected_index))?;
-
-    // HEAD now contains only the chosen files. Update those paths in the saved
-    // real index, leaving every unchecked index entry at its original contents.
-    let mut reconcile = || -> Result<()> {
-        // With no paths, `reset HEAD --` would reset everything; a message-only
-        // amend changes no file, so the saved index needs no update.
-        if !selected.is_empty() {
-            let mut reset = vec!["reset", "--quiet", "HEAD", "--"];
-            reset.extend(selected.iter().map(String::as_str));
-            git.run_with_index(root, &reset, Some(&preserved_index))?;
-        }
-        lock.install(&preserved_index, &index)
-    };
-    if let Err(error) = reconcile() {
-        let oid = git
-            .text(root, &["rev-parse", "--short", "HEAD"])
-            .unwrap_or_default();
-        return Err(AppError::new("commit_index_refresh", format!("Commit {oid} was created, but its index could not be refreshed: {}. Refresh the repository before retrying; do not create the commit again.", error.message)));
-    }
+    let output = git.run_with_index(root, &commit, Some(&prepared.selected_index()))?;
+    prepared.finish(git, root)?;
     Ok(String::from_utf8_lossy(&output).trim_end().into())
+}
+
+/// Add the chosen changes to `target`, an unpushed commit on the current branch,
+/// as if they had been part of it all along. The change is applied to that commit
+/// and to every later one in temporary indexes, so working files are untouched
+/// and a conflict leaves everything as it was. The caller holds the mutation lock.
+pub fn fixup(
+    git: &GitService,
+    root: &Path,
+    snapshot: &Snapshot,
+    target: &str,
+    paths: &[String],
+    exclusions: &[HunkExclusion],
+) -> Result<String> {
+    validate_oid(target)?;
+    let invalid = |message: &str| AppError::new("invalid_request", message);
+    if paths.is_empty() {
+        return Err(invalid("Select at least one file."));
+    }
+    let branch = git
+        .text(root, &["symbolic-ref", "--quiet", "HEAD"])
+        .map_err(|_| invalid("Check out a branch to change its commits."))?;
+    let head = git.text(root, &["rev-parse", "--verify", "HEAD"])?;
+    if git
+        .run(root, &["merge-base", "--is-ancestor", target, &head])
+        .is_err()
+    {
+        return Err(invalid(
+            "Choose a commit from the current branch's history.",
+        ));
+    }
+    let pushed = git.text(
+        root,
+        &[
+            "for-each-ref",
+            "--contains",
+            target,
+            "--format=%(refname)",
+            "refs/remotes",
+        ],
+    )?;
+    if !pushed.is_empty() {
+        return Err(AppError::new(
+            "already_pushed",
+            "This commit has already been pushed. Commit your changes separately, so everyone keeps the same history.",
+        ));
+    }
+    let prepared = prepare(git, root, snapshot, paths, exclusions)?;
+    let write_tree = |index: &Path| -> Result<String> {
+        let tree = git.run_with_index(root, &["write-tree"], Some(index))?;
+        Ok(String::from_utf8_lossy(&tree).trim().to_owned())
+    };
+    let tree = write_tree(&prepared.selected_index())?;
+    let patch = git.run(
+        root,
+        &[
+            "diff-tree",
+            "-r",
+            "-p",
+            "--binary",
+            "--full-index",
+            "--no-renames",
+            "--no-color",
+            "--no-ext-diff",
+            "--no-textconv",
+            "--src-prefix=a/",
+            "--dst-prefix=b/",
+            &head,
+            &tree,
+        ],
+    )?;
+    if patch.is_empty() {
+        return Err(invalid("The selected files have no changes to add."));
+    }
+    let file = prepared.temporary.path().join("fixup.patch");
+    fs::write(&file, patch).map_err(io_error)?;
+    let file = file.to_string_lossy();
+    let range = format!("{target}..{head}");
+    let later = git.text(
+        root,
+        &[
+            "rev-list",
+            "--topo-order",
+            "--reverse",
+            "--ancestry-path",
+            &range,
+        ],
+    )?;
+    let scratch = prepared.temporary.path().join("fixup-index");
+    let mut rewritten: HashMap<String, String> = HashMap::new();
+    for oid in std::iter::once(target).chain(later.lines()) {
+        // At the tip the result is exactly what was chosen.
+        let changed = if oid == head {
+            tree.clone()
+        } else {
+            git.run_with_index(root, &["read-tree", oid], Some(&scratch))?;
+            git.run_with_index(
+                root,
+                &["apply", "--cached", "--3way", "--whitespace=nowarn", &file],
+                Some(&scratch),
+            )
+            .map_err(|_| {
+                AppError::new(
+                    "fixup_conflict",
+                    format!(
+                        "These changes do not fit into {} because other commits changed the same lines or files. Nothing was changed; commit them separately instead.",
+                        &target[..7]
+                    ),
+                )
+            })?;
+            write_tree(&scratch)?
+        };
+        let copy = git.recommit(root, oid, None, Some(&changed), &rewritten)?;
+        rewritten.insert(oid.to_owned(), copy);
+    }
+    let tip = rewritten
+        .get(&head)
+        .ok_or_else(|| invalid("The branch moved. Refresh and try again."))?;
+    git.run(
+        root,
+        &[
+            "update-ref",
+            "-m",
+            "GitKitten: add changes to a commit",
+            &branch,
+            tip,
+            &head,
+        ],
+    )?;
+    prepared.finish(git, root)?;
+    Ok(String::new())
 }

@@ -2,7 +2,7 @@
 import { mockIPC } from '@tauri-apps/api/mocks';
 import { emit } from '@tauri-apps/api/event';
 import { demoCommits, demoSnapshot } from '../../src/demo';
-import type { Commit, Mutation, Reference, Settings } from '../../src/types';
+import type { Commit, Mutation, Reference, Settings, StaleBranches } from '../../src/types';
 
 const previewSource = `import React from 'react';
 interface Props { title: string }
@@ -131,6 +131,11 @@ const state = {
   /** Ends the held request with a cancelled error. */
   cancelTransfer: null as (() => void) | null,
   submoduleError: null as string | null,
+  /** A plain pull fails because of local changes. */
+  blockedPull: false,
+  staleBranches: { base: 'main', branches: [] } as StaleBranches,
+  dragFiles: (event: 'enter' | 'leave' | 'drop', paths: string[]) =>
+    emit(`tauri://drag-${event}`, { paths, position: { x: 0, y: 0 } }),
   emitProgress: (path: string, phase: string, percent: number) =>
     emit('transfer-progress', { path, progress: { phase, percent, detail: '1 MiB | 2 MiB/s' } }),
   /** What GitHub has about the pull request, read in pages of 100. */
@@ -431,8 +436,20 @@ mockIPC(
       case 'file_action':
         state.fileActions.push({ file: args.file as string, action: args.action as string });
         return;
+      case 'stale_branches':
+        return state.staleBranches;
       case 'mutate':
         state.mutations.push(args.request as Mutation);
+        if (
+          state.blockedPull &&
+          (args.request as Mutation).action === 'pull' &&
+          !(args.request as Mutation).changes
+        )
+          throw {
+            code: 'git_failed',
+            message:
+              'error: Your local changes to the following files would be overwritten by merge:\n\tsrc/Settings.tsx\nPlease commit your changes or stash them before you merge.\nAborting',
+          };
         if (['stash_pop', 'stash_drop'].includes((args.request as Mutation).action)) {
           if (state.mode === 'stash-conflict')
             throw {

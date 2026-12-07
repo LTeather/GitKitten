@@ -1,4 +1,4 @@
-import type { Reference, Snapshot } from './types';
+import { shortRef, type Mutation, type Reference, type Snapshot } from './types';
 
 /**
  * The repository's default branch: the one a remote's HEAD names, otherwise
@@ -33,3 +33,25 @@ export function defaultFirst(
     ...refs.filter((ref) => !names.has(ref.name)),
   ];
 }
+
+/** Branches to switch to: local ones, and remote ones without a local copy. */
+export function switchableBranches(
+  snapshot: Pick<Snapshot, 'defaultBranch' | 'references' | 'remotes'>,
+): Reference[] {
+  const local = snapshot.references.filter((ref) => ref.name.startsWith('refs/heads/'));
+  const names = new Set(local.map((ref) => ref.name.slice('refs/heads/'.length)));
+  const remotes = snapshot.references.filter((ref) => {
+    if (!ref.name.startsWith('refs/remotes/') || ref.name.endsWith('/HEAD')) return false;
+    const remote = snapshot.remotes.find((remote) =>
+      ref.name.startsWith(`refs/remotes/${remote}/`),
+    );
+    return !names.has(remote ? ref.name.slice(`refs/remotes/${remote}/`.length) : '');
+  });
+  return defaultFirst([...local, ...remotes], snapshot);
+}
+
+/** The request that switches to a local or remote branch. */
+export const switchRequest = (ref: Reference): Mutation => ({
+  action: ref.name.startsWith('refs/remotes/') ? 'checkout_remote' : 'checkout',
+  value: ref.name.startsWith('refs/heads/') ? shortRef(ref.name) : ref.name,
+});

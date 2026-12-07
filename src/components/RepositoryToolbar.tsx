@@ -15,6 +15,8 @@ import { lastFetched, recordFetch, syncAction } from '../sync';
 import { SyncCounts } from './SyncCounts';
 import { useMenuActions } from '../appMenu';
 import { matchesShortcut, shortcutsBlocked } from '../shortcuts';
+import { toggleRepositoryPin, usePins } from '../pins';
+import { PinToggle } from './PinToggle';
 import { readDrag, type DragPayload } from '../dragging';
 import { Spinner } from './Spinner';
 import { TransferBar, transferText } from './TransferBar';
@@ -208,13 +210,25 @@ export function RepositoryToolbar({
     // Whether they exist, not their identity: App re-creates them each render.
   }, [hasBrand, hasActions]);
 
-  // Like GitHub Desktop's grouped list: the active repository's workspaces, then
-  // the remaining recent repositories.
+  // Like GitHub Desktop's grouped list: pinned repositories, the active one's
+  // workspaces, then the remaining recent repositories.
+  const pinned = usePins().repositories;
   const active = workspaces.filter((item) => item.paths.includes(snapshot.root));
-  const grouped = new Set(active.flatMap((item) => item.paths));
+  const grouped = new Set([...pinned, ...active.flatMap((item) => item.paths)]);
   const groups = [
-    ...active.map((item) => ({ name: item.name as string | null, paths: item.paths })),
-    { name: null, paths: recentRepositories.filter((path) => !grouped.has(path)) },
+    { key: 'pinned', label: 'Pinned repositories', name: 'Pinned', paths: pinned },
+    ...active.map((item) => ({
+      key: `workspace ${item.name}`,
+      label: `${item.name} workspace`,
+      name: item.name as string | null,
+      paths: item.paths.filter((path) => !pinned.includes(path)),
+    })),
+    {
+      key: 'others',
+      label: 'Other repositories',
+      name: null,
+      paths: recentRepositories.filter((path) => !grouped.has(path)),
+    },
   ].filter((group) => group.paths.length);
 
   return (
@@ -233,36 +247,37 @@ export function RepositoryToolbar({
           <button onClick={onClone}>Clone repository…</button>
           {onWorkspaces && <button onClick={onWorkspaces}>Workspaces…</button>}
           {groups.map((group) => (
-            <div
-              key={group.name ?? ''}
-              className="repository-group"
-              role="group"
-              aria-label={group.name ? `${group.name} workspace` : 'Other repositories'}
-            >
+            <div key={group.key} className="repository-group" role="group" aria-label={group.label}>
               <hr className="menu-divider" />
               <small className="menu-group-label">
                 {group.name ?? (groups.length > 1 ? 'Other repositories' : 'Repositories')}
               </small>
               {group.paths.map((path) => (
-                <button
-                  key={path}
-                  className={`recent-menu-item${path === snapshot.root ? ' current' : ''}`}
-                  aria-current={path === snapshot.root ? 'true' : undefined}
-                  data-tooltip={path}
-                  onClick={() => void onRecent(path)}
-                >
-                  <span>{repositoryName(path)}</span>
-                  {path === snapshot.root ? (
-                    <SyncCounts ahead={snapshot.ahead} behind={snapshot.behind} />
-                  ) : (
-                    remoteStatus[path] && (
-                      <SyncCounts
-                        ahead={remoteStatus[path].ahead}
-                        behind={remoteStatus[path].behind}
-                      />
-                    )
-                  )}
-                </button>
+                <div className="recent-menu-row" key={path}>
+                  <button
+                    className={`recent-menu-item${path === snapshot.root ? ' current' : ''}`}
+                    aria-current={path === snapshot.root ? 'true' : undefined}
+                    data-tooltip={path}
+                    onClick={() => void onRecent(path)}
+                  >
+                    <span>{repositoryName(path)}</span>
+                    {path === snapshot.root ? (
+                      <SyncCounts ahead={snapshot.ahead} behind={snapshot.behind} />
+                    ) : (
+                      remoteStatus[path] && (
+                        <SyncCounts
+                          ahead={remoteStatus[path].ahead}
+                          behind={remoteStatus[path].behind}
+                        />
+                      )
+                    )}
+                  </button>
+                  <PinToggle
+                    name={repositoryName(path)}
+                    pinned={pinned.includes(path)}
+                    onToggle={() => toggleRepositoryPin(path)}
+                  />
+                </div>
               ))}
             </div>
           ))}

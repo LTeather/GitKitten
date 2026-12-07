@@ -593,3 +593,107 @@ describe('sandbox undo, bisect, patches and picks', () => {
     expect(r.tagMessages.get('v1')).toBe('First release');
   });
 });
+
+describe('cleaning up, adding to commits and pulling over changes', () => {
+  const published = (tree?: Tree) => {
+    const r = repo(tree);
+    r.remote = {
+      url: 'https://github.com/kitten/cat.git',
+      refs: new Map(),
+      defaultBranch: 'main',
+    };
+    run(r, 'push', 'origin');
+    return r;
+  };
+
+  it('lists merged and gone branches, deletes several and brings them back', () => {
+    const r = published();
+    const base = r.headOid()!;
+    r.refs.set('refs/heads/merged', base);
+    const squashed = r.store.create({ 'x.txt': 'x\n' }, 'x', [base], me);
+    r.refs.set('refs/heads/squashed', squashed);
+    r.upstreams.set('squashed', 'origin/squashed');
+    r.refs.set('refs/heads/active', r.store.create({ 'y.txt': 'y\n' }, 'y', [base], me));
+    const found = r.staleBranches();
+    expect(found.base).toBe('main');
+    expect(found.branches.map((b) => [b.name, b.merged, b.gone, b.unmerged])).toEqual([
+      ['merged', true, false, 0],
+      ['squashed', false, true, 1],
+    ]);
+    const remove = (branches: { name: string; oid: string }[]) =>
+      r.mutate({ action: 'branches_delete', branches });
+    expect(error(() => remove([{ name: 'merged', oid: squashed }]))).toMatch(/Nothing was deleted/);
+    expect(error(() => remove([]))).toMatch(/at least one/);
+    remove(found.branches);
+    expect(r.staleBranches().branches).toEqual([]);
+    const undo = r.snapshot().undo!;
+    expect(undo.label).toBe('deletion of 2 branches');
+    run(r, 'undo', undo.id);
+    expect(r.refs.get('refs/heads/squashed')).toBe(squashed);
+  });
+
+  it('adds chosen changes to an earlier commit and undoes it', () => {
+    const r = published();
+    const pushed = r.headOid()!;
+    commit(r, 'bird.txt', 'tweet\n', 'target');
+    const target = r.headOid()!;
+    commit(r, 'dog.txt', 'bark\n', 'later');
+    const before = r.headOid()!;
+    r.worktree['cat.txt'] = file(30, { 3: 'chosen' });
+    r.worktree['dog.txt'] = 'howl\n';
+    run(r, 'commit_fixup', target, ['cat.txt']);
+    const [later, changed, base] = r.history(5).map((item) => r.store.get(item.oid));
+    expect([later, changed].map((c) => c.message.trim())).toEqual(['later', 'target']);
+    expect(changed.tree['cat.txt']).toBe(file(30, { 3: 'chosen' }));
+    expect(later.tree['dog.txt']).toBe('bark\n');
+    expect(base.oid).toBe(pushed);
+    expect(r.status().map((f) => f.path)).toEqual(['dog.txt']);
+    run(r, 'undo', r.snapshot().undo!.id);
+    expect(r.headOid()).toBe(before);
+    expect(r.status().map((f) => f.path)).toEqual(['cat.txt', 'dog.txt']);
+    // Later commits changed that file, and the first commit is pushed.
+    expect(error(() => run(r, 'commit_fixup', target, ['dog.txt']))).toMatch(/do not fit/);
+    expect(error(() => run(r, 'commit_fixup', pushed, ['cat.txt']))).toMatch(/already been pushed/);
+    expect(r.headOid()).toBe(before);
+  });
+
+  it('pulls with changes put aside and back, keeping the stash on a conflict', () => {
+    const pull = (ours: Record<number, string>) => {
+      const r = published();
+      const tip = r.headOid()!;
+      r.remote!.refs.set(
+        'main',
+        r.store.create(
+          { ...r.store.get(tip).tree, 'cat.txt': file(30, { 1: 'theirs' }) },
+          'theirs',
+          [tip],
+          me,
+        ),
+      );
+      r.worktree['cat.txt'] = file(30, ours);
+      expect(error(() => run(r, 'pull'))).toMatch(/overwritten by merge/);
+      return { r, go: () => r.mutate({ action: 'pull', changes: 'move' }) };
+    };
+    const clean = pull({ 28: 'ours' });
+    clean.go();
+    expect(clean.r.worktree['cat.txt']).toBe(file(30, { 1: 'theirs', 28: 'ours' }));
+    expect(clean.r.status().map((f) => f.index + f.worktree)).toEqual([' M']);
+    expect(clean.r.stashes).toEqual([]);
+
+    const conflicted = pull({ 1: 'ours' });
+    expect(error(conflicted.go)).toMatch(/Pulled, but some of your changes conflict/);
+    expect(conflicted.r.worktree['cat.txt']).toContain('<<<<<<<');
+    expect(conflicted.r.stashes).toHaveLength(1);
+
+    // A pull that cannot happen leaves everything in place.
+    const { r } = pull({ 28: 'ours' });
+    const mine = r.worktree['cat.txt'];
+    r.worktree['dog.txt'] = 'bark\n';
+    run(r, 'commit_selected', 'diverge', ['dog.txt']);
+    expect(error(() => r.mutate({ action: 'pull_ff_only', changes: 'move' }))).toMatch(
+      /Not possible to fast-forward/,
+    );
+    expect(r.worktree['cat.txt']).toBe(mine);
+    expect(r.stashes).toEqual([]);
+  });
+});

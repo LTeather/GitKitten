@@ -23,8 +23,10 @@ const FILE: &[Item] = &[
     ("open", "Add Local Repository…", "Cmd+O"),
     ("clone", "Clone Repository…", "Cmd+Shift+O"),
 ];
-const EDIT: &[Item] = &[("find", "Find in History", "Cmd+F")];
+const EDIT: &[Item] = &[("find", "Find…", "Cmd+F")];
 const VIEW: &[Item] = &[
+    ("palette", "Command Palette…", "Cmd+K"),
+    LINE,
     ("changes", "Changes", "Cmd+1"),
     ("history", "History", "Cmd+2"),
     ("branches", "Branches", "Cmd+3"),
@@ -57,6 +59,7 @@ const BRANCH: &[Item] = &[
     LINE,
     ("stash", "Stash All Changes…", "Cmd+Shift+S"),
     ("merge", "Merge into Current Branch…", "Cmd+Shift+M"),
+    ("cleanup_branches", "Clean Up Branches…", ""),
     LINE,
     ("create_pull", "Create Pull Request…", ""),
 ];

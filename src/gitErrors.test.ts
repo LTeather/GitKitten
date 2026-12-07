@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { describeError, tidyGitOutput } from './gitErrors';
+import { blockedByChanges, describeError, tidyGitOutput } from './gitErrors';
 
 describe('describeError', () => {
   it('explains a push rejected for missing remote commits', () => {
@@ -50,4 +50,17 @@ describe('describeError', () => {
 
 it('tidyGitOutput falls back to the raw text when nothing is left', () => {
   expect(tidyGitOutput('hint: only a hint')).toBe('hint: only a hint');
+});
+
+it('recognises pulls stopped by uncommitted changes to tracked files', () => {
+  for (const text of [
+    'error: Your local changes to the following files would be overwritten by merge:\n\tcat.txt',
+    'error: cannot pull with rebase: You have unstaged changes.',
+    'error: cannot rebase: You have unstaged changes.',
+    'error: cannot pull with rebase: Your index contains uncommitted changes.',
+  ])
+    expect(blockedByChanges(text)).toBe(true);
+  // Stashing would not help with these, or they are something else.
+  expect(blockedByChanges('CONFLICT (content): Merge conflict in cat.txt')).toBe(false);
+  expect(blockedByChanges('fatal: Not possible to fast-forward, aborting.')).toBe(false);
 });

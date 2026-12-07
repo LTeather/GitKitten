@@ -6,7 +6,8 @@ export const trashName = () =>
     ? 'Recycle Bin'
     : 'Trash';
 const trashNote = () => `The previous versions are in the ${trashName()}.`;
-const plural = (count: number, word: string) => `${count} ${word}${count === 1 ? '' : 's'}`;
+const plural = (count: number, word: string, many = `${word}s`) =>
+  `${count} ${count === 1 ? word : many}`;
 const files = (request: Mutation) => plural(request.paths?.length ?? 0, 'file');
 const short = (value = '') =>
   /^[0-9a-f]{40}$/i.test(value)
@@ -34,6 +35,10 @@ export function mutationSuccess(request: Mutation): string | null {
       return value ? `Switched to ${value}.` : 'Switched branch.';
     case 'branch_rename':
       return `Renamed ${value} to ${request.target}.`;
+    case 'commit_fixup':
+      return `Added your changes to ${value}.`;
+    case 'branches_delete':
+      return `Deleted ${plural(request.branches?.length ?? 0, 'branch', 'branches')}.`;
     case 'branch_delete':
       return `Deleted branch ${value}.`;
     case 'remote_branch_delete':
@@ -68,7 +73,9 @@ export function mutationSuccess(request: Mutation): string | null {
       return 'Fetched from remote.';
     case 'pull':
     case 'pull_ff_only':
-      return 'Pulled latest changes.';
+      return request.changes
+        ? 'Pulled latest changes and put yours back.'
+        : 'Pulled latest changes.';
     case 'push':
       return request.tags?.length
         ? `Pushed to remote with ${request.tags.length === 1 ? 'tag' : 'tags'} ${request.tags.join(', ')}.`
