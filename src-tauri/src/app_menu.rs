@@ -8,6 +8,9 @@ use tauri::{
     AppHandle, Runtime,
 };
 
+/// Quitting asks first while Git is working, unlike the system's own item.
+pub const QUIT: &str = "quit";
+
 /// An action's ID (see `src/appMenu.ts`), label and keys; an empty ID separates.
 type Item = (&'static str, &'static str, &'static str);
 const LINE: Item = ("", "", "");
@@ -114,7 +117,11 @@ pub fn build<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<Menu<R>> {
         .hide_others()
         .show_all()
         .separator()
-        .quit()
+        .item(
+            &MenuItemBuilder::with_id(QUIT, format!("Quit {}", package.name))
+                .accelerator("Cmd+Q")
+                .build(app)?,
+        )
         .build()?;
     // The standard editing items are what make ⌘C and ⌘V work in text fields.
     let edit = submenu("Edit")

@@ -15,6 +15,9 @@ export interface Check {
   name: string;
   state: 'success' | 'failure' | 'pending' | 'neutral' | 'skipped';
   url: string | null;
+  /** When it ran; commit statuses do not say. */
+  started_at?: string | null;
+  completed_at?: string | null;
 }
 /** Overall CI state: any failure, else anything running, else success. */
 export function checksSummary(checks: Check[]): Check['state'] | null {
@@ -38,6 +41,10 @@ export interface GitHubRepository {
   allow_rebase_merge?: boolean;
 }
 
+export interface GitHubUser {
+  login: string;
+  avatar_url?: string | null;
+}
 export interface PullRequest {
   number: number;
   title: string;
@@ -59,7 +66,7 @@ export interface PullRequest {
   /** `repo` is null when the fork it came from was deleted. */
   head: { ref: string; sha?: string; repo?: { full_name: string } | null };
   base?: { ref: string };
-  user: { login: string };
+  user: GitHubUser;
   updated_at: string;
 }
 
@@ -120,7 +127,7 @@ export interface PullRequestFile {
 /** Someone's review: an approval, a request for changes, or only a comment. */
 export interface PullRequestReview {
   id: number;
-  user: { login: string } | null;
+  user: GitHubUser | null;
   body: string | null;
   state: string;
   /** Missing while the review is a draft. */
@@ -136,6 +143,7 @@ export const reviewNotes: Record<string, string> = {
 export interface ConversationItem {
   key: string;
   author: string;
+  avatarUrl?: string | null;
   at: string;
   body: string;
   /** The review's state; null for an ordinary comment. */
@@ -146,7 +154,7 @@ export function conversation(
   reviews: PullRequestReview[],
   comments: {
     id: number;
-    user: { login: string } | null;
+    user: GitHubUser | null;
     body: string;
     created_at: string;
   }[],
@@ -163,6 +171,7 @@ export function conversation(
       .map((review) => ({
         key: `review-${review.id}`,
         author: review.user?.login ?? 'ghost',
+        avatarUrl: review.user?.avatar_url,
         at: review.submitted_at!,
         body: review.body ?? '',
         review: review.state,
@@ -170,6 +179,7 @@ export function conversation(
     ...comments.map((comment) => ({
       key: `comment-${comment.id}`,
       author: comment.user?.login ?? 'ghost',
+      avatarUrl: comment.user?.avatar_url,
       at: comment.created_at,
       body: comment.body,
       review: null,
@@ -197,7 +207,7 @@ export interface PullRequestComment {
   line: number | null;
   side: 'LEFT' | 'RIGHT';
   in_reply_to_id?: number;
-  user: { login: string };
+  user: GitHubUser;
   created_at: string;
 }
 /** Comments grouped into threads: each root comment followed by its replies. */

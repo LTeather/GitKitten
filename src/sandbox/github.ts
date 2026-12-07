@@ -1,5 +1,6 @@
 // A simulated GitHub for the browser sandbox: repositories, pull requests,
 // reviews and merges, answering with the REST shapes the app reads.
+import { gitignores, licenses } from './templates';
 import type {
   Check,
   CreatedRepository,
@@ -139,6 +140,16 @@ export const failingLog = (job: string, output: string[]) =>
     'Cleaning up orphan processes',
   ]);
 
+/** GitHub's colours for the sample labels. */
+const labelColors: Record<string, string> = {
+  bug: 'd73a4a',
+  board: '5319e7',
+  documentation: '0075ca',
+  enhancement: 'a2eeef',
+  'good first issue': '7057ff',
+};
+const labelled = (name: string) => ({ name, color: labelColors[name] ?? 'ededed' });
+
 export class GitHubServer {
   repos = new Map<string, ServerRepo>();
 
@@ -240,6 +251,9 @@ export class GitHubServer {
             ssh_url: `git@github.com:${repo.key}.git`,
             description: repo.description,
           }));
+    if (resource === 'gitignores') return Object.keys(gitignores);
+    if (resource === 'licenses')
+      return Object.entries(licenses).map(([key, { name }]) => ({ key, name }));
     const repo = this.repo(owner, name);
     switch (resource) {
       case 'repo':
@@ -250,7 +264,7 @@ export class GitHubServer {
           allow_rebase_merge: true,
         };
       case 'labels':
-        return page > 1 ? [] : (repo.labels ?? []).map((label) => ({ name: label }));
+        return page > 1 ? [] : (repo.labels ?? []).map(labelled);
       case 'assignees':
         return page > 1 ? [] : (repo.people ?? [this.viewer.login]).map((login) => ({ login }));
       case 'pulls':
@@ -374,7 +388,7 @@ export class GitHubServer {
       state: issue.state,
       state_reason: issue.reason,
       user: { login: issue.user },
-      labels: issue.labels.map((label) => ({ name: label })),
+      labels: issue.labels.map(labelled),
       assignees: (issue.assignees ?? []).map((login) => ({ login })),
       comments: issue.comments.length,
       updated_at: new Date(issue.updated).toISOString(),
@@ -419,12 +433,27 @@ export class GitHubServer {
       (repo.issues ??= []).push(issue);
       return this.issue(repo, issue);
     }
+    const pull = repo.pulls.find((pull) => pull.number === request.number);
+    if (pull && request.action === 'comment') {
+      // Like GitHub, pull requests take comments as issues do, even once closed.
+      if (!request.body.trim()) rejected('Validation Failed: body is missing', 422);
+      const discussion = (pull.discussion ??= []);
+      const comment: IssueComment = {
+        id: now + discussion.length,
+        body: request.body,
+        user: { login: this.viewer.login },
+        created_at: new Date(now).toISOString(),
+      };
+      discussion.push(comment);
+      pull.updated = now;
+      return { ...comment };
+    }
     const issue = this.findIssue(repo, request.number);
     issue.updated = now;
     if (request.action === 'label') {
       if (request.remove) issue.labels = issue.labels.filter((label) => label !== request.label);
       else if (!issue.labels.includes(request.label)) issue.labels.push(request.label);
-      return issue.labels.map((label) => ({ name: label }));
+      return issue.labels.map(labelled);
     }
     if (request.action === 'assign') {
       const others = (issue.assignees ?? []).filter((login) => login !== request.login);
@@ -593,7 +622,12 @@ export class GitHubServer {
 
   checks(owner: string, name: string, sha: string): Check[] {
     if (!/^[0-9a-f]{40}$/.test(sha)) fail('Expected a full commit object ID', 'invalid_oid');
-    return (this.repo(owner, name).checks?.get(sha) ?? []).map((check) => ({ ...check }));
+    const repo = this.repo(owner, name);
+    const jobs = repo.runs?.find((run) => run.sha === sha)?.jobs;
+    return (repo.checks?.get(sha) ?? []).map((check) => {
+      const job = jobs?.find((job) => job.name === check.name);
+      return { ...check, started_at: job?.started_at, completed_at: job?.completed_at };
+    });
   }
 
   createRepository(name: string, description: string, isPrivate: boolean): CreatedRepository {

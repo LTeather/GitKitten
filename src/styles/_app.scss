@@ -18,11 +18,11 @@
 .brand {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: 6px;
 }
 .brand img {
-  width: 33px;
-  height: 33px;
+  width: 38px;
+  height: 38px;
   object-fit: contain;
 }
 .brand > span:first-of-type {
@@ -38,9 +38,12 @@
 .toolbar-brand {
   padding: 0 18px;
 }
+.toolbar-brand .brand {
+  gap: 6px;
+}
 .toolbar-brand .brand img {
-  width: 34px;
-  height: 34px;
+  width: 39px;
+  height: 39px;
 }
 /* When space runs short the name goes first, leaving the cat. */
 .toolbar-brand.icon-only .brand > span {
@@ -1020,7 +1023,7 @@ summary::-webkit-details-marker {
   font-size: 18px;
   line-height: 1.5;
   color: var(--tone-e1e7ef);
-  margin: 8px 0 12px;
+  margin: 0 0 12px;
   font-weight: 550;
 }
 .author-card {
@@ -1936,25 +1939,97 @@ summary::-webkit-details-marker {
   font-size: 10px;
   margin: 9px 0;
 }
-.github-card > button:not(.pr-title) {
-  color: var(--accent);
-  border: 1px solid var(--accent);
-  font-size: 10px;
-}
 .pr-title {
   text-align: left;
   justify-content: flex-start;
   padding: 0;
-  align-items: flex-start;
-  color: var(--accent);
+  min-width: 0;
+  color: var(--tone-e1e7ef);
+}
+.pr-title:hover:not(:disabled) {
+  background: transparent;
 }
 .pr-title strong {
   font-weight: 550;
   font-size: 12px;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+.item-card {
+  margin: 8px 12px;
+  padding: 0;
+  overflow: hidden;
+  transition: border-color var(--motion-fast);
+}
+.item-header {
+  display: grid;
+  grid-template-columns: 15px minmax(0, 1fr) 14px;
+  column-gap: 9px;
+  row-gap: 3px;
+  align-items: start;
+  padding: 10px 12px;
+  cursor: pointer;
+}
+.item-card:not(.expanded):hover {
+  border-color: var(--tone-4f5d72);
+}
+.item-icon {
+  display: inline-flex;
+  padding-top: 1px;
+}
+.item-chevron {
+  margin-top: 2px;
+  color: var(--tone-7c8aa1);
+  transition: transform var(--motion-base);
+}
+.item-card.expanded .item-chevron {
+  transform: rotate(90deg);
+}
+.github-card .item-meta {
+  grid-column: 2 / -1;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin: 0;
   line-height: 1.5;
 }
-.pr-title > svg {
-  margin-top: 2px;
+.item-meta > span:first-child {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.item-meta > span:nth-child(2) {
+  flex-shrink: 0;
+}
+.item-header > .issue-labels {
+  grid-column: 2 / -1;
+  margin-top: 4px;
+}
+.state-icon.open {
+  color: var(--tone-8cc6a9);
+}
+.state-icon.draft {
+  color: var(--tone-9aa7bb);
+}
+.state-icon.merged {
+  color: var(--accent);
+}
+.state-icon.closed {
+  color: var(--tone-d6909d);
+}
+.user-avatar {
+  display: inline-flex;
+  flex-shrink: 0;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  object-fit: cover;
+  font-size: 10px;
+  font-weight: 600;
+  color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 18%, transparent);
 }
 .pr-body {
   white-space: pre-wrap;
@@ -1974,16 +2049,6 @@ summary::-webkit-details-marker {
   padding: 12px;
   font-size: 10px;
   color: var(--tone-8193ad);
-}
-.transport-picker {
-  padding: 10px 16px 0;
-  color: var(--tone-8da0ba);
-  font-size: 10px;
-}
-.transport-picker select {
-  margin-left: 7px;
-  padding: 4px;
-  font-size: 10px;
 }
 ::-webkit-scrollbar {
   width: 7px;
@@ -2192,10 +2257,22 @@ input[type='checkbox']:disabled {
   font-size: 11px;
   padding: 9px 10px;
 }
+.summary-field {
+  position: relative;
+  display: flex;
+  flex: 1;
+  min-width: 0;
+}
+.summary-field:has(.summary-length) input {
+  padding-right: 30px;
+}
 .summary-length {
-  flex-shrink: 0;
-  font-size: 10px;
-  font-variant-numeric: tabular-nums;
+  position: absolute;
+  top: 50%;
+  right: 4px;
+  display: inline-flex;
+  padding: 5px;
+  transform: translateY(-50%);
   color: var(--tone-8d9db6);
 }
 .summary-length.long {
@@ -2985,7 +3062,6 @@ span.line-toggle {
   border-color: var(--accent);
 }
 .pr-detail {
-  margin: 10px -14px -4px;
   border-top: 1px solid var(--line);
 }
 .pr-detail > .notice,
@@ -3000,7 +3076,6 @@ span.line-toggle {
 .pr-meta {
   display: flex;
   align-items: center;
-  flex-wrap: wrap;
   gap: 6px;
   padding: 10px 14px 0;
   font-size: 10px;
@@ -3009,8 +3084,26 @@ span.line-toggle {
 .pr-meta button {
   padding: 4px;
 }
-.pr-meta code + button {
-  margin-left: auto;
+.pr-branches {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+}
+.pr-branches code {
+  min-width: 0;
+  padding: 2px 6px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  border-radius: 4px;
+  color: var(--tone-b7c2d3);
+  background: var(--hover-08);
+}
+.pr-branches code:last-child {
+  flex-shrink: 0;
+  max-width: 45%;
 }
 .pr-state {
   padding: 2px 7px;
@@ -3037,11 +3130,20 @@ span.line-toggle {
   padding: 0 14px;
 }
 .pr-detail .section-heading {
-  display: flex;
-  align-items: center;
+  justify-content: flex-start;
   gap: 6px;
-  padding: 10px 14px 6px;
+  margin-top: 4px;
+  padding: 9px 14px 6px;
   border-top: 1px solid var(--line);
+  color: var(--tone-c9d3e2);
+  font-size: 11px;
+  letter-spacing: 0;
+}
+.pr-detail .section-heading b {
+  min-width: 18px;
+  margin-left: 0;
+  padding: 1px 5px;
+  font-size: 10px;
 }
 .pr-stats {
   margin-left: auto;
@@ -3087,8 +3189,34 @@ span.line-toggle {
   gap: 8px;
   padding: 0 14px 12px;
 }
-.pr-section .primary {
-  align-self: flex-start;
+.pr-detail .pr-section > .primary {
+  width: 100%;
+  justify-content: center;
+}
+.review-actions button {
+  flex: 1 1 auto;
+}
+/* What a button does, in colour: go ahead, take care, stop, or anything else. */
+.tint-green {
+  --tint: var(--tone-8cc6a9);
+}
+.tint-amber {
+  --tint: var(--tone-d4b481);
+}
+.tint-red {
+  --tint: var(--tone-d6909d);
+}
+.tint-accent {
+  --tint: var(--accent);
+}
+.pr-detail .button-row button[class*='tint-'] {
+  color: var(--tint);
+  border-color: color-mix(in srgb, var(--tint) 45%, transparent);
+  background: color-mix(in srgb, var(--tint) 11%, transparent);
+}
+.pr-detail .button-row button[class*='tint-']:hover:not(:disabled) {
+  border-color: var(--tint);
+  background: color-mix(in srgb, var(--tint) 20%, transparent);
 }
 .pr-blocker {
   color: var(--tone-d3ba87) !important;
@@ -3098,8 +3226,15 @@ span.line-toggle {
   line-height: 1.6;
 }
 .pr-actions {
-  padding: 10px 14px 4px;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(130px, 1fr));
+  gap: 6px;
+  padding: 10px 14px 12px;
   border-top: 1px solid var(--line);
+}
+/* A button left alone on the last of two columns' rows fills it. */
+.pr-actions button:last-child:nth-child(odd) {
+  grid-column: 1 / -1;
 }
 
 .app-tooltip {
@@ -3822,6 +3957,44 @@ button.blame-commit:hover {
 .co-author-toggle.active {
   color: var(--accent);
 }
+.skip-hooks {
+  margin: 8px 0 0;
+  font-size: 11px;
+  line-height: 1.5;
+  color: var(--tone-d3ba87);
+}
+/* Issues after # and people after @, under the field being typed in. */
+.suggestions {
+  z-index: 1000;
+  margin: 0;
+  padding: 4px;
+  list-style: none;
+  border: 1px solid var(--tone-303b4e);
+  border-radius: 7px;
+  background: var(--raised);
+  box-shadow: 0 10px 30px var(--shadow-popover);
+  font-size: 11px;
+}
+.suggestions li {
+  display: flex;
+  gap: 8px;
+  padding: 6px 8px;
+  border-radius: 4px;
+  cursor: pointer;
+}
+.suggestions li[aria-selected='true'] {
+  background: color-mix(in srgb, var(--accent) 16%, transparent);
+}
+.suggestions strong {
+  flex-shrink: 0;
+  font-weight: 600;
+}
+.suggestions span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--tone-a8b6cb);
+}
 /* Outranks the composer's small-caps label rule. */
 .commit-composer label.co-authors {
   display: flex;
@@ -4329,6 +4502,38 @@ button.blame-commit:hover {
   width: auto;
 }
 
+.new-repository-parent {
+  display: flex;
+  gap: 8px;
+}
+.new-repository-parent input {
+  flex: 1;
+  min-width: 0;
+}
+.new-repository-parent button {
+  flex-shrink: 0;
+  border: 1px solid var(--tone-303b4e);
+}
+.new-repository-templates {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px;
+  margin-top: 8px;
+}
+.new-repository-templates > div {
+  display: grid;
+  gap: 8px;
+  min-width: 0;
+}
+.new-repository-templates .choice-picker,
+.new-repository-templates .appearance-trigger {
+  width: 100%;
+  min-width: 0;
+}
+.new-repository-dialog code {
+  overflow-wrap: anywhere;
+}
+
 /* Files over GitHub's size limits, before committing them. */
 .large-file-warning {
   margin-bottom: 8px;
@@ -4349,17 +4554,17 @@ button.blame-commit:hover {
   font-weight: 500;
 }
 .check-summary.success,
-.pr-checks .success svg,
+.pr-checks .success > svg,
 .review-note.approved {
   color: var(--tone-8cc6a9);
 }
 .check-summary.failure,
-.pr-checks .failure svg,
+.pr-checks .failure > svg,
 .review-note.changes_requested {
   color: var(--tone-d6909d);
 }
 .check-summary.pending,
-.pr-checks .pending svg {
+.pr-checks .pending > svg {
   color: var(--tone-d4b481);
 }
 .pr-checks {
@@ -4374,9 +4579,10 @@ button.blame-commit:hover {
   display: flex;
   align-items: center;
   gap: 7px;
-  padding: 3px 4px;
+  min-height: 24px;
+  padding: 0 14px;
 }
-.pr-checks svg {
+.pr-checks li > svg {
   flex-shrink: 0;
   color: var(--tone-7c8aa1);
 }
@@ -4388,6 +4594,7 @@ button.blame-commit:hover {
   white-space: nowrap;
 }
 .check-link {
+  margin-right: -4px;
   padding: 2px 4px;
 }
 
@@ -4615,8 +4822,6 @@ button.blame-commit:hover {
   display: inline-flex;
   align-items: center;
   gap: 3px;
-  margin-left: 8px;
-  vertical-align: middle;
 }
 .issue-labels {
   display: flex;
@@ -4632,16 +4837,47 @@ button.blame-commit:hover {
   border: 1px solid var(--line);
   border-radius: 10px;
   color: var(--tone-9aa7bb);
+  overflow-wrap: anywhere;
+}
+/* A label's own colour, mixed with the text so that it reads in every theme. */
+.issue-labels li.coloured {
+  border-color: color-mix(in srgb, var(--label) 45%, transparent);
+  color: color-mix(in srgb, var(--label) 30%, var(--tone-e1e7ef));
+  background: color-mix(in srgb, var(--label) 16%, transparent);
 }
 .issue-comment {
-  padding: 0 14px 4px;
+  display: flex;
+  gap: 8px;
+  padding: 0 14px 10px;
 }
-.issue-comment small {
-  margin-top: 4px;
+.comment-box {
+  flex: 1;
+  min-width: 0;
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  overflow: hidden;
+}
+.comment-head {
+  padding: 5px 9px;
+  font-size: 10px;
+  line-height: 1.5;
   color: var(--tone-8d9db6);
+  background: var(--hover-08);
 }
-.pr-standing {
-  padding: 0 10px;
+.comment-head strong {
+  color: var(--tone-e1e7ef);
+  font-weight: 600;
+}
+.comment-box .markdown {
+  padding: 2px 9px;
+}
+/* Only something done, such as approving, without a message. */
+.issue-comment.event .comment-box {
+  border-color: transparent;
+}
+.issue-comment.event .comment-head {
+  padding-inline: 0;
+  background: transparent;
 }
 .pr-more {
   padding: 8px 14px;
@@ -4665,15 +4901,28 @@ button.blame-commit:hover {
   flex-shrink: 0;
   color: var(--tone-7c8aa1);
 }
-.pr-title > .run-state {
-  margin-top: 2px;
+.run-label,
+.issue-toolbar > span,
+.job-time {
+  font-size: 10px;
+  color: var(--tone-8d9db6);
 }
+.issue-toolbar > span {
+  font-size: 11px;
+}
+.job-time {
+  flex-shrink: 0;
+  font-variant-numeric: tabular-nums;
+}
+.run-label.success,
 .run-state.success {
   color: var(--tone-8cc6a9);
 }
+.run-label.failure,
 .run-state.failure {
   color: var(--tone-d6909d);
 }
+.run-label.pending,
 .run-state.pending {
   color: var(--tone-d4b481);
 }
@@ -4683,7 +4932,7 @@ button.blame-commit:hover {
 }
 .run-jobs {
   margin: 0;
-  padding: 0 10px 10px 14px;
+  padding: 0 14px 10px;
   list-style: none;
   font-size: 11px;
 }
@@ -4810,6 +5059,57 @@ button.blame-commit:hover {
   gap: 3px;
   font-size: 10px;
   color: var(--tone-7c8aa1);
+}
+.author-card > div {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.commit-checks {
+  flex-shrink: 0;
+  gap: 7px;
+  margin-left: auto;
+  padding: 5px 8px;
+  text-align: left;
+  border: 1px solid color-mix(in srgb, var(--tint) 40%, transparent);
+  background: color-mix(in srgb, var(--tint) 10%, transparent);
+  color: var(--tint);
+
+  &:hover:not(:disabled) {
+    color: var(--tint);
+    background: color-mix(in srgb, var(--tint) 18%, transparent);
+  }
+  &.success {
+    --tint: var(--tone-8cc6a9);
+  }
+  &.failure {
+    --tint: var(--tone-d6909d);
+  }
+  &.pending {
+    --tint: var(--tone-d4b481);
+  }
+  strong,
+  small {
+    display: block;
+    line-height: 1.35;
+  }
+  small {
+    color: var(--tone-a8b6cb);
+  }
+  > svg:last-child {
+    transition: transform var(--motion-base);
+  }
+  &[aria-expanded='true'] > svg:last-child {
+    transform: rotate(180deg);
+  }
+}
+.commit-info > .pr-checks {
+  margin: 10px 0 0;
+  padding: 5px 0;
+  border: 1px solid var(--line);
+  border-radius: 7px;
+}
+.commit-info > .pr-checks li {
+  padding: 0 10px;
 }
 .checks-badge.success {
   color: var(--tone-8cc6a9);

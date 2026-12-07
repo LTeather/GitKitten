@@ -7,7 +7,17 @@ import { inSandbox } from '../sandbox/flag';
 import { ContextMenu, useContextMenu, type MenuItem } from './ContextMenu';
 import { SleepingKitten } from './SleepingKitten';
 import { FileIcon } from './FileIcon';
-import { Archive, Check, Search, UserPlus, Wrench } from 'lucide-react';
+import { SuggestField } from './SuggestField';
+import {
+  Archive,
+  Check,
+  Info,
+  Search,
+  ShieldOff,
+  TriangleAlert,
+  UserPlus,
+  Wrench,
+} from 'lucide-react';
 import { FileStatusIcon } from './FileStatusIcon';
 import { LineCounts } from './LineCounts';
 import { trashName } from '../notifications';
@@ -130,6 +140,8 @@ export function ChangesPanel({
   // Amending can change just the message, so it needs no files.
   const [largeWarning, setLargeWarning] = useState<{ path: string; size: number }[] | null>(null);
   /** Commit the chosen files, first warning about files GitHub may refuse. */
+  // For one commit only, so it is never remembered.
+  const [skipHooks, setSkipHooks] = useState(false);
   function commitNow(confirmedLarge: boolean) {
     if (!ready) return;
     const chosen = chosenChanges(snapshot.files, selection);
@@ -153,13 +165,21 @@ ${description.trimEnd()}`
       value,
       ...chosen,
       ...(amending ? { amend: true, base: amending.oid } : {}),
+      ...(skipHooks ? { skipHooks } : {}),
     }).then((success) => {
       if (success) {
         onDraft(emptyDraft);
+        setSkipHooks(false);
         if (amending) onCancelAmend?.();
       }
     });
   }
+  const lengthNote =
+    summary.length > SUMMARY_LIMIT
+      ? `This summary is ${summary.length} characters long. GitHub cuts it off after ${SUMMARY_LIMIT}, so put the rest in the description.`
+      : summary.length > SUMMARY_HINT
+        ? `This summary is ${summary.length} characters long. Summaries of up to ${SUMMARY_HINT} are easier to read, and GitHub shows the first ${SUMMARY_LIMIT}.`
+        : '';
   const ready =
     !coAuthorList.invalid.length &&
     !busy &&
@@ -679,38 +699,46 @@ ${description.trimEnd()}`
               onError={() => setFailedAvatar(avatarUrl)}
             />
           )}
-          <input
-            aria-label="Commit summary"
-            placeholder="Summary (required)"
-            value={summary}
-            onChange={(event) => onDraft({ summary: event.target.value })}
-            onKeyDown={(event) => {
-              if (event.key === 'Enter' && !event.metaKey && !event.ctrlKey) event.preventDefault();
-            }}
-            disabled={busy || !!snapshot.operation}
-            required
-          />
-          {summary.length > SUMMARY_HINT && (
-            <span
-              className={`summary-length${summary.length > SUMMARY_LIMIT ? ' long' : ''}`}
-              data-tooltip={
-                summary.length > SUMMARY_LIMIT
-                  ? `GitHub cuts summaries off after ${SUMMARY_LIMIT} characters. Put the rest in the description.`
-                  : `Short summaries are easier to read. GitHub shows the first ${SUMMARY_LIMIT} characters.`
-              }
-            >
-              {summary.length}/{SUMMARY_LIMIT}
-            </span>
-          )}
+          <div className="summary-field">
+            <SuggestField
+              as="input"
+              aria-label="Commit summary"
+              aria-describedby={lengthNote ? 'summary-length' : undefined}
+              placeholder="Summary (required)"
+              value={summary}
+              onValue={(summary) => onDraft({ summary })}
+              onKeyDown={(event) => {
+                if (event.key === 'Enter' && !event.metaKey && !event.ctrlKey)
+                  event.preventDefault();
+              }}
+              disabled={busy || !!snapshot.operation}
+              required
+            />
+            {lengthNote && (
+              <span
+                id="summary-length"
+                className={`summary-length${summary.length > SUMMARY_LIMIT ? ' long' : ''}`}
+                role="img"
+                aria-label={lengthNote}
+                data-tooltip={lengthNote}
+              >
+                {summary.length > SUMMARY_LIMIT ? (
+                  <TriangleAlert size={14} aria-hidden="true" />
+                ) : (
+                  <Info size={14} aria-hidden="true" />
+                )}
+              </span>
+            )}
+          </div>
         </div>
         {/* Like GitHub Desktop, extra commit options sit along the description's
             bottom edge. */}
         <div className="description-box">
-          <textarea
+          <SuggestField
             aria-label="Commit description"
             placeholder="Description"
             value={description}
-            onChange={(event) => onDraft({ description: event.target.value })}
+            onValue={(description) => onDraft({ description })}
             rows={4}
             disabled={busy || !!snapshot.operation}
           />
@@ -724,6 +752,17 @@ ${description.trimEnd()}`
               onClick={() => onDraft({ showCoAuthors: !showCoAuthors })}
             >
               <UserPlus size={15} />
+            </button>
+            <button
+              type="button"
+              className={`co-author-toggle ${skipHooks ? 'active' : ''}`}
+              aria-pressed={skipHooks}
+              aria-label="Skip commit hooks"
+              data-tooltip="Skip commit hooks, for this commit only"
+              disabled={busy || !!snapshot.operation}
+              onClick={() => setSkipHooks(!skipHooks)}
+            >
+              <ShieldOff size={15} />
             </button>
           </div>
         </div>
@@ -743,6 +782,11 @@ ${description.trimEnd()}`
               </small>
             )}
           </label>
+        )}
+        {skipHooks && (
+          <p className="skip-hooks" role="status">
+            This commit skips the repository’s pre-commit and commit-msg hooks.
+          </p>
         )}
         <button className="primary wide" disabled={!ready} data-tooltip="⌘ / Ctrl + Enter">
           <Check size={15} />

@@ -13,6 +13,7 @@ import {
 import { api } from '../api';
 import type { GitHubRemote } from '../github';
 import {
+  jobDuration,
   logLines,
   progressLabel,
   progressState,
@@ -23,6 +24,7 @@ import {
 } from '../issues';
 import { errorMessage } from '../types';
 import { DateText } from './DateText';
+import { ItemCard } from './ItemCard';
 import { Modal } from './Modal';
 import { Pagination } from './Pagination';
 import { RunWorkflow } from './RunWorkflow';
@@ -33,6 +35,7 @@ interface Props {
   remote: GitHubRemote;
   /** Changes when the panel's refresh button is used. */
   generation: number;
+  onLoading: (loading: boolean) => void;
   /** Branches on GitHub, and the one to run workflows on first. */
   branches: string[];
   branch: string | null;
@@ -68,7 +71,15 @@ function StateIcon({
 }
 
 /** Recent workflow runs: their jobs and logs, and re-running or cancelling them. */
-export function ActionsPanel({ remote, generation, branches, branch, onError, onSettings }: Props) {
+export function ActionsPanel({
+  remote,
+  generation,
+  onLoading,
+  branches,
+  branch,
+  onError,
+  onSettings,
+}: Props) {
   const [startOn, setStartOn] = useState<string | null>(null);
   const [opening, setOpening] = useState(false);
   const [started, setStarted] = useState(0);
@@ -77,6 +88,7 @@ export function ActionsPanel({ remote, generation, branches, branch, onError, on
   const [runs, setRuns] = useState<WorkflowRun[]>([]);
   const [more, setMore] = useState(false);
   const [loading, setLoading] = useState(true);
+  useEffect(() => onLoading(loading), [loading, onLoading]);
   const [error, setError] = useState('');
   const [selected, setSelected] = useState<number | null>(null);
   // Counts background checks, so an open run reloads its jobs too.
@@ -163,7 +175,8 @@ export function ActionsPanel({ remote, generation, branches, branch, onError, on
           }}
         />
       ) : (
-        <div className="pr-toolbar">
+        <div className="pr-toolbar issue-toolbar">
+          <span>Recent runs</span>
           <button className="primary" disabled={opening} onClick={() => void openForm()}>
             {opening ? <Spinner size={14} /> : <Play size={14} />} Run workflow
           </button>
@@ -181,36 +194,35 @@ export function ActionsPanel({ remote, generation, branches, branch, onError, on
       {runs.map((run) => {
         const open = selected === run.id;
         return (
-          <article className={`github-card ${open ? 'expanded' : ''}`} key={run.id}>
-            <button
-              className="pr-title"
-              aria-expanded={open}
-              onClick={() => setSelected(open ? null : run.id)}
-            >
-              <StateIcon item={run} size={16} />
-              <strong>{run.display_title}</strong>
-            </button>
-            <p>
-              {run.name ?? 'Workflow'} #{run.run_number} · {run.head_branch ?? run.event} ·{' '}
-              <DateText value={run.created_at} /> · {progressLabel(run)}
-            </p>
-            {open && (
-              <RunDetail
-                remote={remote}
-                run={run}
-                generation={generation + poll}
-                onError={onError}
-                // GitHub takes a moment to report the new state; polling then follows it.
-                onStarted={() =>
-                  setRuns((list) =>
-                    list.map((item) =>
-                      item.id === run.id ? { ...item, status: 'queued', conclusion: null } : item,
-                    ),
-                  )
-                }
-              />
-            )}
-          </article>
+          <ItemCard
+            key={run.id}
+            icon={<StateIcon item={run} size={15} />}
+            title={run.display_title}
+            open={open}
+            onToggle={() => setSelected(open ? null : run.id)}
+            meta={
+              <>
+                {run.name ?? 'Workflow'} #{run.run_number} · {run.head_branch ?? run.event} ·{' '}
+                <DateText value={run.created_at} />
+              </>
+            }
+            aside={<span className={`run-label ${progressState(run)}`}>{progressLabel(run)}</span>}
+          >
+            <RunDetail
+              remote={remote}
+              run={run}
+              generation={generation + poll}
+              onError={onError}
+              // GitHub takes a moment to report the new state; polling then follows it.
+              onStarted={() =>
+                setRuns((list) =>
+                  list.map((item) =>
+                    item.id === run.id ? { ...item, status: 'queued', conclusion: null } : item,
+                  ),
+                )
+              }
+            />
+          </ItemCard>
         );
       })}
       {!loading && !error && !runs.length && <p className="subtle-empty">No workflow runs.</p>}
@@ -282,7 +294,7 @@ function RunDetail({
   return (
     <div className="pr-detail" aria-label={`Workflow run ${run.run_number}`}>
       <div className="section-heading">
-        JOBS {jobs && <b>{total}</b>}
+        Jobs {jobs && <b>{total}</b>}
         <code className="run-commit">{run.head_sha.slice(0, 8)}</code>
       </div>
       {error && <div className="notice error">{error}</div>}
@@ -297,6 +309,7 @@ function RunDetail({
                 <span className="check-name" data-tooltip={job.name}>
                   {job.name}
                 </span>
+                {jobDuration(job) && <span className="job-time">{jobDuration(job)}</span>}
                 {finished && progressState(job) === 'failure' && (
                   <button
                     aria-label={`Re-run ${job.name}`}
@@ -341,6 +354,7 @@ function RunDetail({
       <div className="button-row pr-actions">
         {finished && failed && (
           <button
+            className="tint-amber"
             disabled={!!busy}
             onClick={() =>
               void send(
@@ -355,6 +369,7 @@ function RunDetail({
         )}
         {finished ? (
           <button
+            className="tint-accent"
             disabled={!!busy}
             onClick={() =>
               void send('all', { action: 'rerun', run: run.id }, 'Re-running all jobs.')
@@ -364,6 +379,7 @@ function RunDetail({
           </button>
         ) : (
           <button
+            className="tint-red"
             disabled={!!busy}
             onClick={() =>
               void send(
@@ -373,10 +389,11 @@ function RunDetail({
               )
             }
           >
-            {busy === 'cancel' && <Spinner size={13} />} Cancel run
+            {busy === 'cancel' ? <Spinner size={13} /> : <CircleX size={13} />} Cancel run
           </button>
         )}
         <button
+          className="tint-accent"
           onClick={() =>
             void api.openUrl(run.html_url).catch((error) => onError(errorMessage(error)))
           }

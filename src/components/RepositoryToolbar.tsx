@@ -62,7 +62,7 @@ interface Props {
 
 /** Space the brand needs with its name, and as the cat alone (padding included). */
 const BRAND_FULL = 190;
-const BRAND_ICON = 72;
+const BRAND_ICON = 76;
 
 export function RepositoryToolbar({
   snapshot,

@@ -5,6 +5,7 @@ import type { CommentThread, GitHubRemote } from '../github';
 import { DateText } from './DateText';
 import { Markdown } from './Markdown';
 import { Spinner } from './Spinner';
+import { SuggestField } from './SuggestField';
 
 /** Where a new comment goes: a diff line, or an existing thread. */
 export type CommentTarget = { line: number; side: 'LEFT' | 'RIGHT' } | { replyTo: number };
@@ -171,14 +172,14 @@ function Composer({
   }
   return (
     <form className="patch-composer" onSubmit={(event) => void submit(event)}>
-      <textarea
+      <SuggestField
         autoFocus
         rows={3}
         aria-label={label}
         placeholder="Leave a comment"
         value={body}
         disabled={busy}
-        onChange={(event) => setBody(event.target.value)}
+        onValue={setBody}
         onKeyDown={(event) => {
           if (event.key === 'Escape') {
             event.preventDefault();

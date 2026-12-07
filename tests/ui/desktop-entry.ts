@@ -136,6 +136,9 @@ const state = {
   staleBranches: { base: 'main', branches: [] } as StaleBranches,
   dragFiles: (event: 'enter' | 'leave' | 'drop', paths: string[]) =>
     emit(`tauri://drag-${event}`, { paths, position: { x: 0, y: 0 } }),
+  emitQuit: (running: string[]) => emit('quit-blocked', running),
+  emitIdle: () => emit('work-finished'),
+  quitAnswers: [] as string[],
   emitProgress: (path: string, phase: string, percent: number) =>
     emit('transfer-progress', { path, progress: { phase, percent, detail: '1 MiB | 2 MiB/s' } }),
   /** What GitHub has about the pull request, read in pages of 100. */
@@ -507,6 +510,9 @@ mockIPC(
           await complete;
         }
         return '';
+      case 'quit':
+        state.quitAnswers.push(args.when as string);
+        return;
       case 'create_repository':
         if (state.syncDelay) await transfer();
         return { path: args.destination, submoduleError: state.submoduleError };

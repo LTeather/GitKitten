@@ -19,6 +19,7 @@ import type {
   Signing,
   Snapshot,
   StaleBranches,
+  StarterFiles,
   StashDetails,
 } from './types';
 import type { Check, CreatedRepository, GitHubRemote, PullAction } from './github';
@@ -110,8 +111,14 @@ export const api = {
   /** Whether "Open with GitHub Desktop" links open GitKitten. */
   githubLinks: () => invoke<GitHubLinkState>('github_links'),
   saveGitHubLinks: (enabled: boolean) => invoke<void>('save_github_links', { enabled }),
-  create: (destination: string, remote?: string) =>
-    invoke<CreatedClone>('create_repository', { destination, remote: remote || null }),
+  create: (destination: string, remote?: string, files?: StarterFiles) =>
+    invoke<CreatedClone>('create_repository', {
+      destination,
+      remote: remote || null,
+      files: files ?? null,
+    }),
+  /** Answer the question asked when the app is closed while Git is working. */
+  quit: (when: 'now' | 'finished' | 'stay') => invoke<void>('quit', { when }),
   /** Stop a folder's clone, fetch, pull or push; false when it is too late to. */
   cancelTransfer: (path: string) => invoke<boolean>('cancel_transfer', { path }),
   github: <T>(resource: string, page = 1, owner?: string, repo?: string, number?: number) =>

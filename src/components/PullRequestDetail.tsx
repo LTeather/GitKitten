@@ -2,14 +2,17 @@ import { ChoicePicker } from './ChoicePicker';
 import { useToast } from './Toasts';
 import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import {
+  Check as Tick,
   ChevronDown,
   ChevronRight,
   CircleCheck,
-  CircleDashed,
-  CircleMinus,
   CircleX,
   ExternalLink,
+  FileDiff,
+  GitBranch,
   GitMerge,
+  GitPullRequestClosed,
+  GitPullRequestDraft,
   MessageSquare,
   Pencil,
   RefreshCw,
@@ -39,12 +42,15 @@ import {
 import type { IssueComment } from '../issues';
 import { loadPages, PAGE_SIZE } from '../paging';
 import { errorMessage } from '../types';
+import { CheckList } from './CheckList';
 import { Comment } from './Comment';
 import { PatchView, type CommentTarget } from './PatchView';
 import { FileIcon } from './FileIcon';
 import { Spinner } from './Spinner';
+import { SuggestField } from './SuggestField';
 import { Markdown } from './Markdown';
 import { ToggleList } from './ToggleList';
+import { useBrief } from '../hooks/useBrief';
 import { useRepositoryNames } from '../hooks/useRepositoryNames';
 
 /** Catching the local repository up with a merged pull request. */
@@ -63,6 +69,7 @@ interface Props {
   repository: GitHubRepository | null;
   number: number;
   viewer: string | null;
+  checkingOut: boolean;
   onCheckout: () => void;
   onChanged: () => void;
   /** It was merged here, and is about to leave the list of open ones. */
@@ -70,10 +77,6 @@ interface Props {
   finish?: FinishPull;
   onError: (message: string) => void;
 }
-
-/** Links that open from the app must be on the repository's own GitHub server. */
-const webOrigin = (remote: GitHubRemote) =>
-  `${new URL(remote.webUrl ?? 'https://github.com/').origin}/`;
 
 function checkLabel(checks: Check[]) {
   const count = (state: Check['state']) => checks.filter((check) => check.state === state).length;
@@ -84,25 +87,12 @@ function checkLabel(checks: Check[]) {
   return 'All checks passed';
 }
 
-function CheckIcon({ state }: { state: Check['state'] }) {
-  const label = {
-    success: 'Passed',
-    failure: 'Failed',
-    pending: 'In progress',
-    neutral: 'Neutral',
-    skipped: 'Skipped',
-  }[state];
-  const Icon =
-    state === 'success'
-      ? CircleCheck
-      : state === 'failure'
-        ? CircleX
-        : state === 'pending'
-          ? CircleDashed
-          : CircleMinus;
-  return <Icon size={13} role="img" aria-label={label} />;
-}
-
+const reviewIcons = { APPROVE: Tick, COMMENT: MessageSquare, REQUEST_CHANGES: FileDiff };
+const reviewTints = {
+  APPROVE: 'tint-green',
+  COMMENT: 'tint-accent',
+  REQUEST_CHANGES: 'tint-red',
+};
 const reviewLabels: Record<ReviewEvent, string> = {
   APPROVE: 'Approve',
   COMMENT: 'Comment',
@@ -114,6 +104,7 @@ export function PullRequestDetail({
   repository,
   number,
   viewer,
+  checkingOut,
   onCheckout,
   onChanged,
   onMerged,
@@ -147,6 +138,7 @@ export function PullRequestDetail({
   const people = useRepositoryNames('assignees', remote, onError);
   const toast = useToast();
   const request = useRef(0);
+  const [pressed, setPressed] = useBrief(false, 600);
 
   function load() {
     const current = ++request.current;
@@ -298,6 +290,26 @@ export function PullRequestDetail({
     ).then((done) => done && setReview(''));
   }
 
+  /** Closed pull requests take no reviews, but they still take comments. */
+  async function postComment() {
+    const current = request.current;
+    setBusy('COMMENT');
+    try {
+      const posted = await api.githubIssue<IssueComment>(remote.owner, remote.repo, {
+        action: 'comment',
+        number,
+        body: review.trim(),
+      });
+      if (current === request.current) setDiscussion((list) => [...list, posted]);
+      setReview('');
+      toast.success('Comment posted.');
+    } catch (error) {
+      onError(errorMessage(error));
+    } finally {
+      setBusy('');
+    }
+  }
+
   if (loadError)
     return (
       <div className="pr-detail">
@@ -321,7 +333,11 @@ export function PullRequestDetail({
     <div className="pr-detail" aria-label={`Pull request #${pr.number}`}>
       <div className="pr-meta">
         <span className={`pr-state ${pullState(pr).toLowerCase()}`}>{pullState(pr)}</span>
-        <code>{pr.head.ref}</code> → <code>{pr.base?.ref}</code>
+        <span className="pr-branches">
+          <code data-tooltip={pr.head.ref}>{pr.head.ref}</code>
+          <span aria-label="into">→</span>
+          <code data-tooltip={pr.base?.ref}>{pr.base?.ref}</code>
+        </span>
         <button
           data-tooltip="Edit title and description"
           aria-label="Edit title and description"
@@ -334,9 +350,12 @@ export function PullRequestDetail({
           data-tooltip="Refresh pull request"
           aria-label="Refresh pull request"
           disabled={!!busy}
-          onClick={load}
+          onClick={() => {
+            setPressed(true);
+            load();
+          }}
         >
-          <RefreshCw size={13} />
+          {pressed || talk === 'loading' ? <Spinner size={13} /> : <RefreshCw size={13} />}
         </button>
       </div>
       {editing ? (
@@ -397,34 +416,15 @@ export function PullRequestDetail({
       {checks && checks.length > 0 && (
         <>
           <div className="section-heading">
-            CHECKS <b>{checks.length}</b>
+            Checks <b>{checks.length}</b>
             <span className={`check-summary ${checksSummary(checks)}`}>{checkLabel(checks)}</span>
           </div>
-          <ul className="pr-checks" aria-label="Checks">
-            {checks.map((check, index) => (
-              <li key={`${check.name}-${index}`} className={check.state}>
-                <CheckIcon state={check.state} />
-                <span className="check-name">{check.name}</span>
-                {check.url && check.url.startsWith(webOrigin(remote)) ? (
-                  <button
-                    className="check-link"
-                    aria-label={`Details for ${check.name}`}
-                    data-tooltip="Open details on GitHub"
-                    onClick={() =>
-                      void api.openUrl(check.url!).catch((error) => onError(errorMessage(error)))
-                    }
-                  >
-                    <ExternalLink size={12} />
-                  </button>
-                ) : null}
-              </li>
-            ))}
-          </ul>
+          <CheckList checks={checks} remote={remote} onError={onError} />
         </>
       )}
 
       <div className="section-heading">
-        FILES <b>{pr.changed_files ?? files?.length ?? '…'}</b>
+        Files <b>{pr.changed_files ?? files?.length ?? '…'}</b>
         <span className="pr-stats">
           <span className="file-added">+{pr.additions ?? 0}</span>{' '}
           <span className="file-removed">−{pr.deletions ?? 0}</span>
@@ -493,12 +493,13 @@ export function PullRequestDetail({
       )}
 
       <div className="section-heading">
-        CONVERSATION <b>{messages.length}</b>
+        Conversation <b>{messages.length}</b>
       </div>
       {messages.map((item) => (
         <Comment
           key={item.key}
           author={item.author}
+          avatarUrl={item.avatarUrl}
           at={item.at}
           body={item.body}
           note={
@@ -530,40 +531,44 @@ export function PullRequestDetail({
 
       {!settled && (
         <>
-          <div className="section-heading">REVIEW</div>
+          <div className="section-heading">Review</div>
           <div className="pr-section">
-            <textarea
+            <SuggestField
               aria-label="Review comment"
               rows={3}
               placeholder={own ? 'Comment on your pull request' : 'Leave a review comment'}
               value={review}
               disabled={!!busy}
-              onChange={(event) => setReview(event.target.value)}
+              onValue={setReview}
             />
-            <div className="button-row">
-              {(['APPROVE', 'COMMENT', 'REQUEST_CHANGES'] as const).map((event) => (
-                <button
-                  key={event}
-                  disabled={
-                    !!busy ||
-                    (event !== 'APPROVE' && !review.trim()) ||
-                    (own && event !== 'COMMENT')
-                  }
-                  data-tooltip={
-                    own && event !== 'COMMENT'
-                      ? 'GitHub does not allow reviewing your own pull request'
-                      : undefined
-                  }
-                  onClick={() => submitReview(event)}
-                >
-                  {busy === event && <Spinner />}
-                  {busy === event ? 'Sending…' : reviewLabels[event]}
-                </button>
-              ))}
+            <div className="button-row review-actions">
+              {(['APPROVE', 'COMMENT', 'REQUEST_CHANGES'] as const).map((event) => {
+                const Icon = reviewIcons[event];
+                return (
+                  <button
+                    key={event}
+                    className={reviewTints[event]}
+                    disabled={
+                      !!busy ||
+                      (event !== 'APPROVE' && !review.trim()) ||
+                      (own && event !== 'COMMENT')
+                    }
+                    data-tooltip={
+                      own && event !== 'COMMENT'
+                        ? 'GitHub does not allow reviewing your own pull request'
+                        : undefined
+                    }
+                    onClick={() => submitReview(event)}
+                  >
+                    {busy === event ? <Spinner /> : <Icon size={13} />}
+                    {busy === event ? 'Sending…' : reviewLabels[event]}
+                  </button>
+                );
+              })}
             </div>
           </div>
 
-          <div className="section-heading">MERGE</div>
+          <div className="section-heading">Merge</div>
           <div className="pr-section">
             {blocker ? (
               <>
@@ -638,38 +643,73 @@ export function PullRequestDetail({
         </>
       )}
 
+      {settled && (
+        <div className="pr-section">
+          <SuggestField
+            aria-label="Pull request comment"
+            rows={3}
+            placeholder="Leave a comment"
+            value={review}
+            disabled={!!busy}
+            onValue={setReview}
+          />
+          <div className="button-row">
+            <button
+              className="tint-accent"
+              disabled={!!busy || !review.trim()}
+              onClick={() => void postComment()}
+            >
+              {busy === 'COMMENT' ? <Spinner /> : <MessageSquare size={13} />}
+              {busy === 'COMMENT' ? 'Posting…' : 'Comment'}
+            </button>
+          </div>
+        </div>
+      )}
+
       {pr.merged && finish && (justMerged || finish.branches(pr).length > 0) && (
         <FinishUp pr={pr} own={own} finish={finish} onDone={() => setJustMerged(false)} />
       )}
 
       <div className="button-row pr-actions">
         {!settled && (
-          <button disabled={!!busy} onClick={onCheckout}>
+          <button
+            className="tint-accent"
+            disabled={!!busy || checkingOut}
+            data-tooltip={`Switches to pr/${number}. If you already have that branch, it is kept as it is; merge the fetched updates when you want them.`}
+            onClick={onCheckout}
+          >
+            {checkingOut ? <Spinner /> : <GitBranch size={13} />}
             Check out locally
           </button>
         )}
         {!settled && !pr.draft && (
-          <button disabled={!!busy} onClick={() => setDraft(true)}>
-            {busy === 'draft' && <Spinner />}
+          <button className="tint-amber" disabled={!!busy} onClick={() => setDraft(true)}>
+            {busy === 'draft' ? <Spinner /> : <GitPullRequestDraft size={13} />}
             Convert to draft
           </button>
         )}
         {!settled && (
           <button
+            className="tint-red"
             disabled={!!busy}
             onClick={() => change('close', `Closed #${number} without merging.`)}
           >
-            {busy === 'close' && <Spinner />}
+            {busy === 'close' ? <Spinner /> : <GitPullRequestClosed size={13} />}
             Close pull request
           </button>
         )}
         {settled && !pr.merged && (
-          <button disabled={!!busy} onClick={() => change('reopen', `Reopened #${number}.`)}>
+          <button
+            className="tint-green"
+            disabled={!!busy}
+            onClick={() => change('reopen', `Reopened #${number}.`)}
+          >
             {busy === 'reopen' && <Spinner />}
             Reopen pull request
           </button>
         )}
         <button
+          className="tint-accent"
           onClick={() =>
             void api.openUrl(pr.html_url).catch((error) => onError(errorMessage(error)))
           }
@@ -703,7 +743,7 @@ function FinishUp({
   const action = finish.current === pr.base?.ref ? 'Pull' : 'Switch to';
   return (
     <>
-      <div className="section-heading">FINISH UP</div>
+      <div className="section-heading">Finish up</div>
       <div className="pr-section" role="group" aria-label="Finish up">
         <p className={blocker ? 'pr-blocker' : 'pr-note'}>
           {blocker || (
@@ -780,12 +820,7 @@ function EditForm({
       </label>
       <label>
         Description
-        <textarea
-          rows={8}
-          value={body}
-          disabled={busy}
-          onChange={(event) => setBody(event.target.value)}
-        />
+        <SuggestField rows={8} value={body} disabled={busy} onValue={setBody} />
       </label>
       <div className="button-row">
         <button type="button" disabled={busy} onClick={onCancel}>

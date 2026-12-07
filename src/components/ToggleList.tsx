@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { Pencil } from 'lucide-react';
+import { LabelChips } from './LabelChips';
 import { Spinner } from './Spinner';
 
 /**
@@ -11,6 +12,7 @@ export function ToggleList({
   title,
   empty,
   chosen,
+  colors,
   locked = [],
   choices,
   disabled,
@@ -21,6 +23,8 @@ export function ToggleList({
   /** Shown when nothing is chosen. */
   empty: string;
   chosen: string[];
+  /** Colours of chosen labels. */
+  colors?: Record<string, string>;
   /** Chosen on GitHub, and only changed there. */
   locked?: string[];
   /** Everything that can be chosen; null while loading. */
@@ -42,11 +46,7 @@ export function ToggleList({
       <div className="toggle-list-heading">
         <span>{title}</span>
         {chosen.length ? (
-          <ul className="issue-labels" aria-label={`Current ${title.toLowerCase()}`}>
-            {chosen.map((name) => (
-              <li key={name}>{name}</li>
-            ))}
-          </ul>
+          <LabelChips names={chosen} colors={colors} title={`Current ${title.toLowerCase()}`} />
         ) : (
           <small>{empty}</small>
         )}

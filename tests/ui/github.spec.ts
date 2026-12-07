@@ -175,19 +175,21 @@ test('saved sessions restore access while expired sessions stay locked', async (
   await expectRepositoryActionsLocked(page);
 });
 
-test('private repository pagination and rate limit errors are visible', async ({ page }) => {
+test('browsing GitHub lists private repositories and shows rate limits', async ({ page }) => {
   await desktop(page);
   await signIn(page);
   await page.getByRole('button', { name: 'Browse GitHub' }).click();
-  await expect(page.getByText('kitten/private-1-0', { exact: true })).toBeVisible();
-  await page.getByRole('button', { name: 'Next', exact: true }).click();
-  await expect(page.getByText('kitten/private-2-0', { exact: true })).toBeVisible();
-  await expect(page.getByRole('button', { name: 'Next', exact: true })).toBeDisabled();
+  const dialog = page.getByRole('dialog', { name: 'Clone a repository' });
+  await expect(dialog.getByText('kitten/private-1-0', { exact: true })).toBeVisible();
+  // Later pages load by themselves.
+  await dialog.getByRole('textbox', { name: 'Filter your repositories' }).fill('private-2-0');
+  await expect(dialog.getByText('kitten/private-2-0', { exact: true })).toBeVisible();
+  await page.keyboard.press('Escape');
   await page.evaluate(() => {
     (window as any).__gitkittenTest.mode = 'rate-limit';
   });
-  await page.getByRole('button', { name: 'Refresh GitHub' }).click();
-  await expect(page.getByText(/API rate limit exceeded/)).toBeVisible();
+  await page.getByRole('button', { name: 'Browse GitHub' }).click();
+  await expect(dialog.getByText(/API rate limit exceeded/)).toBeVisible();
 });
 
 test('credential prompt remains usable while a Git operation is busy', async ({ page }) => {

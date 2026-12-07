@@ -5,9 +5,10 @@ import { emit } from '@tauri-apps/api/event';
 import { mockIPC } from '@tauri-apps/api/mocks';
 import type { PullAction } from '../github';
 import type { IssueAction, IssueFilter, RunAction } from '../issues';
-import type { Identity, Mutation, Settings, Signing } from '../types';
+import type { Identity, Mutation, Settings, Signing, StarterFiles } from '../types';
 import { createSandbox, SAMPLE_PATH, TOOLS_PATH, viewer } from './seed';
 import { fail, SandboxRepo } from './repo';
+import { starterFiles } from './templates';
 
 type Args = Record<string, unknown>;
 
@@ -62,17 +63,13 @@ export function installSandbox() {
     if (!signedIn) fail('Connect GitHub in Settings.', 'github_signed_out');
   };
 
-  function create(destination: string, remote: string | null) {
+  function create(destination: string, remote: string | null, files: StarterFiles | null = null) {
     if (repos.has(destination) && remote) fail('Clone destination must be empty.', 'invalid_path');
+    // Starting a repository again changes nothing, as with git init.
+    if (repos.has(destination)) return { path: destination, submoduleError: null };
     const repo = new SandboxRepo(destination, store, viewer);
     repo.resolveRemote = (url) => github.byUrl(url);
-    if (!remote) {
-      // Like GitHub Desktop's "Initialize with a README": something to commit.
-      repo.worktree = {
-        'README.md': `# ${destination.split('/').pop()}
-`,
-      };
-    }
+    if (!remote) repo.worktree = starterFiles(destination.split('/').pop()!, files, viewer.name);
     if (remote) {
       const server = github.byUrl(remote) ?? fail(`fatal: repository '${remote}' not found`);
       repo.remote = server;
@@ -224,7 +221,7 @@ export function installSandbox() {
           requireSignIn();
           return args.remote
             ? clone(String(args.destination), String(args.remote))
-            : create(String(args.destination), null);
+            : create(String(args.destination), null, args.files as StarterFiles | null);
         case 'cancel_transfer': {
           const transfer = clones.get(String(args.path));
           if (transfer) transfer.cancelled = true;
@@ -344,11 +341,12 @@ export function installSandbox() {
           if (args.url === 'https://github.com/login/device') return;
           return fail('Links to GitHub are disabled in the browser sandbox.', 'sandbox');
         case 'credential_answer':
+        case 'quit': // A browser tab is closed by the browser.
           return;
         case 'plugin:dialog|open': {
           const title = String((args.options as Args | undefined)?.title ?? '');
           if (title.includes('clone')) return '/sandbox/clones';
-          return title.includes('initialize') ? unique('new-project') : SAMPLE_PATH;
+          return title.includes('create') ? '/sandbox/projects' : SAMPLE_PATH;
         }
         case 'plugin:dialog|save': {
           const options = (args.options as Args | undefined) ?? {};

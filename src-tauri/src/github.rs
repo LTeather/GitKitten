@@ -695,6 +695,23 @@ impl GitHub {
         Ok(workflow_text(&read_response(response).await?))
     }
 
+    /// The text of one of GitHub's .gitignore or licence templates.
+    pub async fn template(&self, resource: &str, name: &str) -> Result<String> {
+        let path = template_path(resource, name)?;
+        let value = self
+            .send(client().get(format!("{}{path}", api_base(&host()))))
+            .await?;
+        let field = if resource == "licenses" {
+            "body"
+        } else {
+            "source"
+        };
+        value[field]
+            .as_str()
+            .map(str::to_owned)
+            .ok_or_else(|| AppError::new("github_template", "GitHub has no such template."))
+    }
+
     /// The end of one job's log, where a failure is reported. GitHub redirects
     /// to a short-lived download on another host; the HTTP client drops the
     /// account's token when it follows a redirect to a different host.
@@ -844,6 +861,8 @@ fn read_path(
             "/user/repos?affiliation=owner,collaborator,organization_member&sort=updated&per_page=50&page={page}"
         ),
         "repo" => repo_path(owner, repo)?,
+        "gitignores" => "/gitignore/templates".to_string(),
+        "licenses" => "/licenses".to_string(),
         "pulls" | "pulls_closed" => format!(
             "{}/pulls?state={}&sort=updated&direction=desc&per_page=50&page={page}",
             repo_path(owner, repo)?,
@@ -926,6 +945,9 @@ pub struct Check {
     /// `success`, `failure`, `pending`, `neutral` or `skipped`.
     state: &'static str,
     url: Option<String>,
+    /// When it ran. Commit statuses do not say.
+    started_at: Option<String>,
+    completed_at: Option<String>,
 }
 
 fn collect_checks(runs: &Value, statuses: &Value) -> Vec<Check> {
@@ -952,6 +974,8 @@ fn collect_checks(runs: &Value, statuses: &Value) -> Vec<Check> {
                 }
             },
             url: link(&run["html_url"]),
+            started_at: run["started_at"].as_str().map(str::to_owned),
+            completed_at: run["completed_at"].as_str().map(str::to_owned),
         })
         .collect();
     checks.extend(
@@ -967,6 +991,8 @@ fn collect_checks(runs: &Value, statuses: &Value) -> Vec<Check> {
                     _ => "failure",
                 },
                 url: link(&status["target_url"]),
+                started_at: None,
+                completed_at: None,
             }),
     );
     checks
@@ -1681,6 +1707,23 @@ fn workflow_file_path(owner: &str, repo: &str, file: &str) -> Result<String> {
         url.path()
     ))
 }
+fn template_path(resource: &str, name: &str) -> Result<String> {
+    let known = matches!(resource, "gitignores" | "licenses");
+    let plain = !name.is_empty()
+        && name.len() <= 60
+        && !name.starts_with('.')
+        && name
+            .chars()
+            .all(|letter| letter.is_ascii_alphanumeric() || "+-._".contains(letter));
+    if !known || !plain {
+        return Err(AppError::new("invalid_request", "Choose a template."));
+    }
+    // `+` is literal in a path, so names such as C++ need no encoding.
+    Ok(format!(
+        "{}/{name}",
+        read_path(resource, 1, None, None, None)?
+    ))
+}
 fn workflow_text(value: &Value) -> Option<String> {
     use base64::Engine;
     let content: String = value["content"].as_str()?.split_whitespace().collect();
@@ -1834,6 +1877,16 @@ mod tests {
         assert!(
             Credential::from_response(&json!({"error": "bad_refresh_token"}), "c", 0).is_none()
         );
+    }
+    #[test]
+    fn templates_come_only_from_githubs_lists() {
+        let path = |resource, name| template_path(resource, name).unwrap();
+        assert_eq!(path("gitignores", "C++"), "/gitignore/templates/C++");
+        assert_eq!(path("licenses", "apache-2.0"), "/licenses/apache-2.0");
+        for name in ["", "..", "a/b", "a?b", "a b", "%2e"] {
+            assert!(template_path("licenses", name).is_err(), "{name}");
+        }
+        assert!(template_path("user", "x").is_err());
     }
     #[test]
     fn github_remote_detection_is_host_specific() {
@@ -2437,7 +2490,7 @@ mod tests {
     #[test]
     fn checks_combine_runs_and_statuses() {
         let runs = json!({"check_runs":[
-            {"name":"build","status":"completed","conclusion":"success","html_url":"https://github.com/a/b/runs/1"},
+            {"name":"build","status":"completed","conclusion":"success","html_url":"https://github.com/a/b/runs/1","started_at":"2026-12-06T10:00:00Z","completed_at":"2026-12-06T10:01:20Z"},
             {"name":"lint","status":"in_progress","conclusion":null,"html_url":"javascript:alert(1)"},
             {"name":"e2e","status":"completed","conclusion":"timed_out"}
         ]});
@@ -2457,6 +2510,10 @@ mod tests {
             ]
         );
         assert_eq!(checks[1].url, None);
+        let first = serde_json::to_value(&checks[0]).unwrap();
+        assert_eq!(first["started_at"], "2026-12-06T10:00:00Z");
+        assert_eq!(first["completed_at"], "2026-12-06T10:01:20Z");
+        assert_eq!(checks[3].started_at, None);
         assert_eq!(checks[3].url.as_deref(), Some("https://ci.example.com/1"));
     }
 

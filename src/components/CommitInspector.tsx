@@ -1,7 +1,8 @@
 import { DateText } from './DateText';
-import { ChecksBadge } from './ChecksBadge';
+import { CommitChecks } from './ChecksBadge';
 import { useEffect, useState, type MouseEvent } from 'react';
 import { api, type CommitGitHub } from '../api';
+import type { GitHubRemote } from '../github';
 import { GitCommitHorizontal, ShieldCheck, X } from 'lucide-react';
 import { FileStatusIcon } from './FileStatusIcon';
 import { LineCounts, totalLines } from './LineCounts';
@@ -98,7 +99,7 @@ export function CommitInspector({
     void api.fileAction(path, file, 'open').catch((error) => onError?.(errorMessage(error)));
   };
   const [avatar, setAvatar] = useState<string | null>(null);
-  const [remote, setRemote] = useState<{ owner: string; repo: string } | null>(null);
+  const [remote, setRemote] = useState<GitHubRemote | null>(null);
   useEffect(() => {
     let current = true;
     void api
@@ -155,7 +156,6 @@ export function CommitInspector({
         >
           <code>{commit.oid.slice(0, 8)}</code>
         </button>
-        <ChecksBadge remote={remote} sha={commit.oid} />
         <button
           data-tooltip="Show working changes"
           aria-label="Show working changes"
@@ -166,7 +166,7 @@ export function CommitInspector({
       </div>
       <div className="commit-info">
         <h2>{commit.subject}</h2>
-        <div className="author-card">
+        <CommitChecks remote={remote} sha={commit.oid} onError={onError}>
           {avatar && !failed ? (
             <img
               className="avatar"
@@ -195,7 +195,7 @@ export function CommitInspector({
               <DateText value={commit.date} format={{ dateStyle: 'medium' }} />
             </small>
           </div>
-        </div>
+        </CommitChecks>
         {description && <CommitDescription text={description} />}
       </div>
       <div className="section-heading">

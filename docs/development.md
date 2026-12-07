@@ -67,6 +67,13 @@ builds explicitly minify the generated CSS with Lightning CSS through
   branch comparison shows commits and changed files relative to the merge base.
 - Open, initialize and clone repositories; recent repository list. Clones include
   submodules; a submodule that fails is reported without undoing the clone.
+- New repositories with GitHub's `.gitignore` and licence templates
+  (`src-tauri/src/starter.rs`, `src/components/NewRepositoryDialog.tsx`). Templates
+  download before `git init`, and existing files are never replaced.
+- A question before closing while Git works (`src-tauri/src/quitting.rs`,
+  `src/components/QuitDialog.tsx`). Commands that change a repository hold a guard;
+  `quit-blocked` and `work-finished` events drive the dialog. The macOS menu has its own
+  Quit item because the system one cannot be held back.
 - Progress and cancelling for user-started clones, fetches, pulls and pushes
   (`src-tauri/src/transfer.rs`). Git runs with `--progress`; its progress lines become
   `transfer-progress` events and stay out of error messages. `cancel_transfer` stops
@@ -654,6 +661,10 @@ Linux automatic updates use AppImage; `.deb` users should use package installati
 - `src/markdown.ts`, `src/components/Markdown.tsx`: Markdown parsing, link rules and
   rendering. `src/components/ToggleList.tsx`, `src/hooks/useRepositoryNames.ts`:
   reviewer, label and assignee editing.
+- `src/components/ItemCard.tsx`, `LabelChips.tsx`, `UserAvatar.tsx`, `Comment.tsx`: the
+  shared look of pull requests, issues and workflow runs.
+- `src/suggest.ts`, `src/components/SuggestField.tsx`: issue and people suggestions,
+  loaded when first needed and kept for five minutes.
 - `src/alerts.ts`, `src/hooks/useAlerts.ts`, `src/components/NotificationSettings.tsx`:
   what is new since the last check, polling and the notification switches.
 - `src/workflowInputs.ts`, `src/components/RunWorkflow.tsx`: starting workflows by hand.

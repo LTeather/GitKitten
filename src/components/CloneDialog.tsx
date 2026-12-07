@@ -38,6 +38,10 @@ const recall = (key: string) => {
   }
 };
 
+/** The folder new clones and repositories last went into. */
+export const recallParent = () => recall(PARENT_KEY);
+export const rememberParent = (folder: string) => remember(PARENT_KEY, folder);
+
 /** The folder holding `path`, keeping the platform's separators. */
 export const parentFolder = (path: string) =>
   path.replace(/[\\/]+$/, '').replace(/[\\/][^\\/]*$/, '');
@@ -76,7 +80,7 @@ export function CloneDialog({ initialUrl, recentRepositories, busy, onClose, onC
   const [url, setUrl] = useState(initialUrl);
   const [parent, setParent] = useState(() =>
     displayPath(
-      recall(PARENT_KEY) || (recentRepositories[0] ? parentFolder(recentRepositories[0]) : ''),
+      recallParent() || (recentRepositories[0] ? parentFolder(recentRepositories[0]) : ''),
     ),
   );
   // The destination follows the chosen repository until the user edits it.
@@ -139,7 +143,7 @@ export function CloneDialog({ initialUrl, recentRepositories, busy, onClose, onC
   async function submit(event: FormEvent) {
     event.preventDefault();
     if (!url.trim() || !destination.trim()) return;
-    remember(PARENT_KEY, parentFolder(destination));
+    rememberParent(parentFolder(destination));
     setTarget(destination.trim());
     await onClone(destination.trim(), url.trim());
   }

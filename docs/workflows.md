@@ -37,7 +37,12 @@ For native prerequisites or a package built on your machine, use the
 
 ## Review and commit
 
-Open a repository after signing in. The **Changes** tab lists modified files with
+Open a repository after signing in, or choose **New repository** to start one. Pick a
+name and folder, and add a README, one of GitHub's `.gitignore` templates and a
+licence if you want them. Files already in the folder are kept, and the new ones wait
+in Changes for your first commit.
+
+The **Changes** tab lists modified files with
 status icons and line counts. Filter paths, click a file to preview it, and tick
 the files you want in the commit. Use the diff's hunk or changed-line checkboxes
 to choose smaller changes, or drag down the gutter to select several lines.
@@ -54,6 +59,14 @@ renamed and binary files are committed whole. Enter a summary and optional
 description/co-authors, then commit. GitKitten warns before committing large files
 not stored in Git LFS. An unfinished message is kept on this device for each
 repository, also after a restart, until you commit it or sign out.
+
+Type `#` in a message or comment to pick an open issue or pull request, or `@` to pick
+a person. An icon in the summary field appears when the summary gets long. The shield
+under the description skips the repository's pre-commit and commit-msg hooks, for one
+commit only.
+
+Closing GitKitten while Git is working asks first: keep it open, close it when Git is
+done, or close it anyway.
 
 Ctrl+F (⌘F) or the magnifying glass finds text in the open diff, ignoring case;
 Enter and Shift+Enter step through the matches. Alt+↓/↑ (⌥) moves between the
@@ -91,7 +104,8 @@ The graph shows reference labels, parent connections and author avatars/initials
 Search highlights loaded history; use **Search all history** to find older commits
 by message, author or ID, or **Search changes** to find commits that added or
 removed some text in a file (`git log -S`).
-Select a commit for details and changed files. Switch to **Branches** for local branches,
+Select a commit for details and changed files. Its GitHub checks are summed up beside
+the author; click the summary to list them. Switch to **Branches** for local branches,
 remotes, tags and stashes, or use the toolbar's searchable branch picker.
 
 The branch picker groups the default branch, recent branches and other branches,
@@ -231,7 +245,7 @@ requests. Only a branch still at the merged commit is deleted. Commit or stash y
 Switch the list between open and closed pull requests. In an open one, edit the
 title and description, request or remove reviewers, mark a draft as ready or convert
 it back, or close it without merging. A closed pull request that was not merged can
-be reopened.
+be reopened. Closed and merged pull requests still take comments.
 
 An open pull request shows who approved it or requested changes, and the conversation:
 general comments and review messages, oldest first. Comments on a line appear in the

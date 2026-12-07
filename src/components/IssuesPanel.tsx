@@ -3,6 +3,7 @@ import {
   CircleCheck,
   CircleDot,
   CirclePlus,
+  CircleSlash,
   ExternalLink,
   GitBranchPlus,
   GitCommitHorizontal,
@@ -12,6 +13,7 @@ import { api } from '../api';
 import type { GitHubRemote } from '../github';
 import {
   assigneeNames,
+  labelColors,
   labelNames,
   onlyIssues,
   type Issue,
@@ -22,6 +24,9 @@ import { errorMessage } from '../types';
 import { ChoicePicker } from './ChoicePicker';
 import { Comment } from './Comment';
 import { DateText } from './DateText';
+import { ItemCard } from './ItemCard';
+import { LabelChips } from './LabelChips';
+import { SuggestField } from './SuggestField';
 import { loadPages } from '../paging';
 import { Markdown } from './Markdown';
 import { Pagination } from './Pagination';
@@ -34,6 +39,7 @@ interface Props {
   remote: GitHubRemote;
   /** Changes when the panel's refresh button is used. */
   generation: number;
+  onLoading: (loading: boolean) => void;
   onError: (message: string) => void;
   onSettings: () => void;
   /** Start a local branch for an issue; absent while no branch can be made. */
@@ -47,6 +53,7 @@ const author = (item: { user: { login: string } | null }) => item.user?.login ??
 export function IssuesPanel({
   remote,
   generation,
+  onLoading,
   onError,
   onSettings,
   onBranch,
@@ -65,6 +72,7 @@ export function IssuesPanel({
   const [issues, setIssues] = useState<Issue[]>([]);
   const [more, setMore] = useState(false);
   const [loading, setLoading] = useState(true);
+  useEffect(() => onLoading(loading), [loading, onLoading]);
   const [error, setError] = useState('');
   const [selected, setSelected] = useState<number | null>(null);
   const [creating, setCreating] = useState(false);
@@ -208,51 +216,57 @@ export function IssuesPanel({
       {issues.map((issue) => {
         const open = selected === issue.number;
         return (
-          <article className={`github-card ${open ? 'expanded' : ''}`} key={issue.number}>
-            <button
-              className="pr-title"
-              aria-expanded={open}
-              onClick={() => setSelected(open ? null : issue.number)}
-            >
-              {issue.state === 'open' ? <CircleDot size={16} /> : <CircleCheck size={16} />}
-              <strong>{issue.title}</strong>
-            </button>
-            <p>
-              #{issue.number} · {author(issue)} · <DateText value={issue.updated_at} />
-              {issue.comments > 0 && (
+          <ItemCard
+            key={issue.number}
+            icon={
+              issue.state === 'open' ? (
+                <CircleDot size={15} className="state-icon open" aria-hidden="true" />
+              ) : issue.state_reason === 'not_planned' ? (
+                <CircleSlash size={15} className="state-icon draft" aria-hidden="true" />
+              ) : (
+                <CircleCheck size={15} className="state-icon merged" aria-hidden="true" />
+              )
+            }
+            title={issue.title}
+            open={open}
+            onToggle={() => setSelected(open ? null : issue.number)}
+            meta={
+              <>
+                #{issue.number} · {author(issue)} · <DateText value={issue.updated_at} />
+              </>
+            }
+            aside={
+              issue.comments > 0 && (
                 <span
                   className="issue-comments"
                   aria-label={`${issue.comments} ${issue.comments === 1 ? 'comment' : 'comments'}`}
                 >
                   <MessageSquare size={11} aria-hidden="true" /> {issue.comments}
                 </span>
-              )}
-            </p>
-            {labelNames(issue).length > 0 && (
-              <ul className="issue-labels" aria-label="Labels">
-                {labelNames(issue).map((name) => (
-                  <li key={name}>{name}</li>
-                ))}
-              </ul>
-            )}
-            {open && (
-              <IssueDetail
-                remote={remote}
-                issue={issue}
-                generation={generation}
-                labels={labels}
-                people={people}
-                onError={onError}
-                onBranch={onBranch}
-                onCloseWithCommit={onCloseWithCommit}
-                onChanged={(next) =>
-                  setIssues((list) =>
-                    list.map((item) => (item.number === next.number ? next : item)),
-                  )
-                }
-              />
-            )}
-          </article>
+              )
+            }
+            labels={
+              // An open issue shows them below, where they can be changed.
+              !open &&
+              labelNames(issue).length > 0 && (
+                <LabelChips names={labelNames(issue)} colors={labelColors(issue)} title="Labels" />
+              )
+            }
+          >
+            <IssueDetail
+              remote={remote}
+              issue={issue}
+              generation={generation}
+              labels={labels}
+              people={people}
+              onError={onError}
+              onBranch={onBranch}
+              onCloseWithCommit={onCloseWithCommit}
+              onChanged={(next) =>
+                setIssues((list) => list.map((item) => (item.number === next.number ? next : item)))
+              }
+            />
+          </ItemCard>
         );
       })}
       {!loading && !error && !issues.length && (
@@ -376,6 +390,7 @@ function IssueDetail({
         title="Labels"
         empty="None"
         chosen={labelNames(issue)}
+        colors={labelColors(issue)}
         choices={labels.names}
         disabled={!!busy}
         onOpen={labels.load}
@@ -391,7 +406,7 @@ function IssueDetail({
         onToggle={toggleAssignee}
       />
       <div className="section-heading">
-        COMMENTS <b>{issue.comments}</b>
+        Comments <b>{issue.comments}</b>
       </div>
       {commentError && <div className="notice error">{commentError}</div>}
       {!comments && !commentError && issue.comments > 0 && (
@@ -401,6 +416,7 @@ function IssueDetail({
         <Comment
           key={comment.id}
           author={author(comment)}
+          avatarUrl={comment.user?.avatar_url}
           at={comment.created_at}
           body={comment.body}
           remote={remote}
@@ -413,16 +429,17 @@ function IssueDetail({
         </p>
       )}
       <div className="pr-section">
-        <textarea
+        <SuggestField
           aria-label="Issue comment"
           rows={3}
           placeholder="Leave a comment"
           value={body}
           disabled={!!busy}
-          onChange={(event) => setBody(event.target.value)}
+          onValue={setBody}
         />
         <div className="button-row">
           <button
+            className="tint-accent"
             disabled={!!busy || !body.trim()}
             onClick={() =>
               void send<IssueComment>(
@@ -442,6 +459,7 @@ function IssueDetail({
           {open ? (
             <>
               <button
+                className="tint-green"
                 disabled={!!busy}
                 onClick={() =>
                   update(
@@ -451,9 +469,11 @@ function IssueDetail({
                 }
               >
                 {busy === 'close' && <Spinner />}
+                {busy !== 'close' && <CircleCheck size={13} />}
                 Close issue
               </button>
               <button
+                className="tint-amber"
                 disabled={!!busy}
                 onClick={() =>
                   update(
@@ -467,6 +487,7 @@ function IssueDetail({
             </>
           ) : (
             <button
+              className="tint-green"
               disabled={!!busy}
               onClick={() =>
                 update({ action: 'reopen', number: issue.number }, `Reopened #${issue.number}.`)
@@ -480,12 +501,13 @@ function IssueDetail({
       </div>
       <div className="button-row pr-actions">
         {open && onBranch && (
-          <button onClick={() => onBranch(issue)}>
+          <button className="tint-accent" onClick={() => onBranch(issue)}>
             <GitBranchPlus size={13} /> Create branch…
           </button>
         )}
         {open && onCloseWithCommit && (
           <button
+            className="tint-green"
             data-tooltip={`Adds “Closes #${issue.number}” to your next commit message. GitHub closes the issue when that commit reaches the default branch.`}
             onClick={() => onCloseWithCommit(issue)}
           >
@@ -493,6 +515,7 @@ function IssueDetail({
           </button>
         )}
         <button
+          className="tint-accent"
           onClick={() =>
             void api.openUrl(issue.html_url).catch((error) => onError(errorMessage(error)))
           }
@@ -567,11 +590,11 @@ function IssueCreate({
       </label>
       <label>
         Description
-        <textarea
+        <SuggestField
           rows={5}
           value={body}
           disabled={busy}
-          onChange={(event) => setBody(event.target.value)}
+          onValue={setBody}
           placeholder="What happens, and what should happen instead"
         />
       </label>

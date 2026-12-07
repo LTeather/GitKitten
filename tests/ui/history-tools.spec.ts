@@ -55,7 +55,7 @@ test('searches all history and selects a match', async ({ page }) => {
   await results.getByRole('button', { name: /Add a flight status badge/ }).click();
   await expect(page.getByRole('heading', { name: 'Add a flight status badge' })).toBeVisible();
   // CI status shows in the commit inspector too.
-  await expect(page.getByRole('img', { name: 'Checks failing: 1 of 2' })).toBeVisible();
+  await expect(page.getByRole('button', { name: '1 failed 1 of 2 passed' })).toBeVisible();
 
   await page.getByRole('textbox', { name: 'Find a commit' }).fill('no such commit anywhere');
   await page.getByRole('button', { name: 'Search all history' }).click();

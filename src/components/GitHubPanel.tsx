@@ -2,10 +2,11 @@ import { ChoicePicker } from './ChoicePicker';
 import { TabHighlight } from './TabHighlight';
 import { useEffect, useRef, useState } from 'react';
 import {
-  Download,
+  GitMerge,
   GitPullRequest,
+  GitPullRequestClosed,
   GitPullRequestCreate,
-  LockKeyhole,
+  GitPullRequestDraft,
   RefreshCw,
 } from 'lucide-react';
 import { api } from '../api';
@@ -15,20 +16,27 @@ import { errorMessage, type Snapshot } from '../types';
 import { ActionsPanel } from './ActionsPanel';
 import { DateText } from './DateText';
 import { IssuesPanel } from './IssuesPanel';
+import { ItemCard } from './ItemCard';
+import { Spinner } from './Spinner';
+import { useBrief } from '../hooks/useBrief';
 import { Pagination } from './Pagination';
 import { headBranch, PullRequestCreate, remoteBranches } from './PullRequestCreate';
 import { ChecksBadge } from './ChecksBadge';
 import { PullRequestDetail, type FinishPull } from './PullRequestDetail';
 
-interface Repository {
-  id: number;
-  full_name: string;
-  private: boolean;
-  clone_url: string;
-  ssh_url: string;
-  description: string | null;
+const pullIcons = {
+  Open: GitPullRequest,
+  Draft: GitPullRequestDraft,
+  Merged: GitMerge,
+  Closed: GitPullRequestClosed,
+};
+function PullIcon({ pr }: { pr: PullRequest }) {
+  const state = pullState(pr);
+  const Icon = pullIcons[state];
+  return <Icon size={15} className={`state-icon ${state.toLowerCase()}`} aria-hidden="true" />;
 }
-export type GitHubTab = 'repos' | 'pulls' | 'issues' | 'actions';
+
+export type GitHubTab = 'pulls' | 'issues' | 'actions';
 interface Props {
   path: string;
   /** The open repository, used to create pull requests from its current branch. */
@@ -38,7 +46,6 @@ interface Props {
   /** The expanded pull request, remembered across panel and app restarts. */
   pullRequest?: number | null;
   onPullRequest?: (number: number | null) => void;
-  onClone: (url: string) => void;
   onRefresh: () => Promise<void>;
   onError: (error: string) => void;
   onSettings: () => void;
@@ -60,7 +67,6 @@ export function GitHubPanel({
   viewer = null,
   pullRequest = null,
   onPullRequest,
-  onClone,
   onRefresh,
   onError,
   onSettings,
@@ -70,17 +76,20 @@ export function GitHubPanel({
   onCloseWithCommit,
   finishPull,
 }: Props) {
-  const [tab, setTab] = useState<GitHubTab>(path ? (openTab?.tab ?? 'pulls') : 'repos');
-  const [repos, setRepos] = useState<Repository[]>([]);
+  const [tab, setTab] = useState<GitHubTab>(openTab?.tab ?? 'pulls');
   const [pulls, setPulls] = useState<PullRequest[]>([]);
   const [pullFilter, setPullFilter] = useState<'pulls' | 'pulls_closed'>('pulls');
   const [remote, setRemote] = useState<GitHubRemote | null>(null);
   const [repository, setRepository] = useState<GitHubRepository | null>(null);
   const [page, setPage] = useState(1);
   const [loading, setLoading] = useState(false);
+  // Issues and Actions load their own lists.
+  const [listLoading, setListLoading] = useState(false);
+  // Quick refreshes still turn long enough to be seen.
+  const [pressed, setPressed] = useBrief(false, 600);
   const [checkingOut, setCheckingOut] = useState(false);
   const [error, setError] = useState('');
-  const [selected, setSelected] = useState<number | null>(path ? pullRequest : null);
+  const [selected, setSelected] = useState<number | null>(pullRequest);
   const [creating, setCreating] = useState(false);
   // A pull request merged here stays in view while it is open, to finish up.
   const [merged, setMerged] = useState<PullRequest | null>(null);
@@ -88,7 +97,6 @@ export function GitHubPanel({
     merged && merged.number === selected && !pulls.some((pr) => pr.number === merged.number)
       ? [merged, ...pulls]
       : pulls;
-  const [transport, setTransport] = useState<'https' | 'ssh'>('https');
   const [generation, setGeneration] = useState(0);
   const requestId = useRef(0);
   const reportPull = useRef(onPullRequest);
@@ -99,15 +107,15 @@ export function GitHubPanel({
   const lastCount = useRef(0);
   useEffect(() => {
     // Asking for the tab already shown keeps what is open in it.
-    if (openTab && path && openTab.tab !== tab) changeTab(openTab.tab);
+    if (openTab && openTab.tab !== tab) changeTab(openTab.tab);
     // Runs only when a tab is asked for, not when the user switches.
   }, [openTab]);
   useEffect(() => {
-    if (!createRequest || !path) return;
+    if (!createRequest) return;
     setTab('pulls');
     setSelected(null);
     setCreating(true);
-  }, [createRequest, path]);
+  }, [createRequest]);
 
   useEffect(() => {
     const request = ++requestId.current;
@@ -115,33 +123,26 @@ export function GitHubPanel({
     setError('');
     void (async () => {
       try {
-        if (tab === 'repos') {
-          const result = await api.github<Repository[]>('repos', page);
+        const nextRemote = await api.githubRemote(path);
+        if (request !== requestId.current) return;
+        setRemote(nextRemote);
+        // Issues and Actions load their own lists.
+        if (tab !== 'pulls') return;
+        if (nextRemote) {
+          const [result, details] = await Promise.all([
+            api.github<PullRequest[]>(pullFilter, page, nextRemote.owner, nextRemote.repo),
+            api
+              .github<GitHubRepository>('repo', 1, nextRemote.owner, nextRemote.repo)
+              .catch(() => null),
+          ]);
           if (request !== requestId.current) return;
           lastCount.current = result.length;
-          setRepos(result);
-        } else if (path) {
-          const nextRemote = await api.githubRemote(path);
-          if (request !== requestId.current) return;
-          setRemote(nextRemote);
-          // Issues and Actions load their own lists.
-          if (tab !== 'pulls') return;
-          if (nextRemote) {
-            const [result, details] = await Promise.all([
-              api.github<PullRequest[]>(pullFilter, page, nextRemote.owner, nextRemote.repo),
-              api
-                .github<GitHubRepository>('repo', 1, nextRemote.owner, nextRemote.repo)
-                .catch(() => null),
-            ]);
-            if (request !== requestId.current) return;
-            lastCount.current = result.length;
-            setPulls(result);
-            setRepository(details);
-          } else {
-            setPulls([]);
-            setRepository(null);
-            lastCount.current = 0;
-          }
+          setPulls(result);
+          setRepository(details);
+        } else {
+          setPulls([]);
+          setRepository(null);
+          lastCount.current = 0;
         }
       } catch (error) {
         if (request === requestId.current) setError(errorMessage(error));
@@ -181,35 +182,29 @@ export function GitHubPanel({
   return (
     <div className="github-panel">
       <div className="tab-bar">
-        <TabHighlight active={`${tab} ${!!path}`} />
-        <button className={tab === 'repos' ? 'active' : ''} onClick={() => changeTab('repos')}>
-          Repositories
-        </button>
-        <button
-          disabled={!path}
-          className={tab === 'pulls' ? 'active' : ''}
-          onClick={() => changeTab('pulls')}
-        >
+        <TabHighlight active={tab} />
+        <button className={tab === 'pulls' ? 'active' : ''} onClick={() => changeTab('pulls')}>
           Pull requests
         </button>
-        {path && (
-          <>
-            <button
-              className={tab === 'issues' ? 'active' : ''}
-              onClick={() => changeTab('issues')}
-            >
-              Issues
-            </button>
-            <button
-              className={tab === 'actions' ? 'active' : ''}
-              onClick={() => changeTab('actions')}
-            >
-              Actions
-            </button>
-          </>
-        )}
-        <button data-tooltip="Refresh GitHub" aria-label="Refresh GitHub" onClick={reloadList}>
-          <RefreshCw size={14} />
+        <button className={tab === 'issues' ? 'active' : ''} onClick={() => changeTab('issues')}>
+          Issues
+        </button>
+        <button className={tab === 'actions' ? 'active' : ''} onClick={() => changeTab('actions')}>
+          Actions
+        </button>
+        <button
+          data-tooltip="Refresh GitHub"
+          aria-label="Refresh GitHub"
+          onClick={() => {
+            setPressed(true);
+            reloadList();
+          }}
+        >
+          {pressed || loading || (tab !== 'pulls' && listLoading) ? (
+            <Spinner size={14} />
+          ) : (
+            <RefreshCw size={14} />
+          )}
         </button>
       </div>
       {error && (
@@ -218,41 +213,8 @@ export function GitHubPanel({
           <button onClick={onSettings}>GitHub settings</button>
         </div>
       )}
-      {loading && !(tab === 'pulls' ? pulls.length : tab !== 'repos' && remote) ? (
+      {loading && !(tab === 'pulls' ? pulls.length : remote) ? (
         <p className="subtle-empty loading-message">Loading from GitHub…</p>
-      ) : tab === 'repos' ? (
-        <>
-          <div className="transport-picker">
-            <label>
-              Clone with{' '}
-              <ChoicePicker
-                label="Clone with"
-                value={transport}
-                choices={[
-                  { value: 'https', label: 'HTTPS' },
-                  { value: 'ssh', label: 'SSH' },
-                ]}
-                onChange={(value) => setTransport(value as 'https' | 'ssh')}
-              />
-            </label>
-          </div>
-          {repos.map((repo) => (
-            <div className="github-card" key={repo.id}>
-              <strong>
-                {repo.private && <LockKeyhole size={13} />}
-                {repo.full_name}
-              </strong>
-              <p>{repo.description || 'No description'}</p>
-              <button onClick={() => onClone(transport === 'ssh' ? repo.ssh_url : repo.clone_url)}>
-                <Download size={14} />
-                Clone repository
-              </button>
-            </div>
-          ))}
-          {!repos.length && !error && (
-            <p className="subtle-empty">No accessible repositories found.</p>
-          )}
-        </>
       ) : !remote ? (
         !error && <div className="notice">This repository has no supported GitHub remote.</div>
       ) : tab === 'issues' ? (
@@ -260,6 +222,7 @@ export function GitHubPanel({
           key={`${remote.owner}/${remote.repo}`}
           remote={remote}
           generation={generation}
+          onLoading={setListLoading}
           onError={onError}
           onSettings={onSettings}
           onBranch={onIssueBranch}
@@ -270,6 +233,7 @@ export function GitHubPanel({
           key={`${remote.owner}/${remote.repo}`}
           remote={remote}
           generation={generation}
+          onLoading={setListLoading}
           branches={snapshot ? remoteBranches(snapshot, remote) : []}
           branch={snapshot ? headBranch(snapshot, remote) : null}
           onError={onError}
@@ -308,46 +272,34 @@ export function GitHubPanel({
             />
           )}
           {listed.map((pr) => (
-            <article
-              className={`github-card ${selected === pr.number ? 'expanded' : ''}`}
+            <ItemCard
               key={pr.number}
-            >
-              <button
-                className="pr-title"
-                aria-expanded={selected === pr.number}
-                onClick={() => setSelected(selected === pr.number ? null : pr.number)}
-              >
-                <GitPullRequest size={16} />
-                <strong>{pr.title}</strong>
-              </button>
-              <p>
-                #{pr.number} · {pr.user.login} · {pullState(pr)} ·{' '}
-                <DateText value={pr.updated_at} />{' '}
-                {pr.state !== 'closed' && <ChecksBadge remote={remote} sha={pr.head.sha} />}
-              </p>
-              {selected === pr.number && (
+              icon={<PullIcon pr={pr} />}
+              title={pr.title}
+              open={selected === pr.number}
+              onToggle={() => setSelected(selected === pr.number ? null : pr.number)}
+              meta={
                 <>
-                  <PullRequestDetail
-                    remote={remote}
-                    repository={repository}
-                    number={pr.number}
-                    viewer={viewer}
-                    onCheckout={() => checkout(pr.number)}
-                    onChanged={reloadList}
-                    onMerged={setMerged}
-                    finish={finishPull?.(remote)}
-                    onError={onError}
-                  />
-                  {checkingOut && <small>Checking out pr/{pr.number}…</small>}
-                  {pullState(pr) !== 'Merged' && (
-                    <small>
-                      Existing pr/{pr.number} branches are preserved; merge fetched updates
-                      explicitly.
-                    </small>
-                  )}
+                  #{pr.number} · {pr.user.login} ·{' '}
+                  {pullState(pr) !== 'Open' && `${pullState(pr)} · `}
+                  <DateText value={pr.updated_at} />
                 </>
-              )}
-            </article>
+              }
+              aside={pr.state !== 'closed' && <ChecksBadge remote={remote} sha={pr.head.sha} />}
+            >
+              <PullRequestDetail
+                remote={remote}
+                repository={repository}
+                number={pr.number}
+                viewer={viewer}
+                checkingOut={checkingOut}
+                onCheckout={() => checkout(pr.number)}
+                onChanged={reloadList}
+                onMerged={setMerged}
+                finish={finishPull?.(remote)}
+                onError={onError}
+              />
+            </ItemCard>
           ))}
           {!listed.length && !error && !loading && (
             <p className="subtle-empty">
@@ -356,7 +308,7 @@ export function GitHubPanel({
           )}
         </>
       )}
-      {(tab === 'repos' || tab === 'pulls') && (
+      {tab === 'pulls' && (
         <Pagination page={page} more={lastCount.current >= 50} loading={loading} onPage={setPage} />
       )}
     </div>

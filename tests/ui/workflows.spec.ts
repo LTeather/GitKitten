@@ -36,7 +36,21 @@ test('publishes a new repository to GitHub', async ({ page }) => {
   await page.goto('/');
   await page.getByRole('button', { name: 'Sign in with GitHub', exact: true }).click();
   await page.getByRole('button', { name: /New repository/ }).click();
+  const create = page.getByRole('dialog', { name: 'New repository' });
+  await create.getByRole('textbox', { name: 'Name' }).fill('what?');
+  await expect(create.getByRole('alert')).toHaveText('A folder cannot have this name.');
+  await create.getByRole('textbox', { name: 'Name' }).fill('new-project');
+  await create.getByRole('button', { name: 'Choose…' }).click();
+  await create.getByRole('button', { name: '.gitignore' }).click();
+  await page.getByRole('menuitemradio', { name: 'Node' }).click();
+  await create.getByRole('button', { name: 'Licence' }).click();
+  await page.getByRole('menuitemradio', { name: 'MIT License' }).click();
+  await expect(create).toContainText('/sandbox/projects/new-project');
+  await page.screenshot({ path: 'test-results/new-repository.png' });
+  await create.getByRole('button', { name: 'Create repository' }).click();
   await expect(page.getByRole('heading', { name: 'Commit history' })).toBeVisible();
+  for (const name of ['README.md', '.gitignore', 'LICENSE'])
+    await expect(page.locator('.changes-files')).toContainText(name);
   await commitAll(page, 'Initial commit');
   await expect(sync(page)).toContainText('Publish repository');
   await sync(page).click();

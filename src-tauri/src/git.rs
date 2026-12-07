@@ -1361,7 +1361,10 @@ impl GitService {
                 value,
                 &request.paths,
                 &request.hunks,
-                request.amend,
+                crate::selected_commit::CommitOptions {
+                    amend: request.amend,
+                    skip_hooks: request.skip_hooks,
+                },
             );
         }
         if matches!(
@@ -3044,6 +3047,9 @@ pub struct Mutation {
     /// For `commit_selected`: replace the tip named by `base` instead.
     #[serde(default)]
     pub amend: bool,
+    /// For `commit_selected`: leave out the pre-commit and commit-msg hooks.
+    #[serde(default, rename = "skipHooks")]
+    pub skip_hooks: bool,
     /// For `push`: tags created in the app to push along with the branch.
     #[serde(default)]
     pub tags: Vec<String>,
@@ -6319,6 +6325,12 @@ b
         );
         assert!(!dir.path().join(".git/index.lock").exists());
         assert!(git.history(path, 20, None, None).unwrap().is_empty());
+
+        // The same commit goes through when the user skips the hooks.
+        let mut skipping = request("commit_selected", Some("Accepted"), &["file.txt"]);
+        skipping.skip_hooks = true;
+        git.mutate(path, skipping).unwrap();
+        assert_eq!(git.history(path, 20, None, None).unwrap().len(), 1);
     }
 
     #[test]

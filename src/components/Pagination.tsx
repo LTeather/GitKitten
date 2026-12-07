@@ -10,6 +10,8 @@ export function Pagination({
   loading: boolean;
   onPage: (page: number) => void;
 }) {
+  // Everything fits on one page.
+  if (page === 1 && !more) return null;
   return (
     <div className="pagination">
       <button disabled={page === 1 || loading} onClick={() => onPage(page - 1)}>

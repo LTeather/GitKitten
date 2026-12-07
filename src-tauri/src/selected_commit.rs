@@ -584,6 +584,14 @@ fn prepare(
     })
 }
 
+#[derive(Clone, Copy, Default)]
+pub struct CommitOptions {
+    /// Replace the latest commit instead of adding one.
+    pub amend: bool,
+    /// Leave out the pre-commit and commit-msg hooks.
+    pub skip_hooks: bool,
+}
+
 /// The caller already holds GitKitten's per-repository mutation lock.
 pub fn commit(
     git: &GitService,
@@ -592,10 +600,10 @@ pub fn commit(
     message: &str,
     paths: &[String],
     exclusions: &[HunkExclusion],
-    amend: bool,
+    options: CommitOptions,
 ) -> Result<String> {
     // Amending may change only the message, so it needs no files.
-    if message.trim().is_empty() || (paths.is_empty() && !amend) {
+    if message.trim().is_empty() || (paths.is_empty() && !options.amend) {
         return Err(AppError::new(
             "invalid_request",
             "Enter a summary and select at least one file.",
@@ -603,8 +611,11 @@ pub fn commit(
     }
     let prepared = prepare(git, root, snapshot, paths, exclusions)?;
     let mut commit = vec!["-c", "core.editor=true", "commit"];
-    if amend {
+    if options.amend {
         commit.push("--amend");
+    }
+    if options.skip_hooks {
+        commit.push("--no-verify");
     }
     commit.extend(["-m", message]);
     let output = git.run_with_index(root, &commit, Some(&prepared.selected_index()))?;

@@ -97,6 +97,10 @@ branch exploration; preserve that direction and GitKitten's own branding.
 | `src-tauri/src/transfer.rs`, `src/hooks/useTransfer.ts`                              | Progress and cancelling for clone, fetch, pull and push                |
 | `src/paging.ts`, `src/components/Comment.tsx`                                        | Bounded loading of comments and their shared display                   |
 | `src/avatars.ts`, `src/hooks/useAuthorAvatars.ts`                                    | Sequential visible-author lookups and cached avatar state              |
+| `src/suggest.ts`, `src/components/SuggestField.tsx`                                  | Issue and people suggestions in message fields                         |
+| `src-tauri/src/quitting.rs`, `src/components/QuitDialog.tsx`                         | Asking before closing while Git works                                  |
+| `src-tauri/src/starter.rs`, `src/components/NewRepositoryDialog.tsx`                 | New repositories with README, .gitignore and licence                   |
+| `src/components/ItemCard.tsx`, `src/components/LabelChips.tsx`                       | Shared cards and label colours of the GitHub lists                     |
 | `src/appMenu.ts`, `src-tauri/src/app_menu.rs`                                        | Fixed macOS menu actions shared with the command palette               |
 
 ## Implementation conventions
@@ -236,6 +240,10 @@ branch exploration; preserve that direction and GitKitten's own branding.
   means a branch has no unique commits; show its unmerged count for review.
 - Pins are device-local preferences, not refs or GitHub state. Preserve per-repository
   full-ref keys and the 50-item bounds when reading malformed or stale storage.
+- Commands that change a repository hold a `quitting::begin` guard, so closing the app asks first.
+- `skipHooks` applies to one commit and is never stored. Starter files never replace
+  existing ones. Use `SuggestField` for fields whose text GitHub reads, and never let it
+  take Ctrl/⌘+Enter.
 - The macOS menu bar only sends fixed action IDs. Keep `app_menu.rs` and
   `src/appMenu.ts` in step, reuse the toolbar's handlers and guards, and leave each
   ⌘ key to either the menu or `keydown`, never both.

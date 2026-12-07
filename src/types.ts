@@ -186,6 +186,8 @@ export interface Mutation {
   target?: string;
   /** For commit_selected: replace the tip named by `base` instead of adding a commit. */
   amend?: boolean;
+  /** For commit_selected: leave out the pre-commit and commit-msg hooks. */
+  skipHooks?: boolean;
   paths?: string[];
   force?: boolean;
   /**
@@ -296,6 +298,12 @@ export interface TransferProgress {
   percent: number | null;
   /** Size and speed, when known. */
   detail: string | null;
+}
+/** What a new repository starts with. Templates are named as GitHub lists them. */
+export interface StarterFiles {
+  readme: boolean;
+  gitignore?: string;
+  license?: string;
 }
 /** A repository that was cloned or initialized. */
 export interface CreatedClone {

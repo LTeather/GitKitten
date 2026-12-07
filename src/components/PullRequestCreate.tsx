@@ -5,6 +5,7 @@ import { api } from '../api';
 import type { GitHubRemote, PullRequest } from '../github';
 import { errorMessage, shortRef, type Snapshot } from '../types';
 import { Spinner } from './Spinner';
+import { SuggestField } from './SuggestField';
 
 interface Props {
   remote: GitHubRemote;
@@ -114,11 +115,11 @@ export function PullRequestCreate({ remote, snapshot, defaultBase, onCreated, on
       </label>
       <label>
         Description
-        <textarea
+        <SuggestField
           rows={5}
           value={body}
           disabled={busy}
-          onChange={(event) => setBody(event.target.value)}
+          onValue={setBody}
           placeholder="Why it changes, and how to test it"
         />
       </label>

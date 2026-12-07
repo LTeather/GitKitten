@@ -1,7 +1,10 @@
-import { useEffect, useState } from 'react';
-import { CircleCheck, CircleDashed, CircleX } from 'lucide-react';
+import { useEffect, useState, type ReactNode } from 'react';
+import { ChevronDown, CircleCheck, CircleDashed, CircleX } from 'lucide-react';
 import { api } from '../api';
-import { checksSummary, type Check } from '../github';
+import { checksSummary, type Check, type GitHubRemote } from '../github';
+import { CheckList } from './CheckList';
+
+type Remote = { owner: string; repo: string } | null;
 
 // One request per commit for a short while, however many views show it.
 const cache = new Map<string, { at: number; checks: Promise<Check[]> }>();
@@ -18,26 +21,90 @@ function loadChecks(owner: string, repo: string, sha: string) {
   return checks;
 }
 
-/** A commit's overall CI state as a small icon and count; nothing without checks. */
-export function ChecksBadge({
-  remote,
-  sha,
-}: {
-  remote: { owner: string; repo: string } | null;
-  sha: string | undefined;
-}) {
+/** A commit's checks; null until loaded. `follow` asks again while some are running. */
+function useChecks(remote: Remote, sha: string | undefined, follow = false) {
   const [checks, setChecks] = useState<Check[] | null>(null);
+  const [round, setRound] = useState(0);
+  const key = `${remote?.owner}/${remote?.repo}@${sha}`;
+  useEffect(() => setChecks(null), [key]);
   useEffect(() => {
-    setChecks(null);
     if (!remote || !sha) return;
     let current = true;
+    let timer: ReturnType<typeof setTimeout>;
     void loadChecks(remote.owner, remote.repo, sha)
-      .then((result) => current && setChecks(result))
+      .then((result) => {
+        if (!current) return;
+        setChecks(result);
+        if (follow && result.some((check) => check.state === 'pending'))
+          timer = setTimeout(() => setRound((value) => value + 1), FRESH);
+      })
       .catch(() => undefined);
     return () => {
       current = false;
+      clearTimeout(timer);
     };
-  }, [remote?.owner, remote?.repo, sha]); // remote is re-created by parents; compare its parts.
+    // `remote` is re-created by parents; the key compares its parts.
+  }, [key, round, follow]);
+  return checks;
+}
+
+const stateIcons = { success: CircleCheck, failure: CircleX, pending: CircleDashed };
+
+/** A commit's checks in words beside its author, and the list of them when opened. */
+export function CommitChecks({
+  remote,
+  sha,
+  onError,
+  children,
+}: {
+  remote: GitHubRemote | null;
+  sha: string;
+  onError?: (message: string) => void;
+  /** The author, on the same row. */
+  children: ReactNode;
+}) {
+  const checks = useChecks(remote, sha, true);
+  const [open, setOpen] = useState(false);
+  const state = checks && checksSummary(checks);
+  const shown = checks && state && state !== 'neutral' && state !== 'skipped';
+  const count = (state: Check['state']) => checks!.filter((check) => check.state === state).length;
+  const Icon = shown && stateIcons[state];
+  return (
+    <>
+      <div className="author-card">
+        {children}
+        {shown && Icon && (
+          <button
+            className={`commit-checks ${state}`}
+            aria-expanded={open}
+            data-tooltip={open ? 'Hide checks' : 'Show checks'}
+            onClick={() => setOpen(!open)}
+          >
+            <Icon size={16} aria-hidden="true" />
+            <span>
+              <strong>
+                {state === 'success'
+                  ? 'Checks passed'
+                  : state === 'failure'
+                    ? `${count('failure')} failed`
+                    : `${count('pending')} in progress`}
+              </strong>
+              <small>
+                {count('success')} of {checks.length} passed
+              </small>
+            </span>
+            <ChevronDown size={13} aria-hidden="true" />
+          </button>
+        )}
+      </div>
+      {shown && open && <CheckList checks={checks} remote={remote!} onError={onError} />}
+    </>
+  );
+}
+
+/** A commit's overall CI state as a small icon and count; nothing without checks. */
+export function ChecksBadge({ remote, sha }: { remote: Remote; sha: string | undefined }) {
+  const checks = useChecks(remote, sha);
   const state = checks && checksSummary(checks);
   if (!checks || !state || state === 'neutral' || state === 'skipped') return null;
   const passed = checks.filter((check) => check.state === 'success').length;
@@ -47,7 +114,7 @@ export function ChecksBadge({
       : state === 'pending'
         ? `Checks in progress: ${passed} of ${checks.length} passed`
         : `All ${checks.length} checks passed`;
-  const Icon = state === 'success' ? CircleCheck : state === 'failure' ? CircleX : CircleDashed;
+  const Icon = stateIcons[state];
   return (
     <span className={`checks-badge ${state}`} role="img" aria-label={label} data-tooltip={label}>
       <Icon size={12} aria-hidden="true" />

@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   issueBranch,
+  jobDuration,
   labelNames,
   logLines,
   onlyIssues,
@@ -50,6 +51,16 @@ describe('workflow runs', () => {
     expect(state('completed', 'cancelled')).toEqual(['skipped', 'Cancelled']);
     expect(state('completed', 'timed_out')).toEqual(['failure', 'Timed out']);
     expect(state('completed', 'failure')).toEqual(['failure', 'Failed']);
+  });
+  it('says how long a job took', () => {
+    const took = (completed_at: string | null) =>
+      jobDuration({ started_at: '2026-12-06T10:00:00Z', completed_at });
+    expect(took('2026-12-06T10:00:42Z')).toBe('42s');
+    expect(took('2026-12-06T10:01:20Z')).toBe('1m 20s');
+    expect(took('2026-12-06T12:05:00Z')).toBe('2h 5m');
+    expect(took(null)).toBe('');
+    // Skipped jobs can end before they start.
+    expect(took('2026-12-06T09:59:59Z')).toBe('');
   });
   it('cleans job logs and marks errors', () => {
     const log = [

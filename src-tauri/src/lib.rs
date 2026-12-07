@@ -9,8 +9,10 @@ mod history_tools;
 mod image_preview;
 mod open_requests;
 mod paths;
+mod quitting;
 mod repository_watch;
 mod selected_commit;
+mod starter;
 mod transfer;
 
 use git::{AppError, GitService, Result};
@@ -336,6 +338,7 @@ async fn mutate(
 ) -> Result<String> {
     let git = state.git.clone();
     let action = request.action.clone();
+    let _working = quitting::begin(&app, &action);
     app.emit(
         "operation-progress",
         json!({"path":path,"action":action,"running":true}),
@@ -416,9 +419,21 @@ async fn create_repository(
     state: State<'_, AppState>,
     destination: String,
     remote: Option<String>,
+    files: Option<starter::StarterFiles>,
 ) -> Result<git::Created> {
     github::require_sign_in()?;
     let git = state.git.clone();
+    let _working = quitting::begin(&app, if remote.is_some() { "clone" } else { "create" });
+    // Templates first: a failed download leaves nothing behind.
+    let files = files.unwrap_or_default();
+    let gitignore = match &files.gitignore {
+        Some(name) => Some(state.github.template("gitignores", name).await?),
+        None => None,
+    };
+    let license = match &files.license {
+        Some(key) => Some(state.github.template("licenses", key).await?),
+        None => None,
+    };
     let active = ActiveTransfer::start(&app, &destination);
     let transfer = active.transfer.clone();
     blocking(move || {
@@ -437,8 +452,22 @@ async fn create_repository(
         let target = Path::new(&destination);
         std::fs::create_dir_all(target).map_err(git::io_error)?;
         git.run(target, &["init", "-b", "main"])?;
+        let root = git.root(&destination)?;
+        let mut starters = Vec::new();
+        if files.readme {
+            let name = root.file_name().unwrap_or_default().to_string_lossy();
+            starters.push(("README.md", format!("# {name}\n")));
+        }
+        starters.extend(gitignore.map(|text| (".gitignore", text)));
+        starters.extend(license.map(|text| {
+            (
+                "LICENSE",
+                starter::license_for(&text, &git.identity(&[]).name),
+            )
+        }));
+        starter::write(&root, &starters)?;
         Ok(git::Created {
-            path: git.root(&destination)?.to_string_lossy().into(),
+            path: root.to_string_lossy().into(),
             submodule_error: None,
         })
     })
@@ -726,12 +755,14 @@ async fn github_remote(state: State<'_, AppState>, path: String) -> Result<Value
 }
 #[tauri::command]
 async fn checkout_pr(
+    app: tauri::AppHandle,
     state: State<'_, AppState>,
     path: String,
     remote: String,
     number: u32,
 ) -> Result<()> {
     let git = state.git.clone();
+    let _working = quitting::begin(&app, "checkout");
     blocking(move || {
         let root = git.root(&path)?;
         let lock = git.lock_for(&root)?;
@@ -843,7 +874,15 @@ fn updater_configured(app: tauri::AppHandle) -> bool {
 pub fn run() {
     let mut builder = tauri::Builder::default()
         .manage(open_requests::Pending::default())
-        .manage(Transfers::default());
+        .manage(Transfers::default())
+        .manage(quitting::Running::default())
+        .on_window_event(|window, event| {
+            if let tauri::WindowEvent::CloseRequested { api, .. } = event {
+                if !quitting::allowed(window.app_handle()) {
+                    api.prevent_close();
+                }
+            }
+        });
     // A second start hands its folder or link to the running app. Development
     // builds share the installed app's identifier, so they start regardless.
     if !cfg!(debug_assertions) {
@@ -854,7 +893,11 @@ pub fn run() {
     if cfg!(target_os = "macos") {
         builder = builder.menu(app_menu::build).on_menu_event(|app, event| {
             let id = event.id().as_ref();
-            if app_menu::is_action(id) {
+            if id == app_menu::QUIT {
+                if quitting::allowed(app) {
+                    app.exit(0);
+                }
+            } else if app_menu::is_action(id) {
                 let _ = app.emit("menu-action", id);
             }
         });
@@ -941,6 +984,7 @@ pub fn run() {
             conflict_file,
             mutate,
             cancel_transfer,
+            quitting::quit,
             create_repository,
             signing,
             save_signing,

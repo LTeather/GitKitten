@@ -228,7 +228,7 @@ test('the toolbar shows the logo with its name, then just the cat, then nothing'
   const name = brand.locator('.brand > span').first();
   const cat = brand.locator('img');
   await expect(name).toBeVisible();
-  expect((await cat.boundingBox())!.height).toBe(34);
+  expect((await cat.boundingBox())!.height).toBe(39);
   await page.setViewportSize({ width: 1070, height: 920 });
   await expect(name).toBeHidden();
   await expect(cat).toBeVisible();

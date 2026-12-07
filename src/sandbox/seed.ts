@@ -241,11 +241,14 @@ export function createSandbox(): Sandbox {
     output: string[] = [],
   ): SandboxRun['jobs'][number] => {
     const status = conclusion ? 'completed' : 'in_progress';
+    const started = ago(4);
     return {
       id,
       name,
       status,
       conclusion,
+      started_at: new Date(started).toISOString(),
+      completed_at: conclusion && new Date(started + (35 + (id % 100) * 17) * 1000).toISOString(),
       steps: [
         { name: 'Check out', number: 1, status: 'completed', conclusion: 'success' },
         { name: `Run npm run ${name}`, number: 2, status, conclusion },

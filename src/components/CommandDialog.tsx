@@ -8,6 +8,7 @@ import { Spinner } from './Spinner';
 export type Dialog =
   | { kind: 'settings' }
   | { kind: 'clone'; remote: string }
+  | { kind: 'new' }
   | {
       kind: 'input';
       action: string;
@@ -24,7 +25,7 @@ export type Dialog =
   | null;
 
 interface Props {
-  dialog: Exclude<Dialog, null>;
+  dialog: Exclude<Dialog, null | { kind: 'new' }>;
   settings: Settings;
   auth: GitHubAuth;
   gitVersion: string | null;

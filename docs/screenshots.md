@@ -42,7 +42,7 @@ The app normally defaults to System mode; set Dark explicitly for documentation.
    repository.
 
    Keep the current coloured lane headers and branch/tag labels in the workspace
-   capture. The GitHub panel should show its Repositories, Pull requests, Issues
+   capture. The GitHub panel should show its Pull requests, Issues
    and Actions tabs; keep the Pull requests tab selected for `pull-request.png`.
    Keep the PR's Open/Closed list filter visible and wait for Markdown, reviewers
    and checks to finish loading. Do not request reviewers or edit the PR merely

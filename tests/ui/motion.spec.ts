@@ -118,7 +118,7 @@ test('the tab highlight follows the active GitHub tab', async ({ page }) => {
   await page.getByRole('tab', { name: 'Branches', exact: true }).click();
   await page.getByRole('button', { name: 'Pull requests', exact: true }).click();
   const bar = page.locator('.tab-bar');
-  for (const name of ['Issues', 'Repositories', 'Actions']) {
+  for (const name of ['Issues', 'Pull requests', 'Actions']) {
     await bar.getByRole('button', { name, exact: true }).click();
     const tab = await bar.getByRole('button', { name, exact: true }).boundingBox();
     await expect
@@ -277,7 +277,7 @@ for (const [name, open] of Object.entries<(page: Page) => Promise<void>>({
     await page.getByRole('tab', { name: 'Branches', exact: true }).click();
     await page.getByRole('button', { name: 'Pull requests', exact: true }).click();
     await page.locator('.tab-bar').getByRole('button', { name: 'Actions', exact: true }).click();
-    await page.locator('.github-panel').getByRole('button', { name: /fail/i }).first().click();
+    await page.locator('.item-card', { hasText: 'Failed' }).locator('.pr-title').click();
     await page.getByRole('button', { name: /log/i }).first().click();
     await expect(page.locator('.log-dialog .loading-message')).toHaveCount(0);
   },

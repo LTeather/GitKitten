@@ -414,17 +414,19 @@ test('finishes up after merging a pull request', async ({ page }) => {
   await expect(detail.locator('.pr-state')).toHaveText('Merged');
 });
 
-test('counts long commit summaries', async ({ page }) => {
+test('warns about long commit summaries', async ({ page }) => {
   await openSample(page);
   const summary = page.getByRole('textbox', { name: 'Commit summary' });
   const count = page.locator('.summary-length');
   await summary.fill('x'.repeat(50));
   await expect(count).toHaveCount(0);
   await summary.fill('x'.repeat(51));
-  await expect(count).toHaveText('51/72');
+  await expect(count).toHaveAccessibleName(/51 characters long/);
   await expect(count).not.toHaveClass(/long/);
   await summary.fill('x'.repeat(73));
   await expect(count).toHaveClass(/long/);
+  await count.hover();
+  await expect(page.getByRole('tooltip')).toContainText('GitHub cuts it off after 72');
   await page.screenshot({ path: 'test-results/summary-length.png' });
 });
 

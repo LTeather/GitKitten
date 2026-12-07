@@ -1,6 +1,6 @@
 // GitHub Issues and Actions: the REST shapes GitKitten reads, the writes it can
 // send, and how both are shown.
-import type { Check } from './github';
+import type { Check, GitHubUser } from './github';
 
 export interface Issue {
   number: number;
@@ -9,8 +9,8 @@ export interface Issue {
   body: string | null;
   state: 'open' | 'closed';
   state_reason?: string | null;
-  user: { login: string } | null;
-  labels: ({ name?: string } | string)[];
+  user: GitHubUser | null;
+  labels: ({ name?: string; color?: string | null } | string)[];
   assignees?: { login: string }[] | null;
   comments: number;
   updated_at: string;
@@ -20,7 +20,7 @@ export interface Issue {
 export interface IssueComment {
   id: number;
   body: string;
-  user: { login: string } | null;
+  user: GitHubUser | null;
   created_at: string;
 }
 export type IssueAction =
@@ -44,6 +44,14 @@ export const labelNames = (issue: Issue) =>
   issue.labels
     .map((label) => (typeof label === 'string' ? label : (label.name ?? '')))
     .filter(Boolean);
+
+/** The colours GitHub sends with an issue's labels, by name. */
+export const labelColors = (issue: Issue): Record<string, string> =>
+  Object.fromEntries(
+    issue.labels.flatMap((label) =>
+      typeof label !== 'string' && label.name && label.color ? [[label.name, label.color]] : [],
+    ),
+  );
 
 export const assigneeNames = (issue: Issue) =>
   (issue.assignees ?? []).map((person) => person.login);
@@ -78,6 +86,8 @@ export interface WorkflowRun extends Progress {
 export interface WorkflowJob extends Progress {
   id: number;
   name: string;
+  started_at?: string | null;
+  completed_at?: string | null;
   steps?: ({ name: string; number: number } & Progress)[];
 }
 export interface JobLog {
@@ -113,6 +123,16 @@ export function progressLabel(item: Progress): string {
     default:
       return 'Failed';
   }
+}
+
+/** How long a finished job took, such as `1m 20s`. */
+export function jobDuration(job: Pick<WorkflowJob, 'started_at' | 'completed_at'>): string {
+  const time = Date.parse(job.completed_at ?? '') - Date.parse(job.started_at ?? '');
+  if (!(time >= 0)) return '';
+  const seconds = Math.round(time / 1000);
+  const minutes = Math.floor(seconds / 60);
+  if (minutes >= 60) return `${Math.floor(minutes / 60)}h ${minutes % 60}m`;
+  return minutes ? `${minutes}m ${seconds % 60}s` : `${seconds}s`;
 }
 
 export interface LogLine {
