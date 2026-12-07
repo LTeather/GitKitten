@@ -1,7 +1,7 @@
 import { Download, FolderOpen, Github, Pin, Plus } from 'lucide-react';
 import { desktop } from '../api';
 import type { GitHubAuth } from '../hooks/useGitHubAuth';
-import { repositoryName } from '../paths';
+import { displayPath, repositoryName } from '../paths';
 import { usePins } from '../pins';
 import { inSandbox } from '../sandbox/flag';
 import { GitHubConnection } from './GitHubConnection';
@@ -81,7 +81,7 @@ export function Welcome({
                     <FolderOpen size={17} />
                     <div>
                       <strong>{repositoryName(path)}</strong>
-                      <span>{path}</span>
+                      <span>{displayPath(path)}</span>
                     </div>
                     {pinned.includes(path) && <Pin size={13} aria-label="Pinned" />}
                     {remoteStatus[path] && (

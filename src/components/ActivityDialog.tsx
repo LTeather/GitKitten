@@ -11,6 +11,7 @@ import {
 import { clearActivity, useActivity } from '../activity';
 import { DateText } from './DateText';
 import { ChoicePicker } from './ChoicePicker';
+import { displayPath } from '../paths';
 import { Modal } from './Modal';
 
 const states = {
@@ -33,7 +34,7 @@ export function ActivityDialog({ onClose }: { onClose: () => void }) {
       (!repository || entry.path === repository) &&
       (!action || entry.action === action) &&
       (!status || entry.state === status) &&
-      (!query || `${entry.action} ${entry.path}`.toLowerCase().includes(query)),
+      (!query || `${entry.action} ${displayPath(entry.path)}`.toLowerCase().includes(query)),
   );
   const pages = Math.max(1, Math.ceil(filtered.length / pageSize));
   const currentPage = Math.min(page, pages);
@@ -79,7 +80,7 @@ export function ActivityDialog({ onClose }: { onClose: () => void }) {
               { value: '', label: 'All repositories' },
               ...[...new Set(entries.map((entry) => entry.path))]
                 .sort()
-                .map((path) => ({ value: path, label: path })),
+                .map((path) => ({ value: path, label: displayPath(path) })),
             ]}
             onChange={(value) => {
               setRepository(value);
@@ -146,10 +147,10 @@ export function ActivityDialog({ onClose }: { onClose: () => void }) {
                     <span className={`activity-state ${entry.state}`}>{label}</span>
                     <DateText value={entry.at} />
                   </div>
-                  <span className="activity-repository" title={entry.path}>
+                  <span className="activity-repository" title={displayPath(entry.path)}>
                     <FolderGit2 size={14} aria-hidden="true" />
                     <strong>{repository}</strong>
-                    <span>{entry.path}</span>
+                    <span>{displayPath(entry.path)}</span>
                   </span>
                   {entry.message && (
                     <details>

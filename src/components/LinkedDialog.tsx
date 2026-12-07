@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import { open } from '@tauri-apps/plugin-dialog';
 import { api } from '../api';
 import { errorMessage, shortRef, type Linked, type Mutation, type Snapshot } from '../types';
+import { displayPath } from '../paths';
 import { Modal } from './Modal';
 import { ChoicePicker } from './ChoicePicker';
 
@@ -67,7 +68,7 @@ export function LinkedDialog({ path, snapshot, busy, onMutate, onOpen, onError, 
             {linked?.worktrees.map((worktree) => (
               <li key={worktree.path}>
                 <div className="linked-name">
-                  <code>{worktree.path}</code>
+                  <code>{displayPath(worktree.path)}</code>
                   <small>
                     {worktree.branch ?? 'Detached HEAD'}
                     {worktree.main && ' · main worktree'}
@@ -100,7 +101,7 @@ export function LinkedDialog({ path, snapshot, busy, onMutate, onOpen, onError, 
                     )}
                     {!worktree.main && !worktree.current && (
                       <button
-                        aria-label={`Remove worktree ${worktree.path}`}
+                        aria-label={`Remove worktree ${displayPath(worktree.path)}`}
                         disabled={busy}
                         onClick={() => setRemoving(worktree.path)}
                       >
@@ -212,8 +213,11 @@ export function LinkedDialog({ path, snapshot, busy, onMutate, onOpen, onError, 
                       {submodule.state !== 'uninitialized' && (
                         <button
                           aria-label={`Open submodule ${submodule.path}`}
+                          // Windows takes no forward slashes after its \\?\ prefix.
                           onClick={() =>
-                            onOpen(`${snapshot.root.replace(/[\\/]+$/, '')}/${submodule.path}`)
+                            onOpen(
+                              `${displayPath(snapshot.root).replace(/[\\/]+$/, '')}/${submodule.path}`,
+                            )
                           }
                         >
                           Open

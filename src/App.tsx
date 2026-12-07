@@ -999,7 +999,7 @@ export default function App() {
           id: `repository ${path}`,
           kind: 'repository',
           label: repositoryName(path),
-          detail: path,
+          detail: displayPath(path),
           words: 'open repository project',
           run: () => openRepository(path),
         }),

@@ -3,7 +3,7 @@ import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import { open } from '@tauri-apps/plugin-dialog';
 import { BookMarked, LockKeyhole, RefreshCw, Search } from 'lucide-react';
 import { api } from '../api';
-import { repositoryName } from '../paths';
+import { displayPath, repositoryName } from '../paths';
 import { errorMessage } from '../types';
 import { Modal } from './Modal';
 import { Spinner } from './Spinner';
@@ -74,8 +74,10 @@ export function CloneDialog({ initialUrl, recentRepositories, busy, onClose, onC
     recall(TRANSPORT_KEY) === 'ssh' ? 'ssh' : 'https',
   );
   const [url, setUrl] = useState(initialUrl);
-  const [parent, setParent] = useState(
-    () => recall(PARENT_KEY) || (recentRepositories[0] ? parentFolder(recentRepositories[0]) : ''),
+  const [parent, setParent] = useState(() =>
+    displayPath(
+      recall(PARENT_KEY) || (recentRepositories[0] ? parentFolder(recentRepositories[0]) : ''),
+    ),
   );
   // The destination follows the chosen repository until the user edits it.
   const [customPath, setCustomPath] = useState<string | null>(null);

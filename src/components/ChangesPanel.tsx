@@ -437,7 +437,8 @@ ${description.trimEnd()}`
                       copy(
                         paths
                           .map(
-                            (path) => `${snapshot.root.replace(/[\\/]$/, '')}/${displayPath(path)}`,
+                            (path) =>
+                              `${displayPath(snapshot.root).replace(/[\\/]$/, '')}/${displayPath(path)}`,
                           )
                           .join('\n'),
                       ),

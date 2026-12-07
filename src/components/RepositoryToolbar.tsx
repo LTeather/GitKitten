@@ -10,7 +10,7 @@ import {
 import { ArrowDown, ArrowUp, ChevronDown, FolderOpen, RefreshCw, Upload, X } from 'lucide-react';
 import type { Mutation, Reference, RemoteStatus, Snapshot } from '../types';
 import { BranchPicker } from './BranchPicker';
-import { repositoryName } from '../paths';
+import { displayPath, repositoryName } from '../paths';
 import { lastFetched, recordFetch, syncAction } from '../sync';
 import { SyncCounts } from './SyncCounts';
 import { useMenuActions } from '../appMenu';
@@ -257,7 +257,7 @@ export function RepositoryToolbar({
                   <button
                     className={`recent-menu-item${path === snapshot.root ? ' current' : ''}`}
                     aria-current={path === snapshot.root ? 'true' : undefined}
-                    data-tooltip={path}
+                    data-tooltip={displayPath(path)}
                     onClick={() => void onRecent(path)}
                   >
                     <span>{repositoryName(path)}</span>

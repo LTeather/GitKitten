@@ -2,6 +2,7 @@ import { ChoicePicker } from './ChoicePicker';
 import { useEffect, useRef, useState } from 'react';
 import { api } from '../api';
 import { errorMessage } from '../types';
+import { displayPath } from '../paths';
 import { Modal } from './Modal';
 import { inSandbox } from '../sandbox/flag';
 import { Spinner } from './Spinner';
@@ -155,7 +156,7 @@ export function WorkspaceDialog({
             <ul className="linked-list" aria-label="Workspace repositories">
               {selected.paths.map((root) => (
                 <li key={root}>
-                  <span data-tooltip={root}>{root}</span>
+                  <span data-tooltip={displayPath(root)}>{displayPath(root)}</span>
                   <div className="button-row">
                     <button
                       disabled={locked}
