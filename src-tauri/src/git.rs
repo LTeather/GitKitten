@@ -3,8 +3,9 @@ use crate::{paths, transfer};
 use serde::{Deserialize, Serialize};
 use std::{
     collections::HashMap,
+    io::Read,
     path::{Path, PathBuf},
-    process::{Command, Stdio},
+    process::{Command, Output, Stdio},
     sync::{Arc, Mutex},
 };
 
@@ -95,8 +96,6 @@ impl GitService {
         prompt: bool,
         env: &[(&str, &str)],
     ) -> Result<Vec<u8>> {
-        let executable = self.executable.lock().map_err(io_error)?.clone();
-        let mut command = Command::new(executable);
         // Remote commands the user started report progress and can be cancelled.
         let transfer = transfer::current()
             .filter(|_| prompt && input.is_none())
@@ -105,7 +104,79 @@ impl GitService {
         if let Some((_, position)) = &transfer {
             shown.insert(*position, "--progress");
         }
-        let arguments = shown
+        let mut command = self.command(cwd, &shown, prompt)?;
+        if input.is_some() {
+            command.stdin(Stdio::piped());
+        }
+        if let Some(index) = index {
+            command.env("GIT_INDEX_FILE", index);
+        }
+        command.envs(env.iter().copied());
+        let execute = |command: &mut Command| -> std::io::Result<Output> {
+            let mut child = command.spawn()?;
+            std::thread::scope(|scope| {
+                let writer = input.map(|input| {
+                    let mut stdin = child.stdin.take().expect("piped stdin");
+                    scope.spawn(move || std::io::Write::write_all(&mut stdin, input))
+                });
+                let output = child.wait_with_output();
+                if let Some(writer) = writer {
+                    writer
+                        .join()
+                        .map_err(|_| std::io::Error::other("Git input writer failed"))??;
+                }
+                output
+            })
+        };
+        let result = match &transfer {
+            Some((transfer, _)) => transfer.run(&mut command)?,
+            None => execute(&mut command),
+        };
+        git_output(args, result)
+    }
+    /// Run a command that only reads, and stop it once it has written more than `limit`
+    /// bytes. A longer result has one byte too many, which tells it was cut off.
+    fn run_limited(&self, cwd: &Path, args: &[&str], limit: usize) -> Result<Vec<u8>> {
+        let mut command = self.command(cwd, args, true)?;
+        let mut cut = false;
+        let mut execute = || -> std::io::Result<Output> {
+            let mut child = command.spawn()?;
+            let out = child.stdout.take().expect("piped stdout");
+            let mut err = child.stderr.take().expect("piped stderr");
+            std::thread::scope(|scope| {
+                let errors = scope.spawn(move || {
+                    let mut bytes = Vec::new();
+                    err.read_to_end(&mut bytes).map(|_| bytes)
+                });
+                let mut stdout = Vec::new();
+                let read = out.take(limit as u64 + 1).read_to_end(&mut stdout);
+                cut = stdout.len() > limit;
+                if cut || read.is_err() {
+                    // It may have just finished by itself.
+                    let _ = child.kill();
+                }
+                let status = child.wait()?;
+                let stderr = errors
+                    .join()
+                    .map_err(|_| std::io::Error::other("Git error reader failed"))??;
+                read?;
+                Ok(Output {
+                    status,
+                    stdout,
+                    stderr,
+                })
+            })
+        };
+        match execute() {
+            Ok(output) if cut => Ok(output.stdout),
+            result => git_output(args, result),
+        }
+    }
+    /// Git with the app's environment, its input closed and its output piped.
+    fn command(&self, cwd: &Path, args: &[&str], prompt: bool) -> Result<Command> {
+        let executable = self.executable.lock().map_err(io_error)?.clone();
+        let mut command = Command::new(executable);
+        let arguments = args
             .iter()
             .map(|arg| paths::os(arg))
             .collect::<Option<Vec<_>>>()
@@ -125,17 +196,9 @@ impl GitService {
             .env("GIT_OPTIONAL_LOCKS", "0")
             // stdin is closed, so never wait on an editor (GIT_EDITOR beats core.editor).
             .env("GIT_EDITOR", "true")
-            .stdin(if input.is_some() {
-                Stdio::piped()
-            } else {
-                Stdio::null()
-            })
+            .stdin(Stdio::null())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped());
-        if let Some(index) = index {
-            command.env("GIT_INDEX_FILE", index);
-        }
-        command.envs(env.iter().copied());
         let askpass = if prompt {
             self.askpass.lock().map_err(io_error)?.clone()
         } else {
@@ -156,54 +219,7 @@ impl GitService {
             use std::os::windows::process::CommandExt;
             command.creation_flags(0x08000000);
         }
-        let execute = |command: &mut Command| -> std::io::Result<std::process::Output> {
-            let mut child = command.spawn()?;
-            std::thread::scope(|scope| {
-                let writer = input.map(|input| {
-                    let mut stdin = child.stdin.take().expect("piped stdin");
-                    scope.spawn(move || std::io::Write::write_all(&mut stdin, input))
-                });
-                let output = child.wait_with_output();
-                if let Some(writer) = writer {
-                    writer
-                        .join()
-                        .map_err(|_| std::io::Error::other("Git input writer failed"))??;
-                }
-                output
-            })
-        };
-        let result = match &transfer {
-            Some((transfer, _)) => transfer.run(&mut command)?,
-            None => execute(&mut command),
-        };
-        let output = result.map_err(|e| {
-            AppError::new(
-                "git_unavailable",
-                format!(
-                    "Unable to run Git: {e}. Install Git or select its executable in Settings."
-                ),
-            )
-        })?;
-        let expected_diff_status = output.status.code() == Some(1)
-            && (args.contains(&"--no-index") || args.first() == Some(&"check-ignore"));
-        if !output.status.success() && !expected_diff_status {
-            let stderr = String::from_utf8_lossy(&output.stderr);
-            let stdout = String::from_utf8_lossy(&output.stdout);
-            let message = if stderr.trim().is_empty() {
-                stdout.trim()
-            } else {
-                stderr.trim()
-            };
-            return Err(AppError::new(
-                "git_failed",
-                if message.is_empty() {
-                    "Git could not complete this operation."
-                } else {
-                    message
-                },
-            ));
-        }
-        Ok(output.stdout)
+        Ok(command)
     }
     pub fn text(&self, cwd: &Path, args: &[&str]) -> Result<String> {
         Ok(String::from_utf8_lossy(&self.run(cwd, args)?)
@@ -1123,7 +1139,7 @@ impl GitService {
             if ignore_whitespace {
                 args.insert(position, "--ignore-all-space");
             }
-            self.run(&root, &args)
+            self.run_limited(&root, &args, PREVIEW_LIMIT)
         };
         if source == "stash" {
             let oid = oid.ok_or_else(|| AppError::new("invalid_request", "Choose a stash."))?;
@@ -1192,7 +1208,7 @@ impl GitService {
                     ));
                 }
                 let metadata = std::fs::metadata(&target).map_err(io_error)?;
-                if metadata.len() > 2_000_000 {
+                if metadata.len() > PREVIEW_LIMIT as u64 {
                     return Ok(Diff {
                         text: "File exceeds the 2 MB preview limit.".into(),
                         binary: false,
@@ -2758,22 +2774,54 @@ impl GitService {
     }
 }
 
+/// What a finished Git command wrote, or why it failed.
+fn git_output(args: &[&str], result: std::io::Result<Output>) -> Result<Vec<u8>> {
+    let output = result.map_err(|e| {
+        AppError::new(
+            "git_unavailable",
+            format!("Unable to run Git: {e}. Install Git or select its executable in Settings."),
+        )
+    })?;
+    let expected_diff_status = output.status.code() == Some(1)
+        && (args.contains(&"--no-index") || args.first() == Some(&"check-ignore"));
+    if !output.status.success() && !expected_diff_status {
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        let stdout = String::from_utf8_lossy(&output.stdout);
+        let message = if stderr.trim().is_empty() {
+            stdout.trim()
+        } else {
+            stderr.trim()
+        };
+        return Err(AppError::new(
+            "git_failed",
+            if message.is_empty() {
+                "Git could not complete this operation."
+            } else {
+                message
+            },
+        ));
+    }
+    Ok(output.stdout)
+}
+
 /// A scoped thread's result; its panic continues here.
 fn joined<T>(thread: std::thread::ScopedJoinHandle<'_, T>) -> T {
     thread
         .join()
         .unwrap_or_else(|panic| std::panic::resume_unwind(panic))
 }
+/// The most bytes of a diff or new file that are read and shown.
+const PREVIEW_LIMIT: usize = 2_000_000;
 fn diff_preview(bytes: &[u8]) -> Diff {
     let binary = bytes.contains(&0)
         || bytes
             .windows(b"Binary files ".len())
             .any(|window| window == b"Binary files ");
-    let truncated = bytes.len() > 2_000_000;
+    let truncated = bytes.len() > PREVIEW_LIMIT;
     let text = if binary {
         "Binary file — no text preview available.".into()
     } else {
-        String::from_utf8_lossy(&bytes[..bytes.len().min(2_000_000)]).into()
+        String::from_utf8_lossy(&bytes[..bytes.len().min(PREVIEW_LIMIT)]).into()
     };
     Diff {
         text,
@@ -6240,6 +6288,42 @@ b
             .unwrap();
         assert!(diff.truncated);
         assert!(diff.text.contains("2 MB"));
+    }
+
+    #[test]
+    fn large_diffs_stop_being_read_at_the_preview_limit() {
+        let (dir, git) = repo();
+        let path = dir.path().to_str().unwrap();
+        let args = ["diff", "HEAD", "--", "large.txt"];
+        std::fs::write(
+            dir.path().join("large.txt"),
+            "base
+",
+        )
+        .unwrap();
+        git.run(dir.path(), &["add", "."]).unwrap();
+        git.run(dir.path(), &["commit", "-m", "Large"]).unwrap();
+        std::fs::write(
+            dir.path().join("large.txt"),
+            "changed line
+"
+            .repeat(1_000_000),
+        )
+        .unwrap();
+        let full = git.run(dir.path(), &args).unwrap();
+        assert!(full.len() > 5 * PREVIEW_LIMIT);
+        let read = git.run_limited(dir.path(), &args, PREVIEW_LIMIT).unwrap();
+        assert!(read == full[..=PREVIEW_LIMIT]);
+        // Exactly at the limit, nothing is missing.
+        assert!(git.run_limited(dir.path(), &args, full.len()).unwrap() == full);
+        let diff = git.diff(path, "large.txt", "working", None).unwrap();
+        assert!(diff.truncated && !diff.binary);
+        assert_eq!(diff.text.len(), PREVIEW_LIMIT);
+        // Failures are still reported.
+        let error = git
+            .run_limited(dir.path(), &["diff", "missing-ref", "--"], PREVIEW_LIMIT)
+            .unwrap_err();
+        assert_eq!(error.code, "git_failed");
     }
 
     #[test]

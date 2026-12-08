@@ -68,6 +68,19 @@ build or package install writing to them stops starting Git after the first batc
 (0.5 s). Edits to working files reread the repository's state but not its history, and
 changes made while the window is hidden wait until it is seen again.
 
+On Windows, minimising hides the page and asks WebView2 for its low memory level
+(`src-tauri/src/background.rs`). Private memory of all the app's processes on the welcome
+screen, in a debug build on the same machine, December 8, 2026, two runs each:
+
+| State                    |     Before |      After |
+| ------------------------ | ---------: | ---------: |
+| Open                     | 200-201 MB | 200-229 MB |
+| Minimised for 20 seconds | 199-200 MB | 161-163 MB |
+| Restored for 8 seconds   | 200-201 MB | 208-212 MB |
+
+Diffs are read only up to the 2 MB preview limit, after which Git is stopped, so a huge
+diff no longer passes through the app's memory.
+
 These checks cover renderer workloads and bounded Git calls. They do not measure
 live GitHub requests, credential helpers, installer startup or total native process
 memory. Re-run the affected workload when changing virtualization or indexing;

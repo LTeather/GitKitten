@@ -1383,6 +1383,8 @@ dependencies = [
  "tiny_http",
  "trash",
  "url",
+ "webview2-com",
+ "windows-core",
  "windows-registry",
 ]
 

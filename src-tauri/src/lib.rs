@@ -1,4 +1,6 @@
 mod app_menu;
+#[cfg(windows)]
+mod background;
 mod branch_cleanup;
 mod conflicts;
 mod credentials;
@@ -918,6 +920,8 @@ pub fn run() {
         .manage(Transfers::default())
         .manage(quitting::Running::default())
         .on_window_event(|window, event| {
+            #[cfg(windows)]
+            background::window_event(window, event);
             if let tauri::WindowEvent::CloseRequested { api, .. } = event {
                 if !quitting::allowed(window.app_handle()) {
                     api.prevent_close();

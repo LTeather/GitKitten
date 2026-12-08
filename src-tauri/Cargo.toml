@@ -35,6 +35,9 @@ tauri-plugin-deep-link = "2"
 
 [target."cfg(windows)".dependencies]
 windows-registry = "0.6"
+# The versions Tauri uses, for its webview.
+webview2-com = "0.39"
+windows-core = "0.62"
 
 # Smaller, faster native code in exchange for a slower release build. Panics must keep
 # unwinding: a failed command reports an error instead of closing the app.
