@@ -172,12 +172,28 @@ pub struct DeviceLogin {
     pub interval: u64,
 }
 
+/// The shared HTTP client. Building one reads the trusted certificates, and only a
+/// shared one can use an open connection again.
 fn client() -> reqwest::Client {
-    reqwest::Client::builder()
+    use std::time::{Duration, Instant};
+    /// It keeps the system's proxy settings from when it was built.
+    const LIFETIME: Duration = Duration::from_secs(600);
+    static SHARED: Mutex<Option<(Instant, reqwest::Client)>> = Mutex::new(None);
+    let mut shared = SHARED.lock().unwrap_or_else(|error| error.into_inner());
+    if let Some((built, client)) = shared.as_ref() {
+        if built.elapsed() < LIFETIME {
+            return client.clone();
+        }
+    }
+    let client = reqwest::Client::builder()
         .user_agent("GitKitten/0.1.0")
-        .timeout(std::time::Duration::from_secs(30))
+        .timeout(Duration::from_secs(30))
+        // Shorter than servers keep them, so a request never meets one being closed.
+        .pool_idle_timeout(Duration::from_secs(30))
         .build()
-        .expect("valid HTTP client")
+        .expect("valid HTTP client");
+    *shared = Some((Instant::now(), client.clone()));
+    client
 }
 fn vault() -> Result<keyring::Entry> {
     // Each server keeps its own token; github.com keeps the original entry.

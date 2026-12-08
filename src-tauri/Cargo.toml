@@ -35,3 +35,9 @@ tauri-plugin-deep-link = "2"
 
 [target."cfg(windows)".dependencies]
 windows-registry = "0.6"
+
+# Smaller, faster native code in exchange for a slower release build. Panics must keep
+# unwinding: a failed command reports an error instead of closing the app.
+[profile.release]
+codegen-units = 1
+lto = true

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { changeLines, exclusionRequest, type LineExclusions } from '../diff';
 import { isConflicted, type FileChange, type Mutation } from '../types';
 
@@ -87,8 +87,9 @@ export function useCommitSelection(files: FileChange[] = EMPTY, root = '') {
       const lines: LineExclusions = {};
       for (const hunk of hunks) {
         const all = changeLines(hunk);
+        const known = new Set(all);
         const current = wasSelected ? (excluded[path]?.[hunk] ?? []) : all;
-        lines[hunk] = current.filter((offset) => all.includes(offset));
+        lines[hunk] = current.filter((offset) => known.has(offset));
       }
       change(lines);
       for (const hunk of Object.keys(lines)) if (!lines[hunk].length) delete lines[hunk];
@@ -119,10 +120,18 @@ export function useCommitSelection(files: FileChange[] = EMPTY, root = '') {
     [selected, excluded],
   );
 
+  // The same lines as sets, made when first asked about: a hunk can have thousands.
+  const excludedSets = useMemo(() => new Map<number[], Set<number>>(), [excluded]);
   const isLineIncluded = useCallback(
-    (path: string, hunk: string, line: number) =>
-      selected.has(path) && !excluded[path]?.[hunk]?.includes(line),
-    [selected, excluded],
+    (path: string, hunk: string, line: number) => {
+      if (!selected.has(path)) return false;
+      const lines = excluded[path]?.[hunk];
+      if (!lines) return true;
+      let set = excludedSets.get(lines);
+      if (!set) excludedSets.set(lines, (set = new Set(lines)));
+      return !set.has(line);
+    },
+    [selected, excluded, excludedSets],
   );
 
   /** Include a hunk entirely, or leave it out when any of it is included. */

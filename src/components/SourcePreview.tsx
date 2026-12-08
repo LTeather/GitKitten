@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type MouseEvent } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type MouseEvent } from 'react';
 import { splitSyntaxLines, type SyntaxToken } from '../syntax';
 import { SyntaxTokens, type FoundRanges } from './SyntaxTokens';
 import { useCodeDisplay, WRAP_LIMIT } from '../codeDisplay';
@@ -37,7 +37,9 @@ export function SourcePreview({
   const display = useCodeDisplay();
   const rowHeight = added ? display.rowHeight : LINE_HEIGHT;
   const container = useRef<HTMLDivElement>(null);
-  const [viewport, setViewport] = useState({ top: 0, height: 300 });
+  // The first row in view: scrolling within a row changes nothing to render.
+  const [topRow, setTopRow] = useState(0);
+  const [height, setHeight] = useState(300);
   const lines = useMemo(() => {
     const all = splitSyntaxLines(tokens);
     // Like a diff, do not count the empty line after a final newline.
@@ -51,8 +53,11 @@ export function SourcePreview({
     [text],
   );
   const wrapping = added && display.wrap && lines.length <= WRAP_LIMIT;
-  const first = wrapping ? 0 : Math.max(0, Math.floor(viewport.top / rowHeight) - 8);
-  const count = wrapping ? lines.length : Math.ceil(viewport.height / rowHeight) + 16;
+  const first = wrapping ? 0 : Math.max(0, topRow - 8);
+  const count = wrapping ? lines.length : Math.ceil(height / rowHeight) + 16;
+  useLayoutEffect(() => {
+    if (!wrapping) setTopRow(Math.floor((container.current?.scrollTop ?? 0) / rowHeight));
+  }, [wrapping, rowHeight]);
   useEffect(() => {
     if (scrollRequest)
       container.current?.scrollTo({
@@ -64,9 +69,7 @@ export function SourcePreview({
   useEffect(() => {
     const node = container.current;
     if (!node) return;
-    const observer = new ResizeObserver(() =>
-      setViewport((current) => ({ ...current, height: node.clientHeight })),
-    );
+    const observer = new ResizeObserver(() => setHeight(node.clientHeight));
     observer.observe(node);
     return () => observer.disconnect();
   }, []);
@@ -78,8 +81,7 @@ export function SourcePreview({
       aria-label="Source code"
       tabIndex={onSourceScroll ? 0 : undefined}
       onScroll={(event) => {
-        const top = event.currentTarget.scrollTop;
-        setViewport((current) => ({ ...current, top }));
+        if (!wrapping) setTopRow(Math.floor(event.currentTarget.scrollTop / rowHeight));
         onSourceScroll?.(event.currentTarget.scrollTop / rowHeight, event.currentTarget.scrollLeft);
       }}
     >

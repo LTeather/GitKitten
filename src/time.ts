@@ -15,6 +15,15 @@ export function timeAgo(date: string | number | Date, now = Date.now()): string 
   return 'just now';
 }
 
+// Building a formatter takes far longer than using one, and lists show many dates.
+const formatters = new Map<string, Intl.DateTimeFormat>();
+function formatDate(date: Date, format?: Intl.DateTimeFormatOptions) {
+  const key = JSON.stringify(format ?? null);
+  let formatter = formatters.get(key);
+  if (!formatter) formatters.set(key, (formatter = new Intl.DateTimeFormat(undefined, format)));
+  return Number.isNaN(date.getTime()) ? String(date) : formatter.format(date);
+}
+
 /** "5 min ago" or "3 hours ago" within the last day, then a date. */
 export function shortDate(
   date: string | number | Date,
@@ -24,7 +33,7 @@ export function shortDate(
   const minutes = Math.floor((now - new Date(date).getTime()) / 60_000);
   // A clock slightly ahead still counts as now; a date further ahead is shown as it is.
   if (minutes >= 24 * 60 || minutes < -5 || Number.isNaN(minutes))
-    return new Date(date).toLocaleDateString(undefined, format);
+    return formatDate(new Date(date), format);
   if (minutes < 1) return 'just now';
   return minutes < 60 ? `${minutes} min ago` : timeAgo(date, now);
 }

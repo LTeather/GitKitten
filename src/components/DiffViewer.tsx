@@ -87,28 +87,28 @@ export function DiffViewer({
   const [split, setSplit] = useState(false);
   const viewer = useRef<HTMLElement>(null);
   const content = useRef<HTMLDivElement>(null);
-  const [viewport, setViewport] = useState({ top: 0, height: 800 });
+  // The first row in view: scrolling within a row changes nothing to render.
+  const [topRow, setTopRow] = useState(0);
+  const [height, setHeight] = useState(800);
   useEffect(() => {
     const node = content.current;
     if (!node) return;
-    const observer = new ResizeObserver(() =>
-      setViewport((current) => ({ ...current, height: node.clientHeight })),
-    );
+    const observer = new ResizeObserver(() => setHeight(node.clientHeight));
     observer.observe(node);
     return () => observer.disconnect();
   }, []);
   useEffect(() => {
     content.current?.scrollTo({ top: 0, left: 0 });
-    setViewport((current) => ({ ...current, top: 0 }));
+    setTopRow(0);
   }, [selection.file.path, selection.oid, split]);
   const lines = useMemo(
     () => (selection.source === 'untracked' ? [] : parseDiff(diff?.text || '')),
     [diff, selection.source],
   );
+  const hunkCount = useMemo(() => lines.filter(isHunkHeader).length, [lines]);
   // Git's file header (diff --git, index, ---/+++) is noise here, and so is the
   // @@ line of a single hunk: the line numbers already say where it is.
   const shown = useMemo(() => {
-    const hunkCount = lines.filter(isHunkHeader).length;
     const keep = lines.filter(
       (line) =>
         line.kind !== 'header' ||
@@ -117,13 +117,17 @@ export function DiffViewer({
     );
     // A mode-only change has nothing else to show, so keep its header then.
     return keep.length ? keep : lines;
-  }, [lines]);
-  const rows = useMemo(() => splitDiff(shown), [shown]);
+  }, [lines, hunkCount]);
+  const rows = useMemo(() => (split ? splitDiff(shown) : []), [split, shown]);
   const rowCount = split ? rows.length : shown.length;
   const wrapping = wrap && rowCount <= WRAP_LIMIT;
   const virtual = !wrapping && rowCount > 500;
-  const firstRow = virtual ? Math.max(0, Math.floor(viewport.top / rowHeight) - 10) : 0;
-  const visibleRows = virtual ? Math.ceil(viewport.height / rowHeight) + 20 : rowCount;
+  const firstRow = virtual ? Math.max(0, topRow - 10) : 0;
+  const visibleRows = virtual ? Math.ceil(height / rowHeight) + 20 : rowCount;
+  // Where the view is only matters once rows are left out, and in their current size.
+  useLayoutEffect(() => {
+    if (virtual) setTopRow(Math.floor((content.current?.scrollTop ?? 0) / rowHeight));
+  }, [virtual, rowHeight]);
   // Rows stay in normal flow (a top padding stands in for the rows above) so the
   // diff widens to its longest line and row backgrounds follow horizontal scroll.
   // Every code cell is at least that wide, so virtual rows agree on one width.
@@ -162,9 +166,11 @@ export function DiffViewer({
     !options.ignoreWhitespace &&
     options.context === 3 &&
     hunkChoice &&
-    lines.filter(isHunkHeader).length === hunkChoice.hunks.length
+    hunkCount === hunkChoice.hunks.length
       ? hunkChoice
       : null;
+
+  const hunkStates = useMemo(() => choice?.hunks.map((hunk) => choice.state(hunk)), [choice]);
 
   // Dragging down the gutter applies one choice to every line it passes; the
   // lines show the pending choice and it is saved once the pointer is released.
@@ -248,14 +254,13 @@ export function DiffViewer({
   const excludedLine = (line: DiffLine | null) => {
     if (!choice || !line) return false;
     if (isChange(line)) return !lineIncluded(line);
-    const hunk = choice.hunks[place.get(line)?.hunk ?? -1];
-    return hunk !== undefined && choice.state(hunk) === 'none';
+    return hunkStates?.[place.get(line)?.hunk ?? -1] === 'none';
   };
   const hunkHeader = (line: DiffLine, key: number) => {
     const index = place.get(line)?.hunk ?? -1;
     const hunk = choice?.hunks[index];
     if (!choice || hunk === undefined || !line.text.startsWith('@@ ')) return null;
-    const state = choice.state(hunk);
+    const state = hunkStates?.[index];
     return (
       <label
         className={`diff-line header hunk-header ${state === 'none' ? 'excluded' : ''}`}
@@ -276,7 +281,7 @@ export function DiffViewer({
       </label>
     );
   };
-  const lineSummary = (() => {
+  const lineSummary = useMemo(() => {
     if (!choice) return null;
     let total = 0;
     let included = 0;
@@ -287,7 +292,7 @@ export function DiffViewer({
       }),
     );
     return `${included} of ${total} changed lines selected`;
-  })();
+  }, [choice]);
   const sourceTokens = useMemo(
     () =>
       selection.source === 'untracked' && diff && !diff.binary
@@ -666,8 +671,7 @@ export function DiffViewer({
         ref={content}
         tabIndex={-1}
         onScroll={(event) => {
-          const top = event.currentTarget.scrollTop;
-          setViewport((current) => ({ ...current, top }));
+          if (virtual) setTopRow(Math.floor(event.currentTarget.scrollTop / rowHeight));
         }}
       >
         {!diff ? (

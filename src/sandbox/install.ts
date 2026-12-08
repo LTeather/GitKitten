@@ -194,7 +194,7 @@ export function installSandbox() {
           return repo.mutate(request);
         }
         case 'watch_repository':
-          repoAt(args.path);
+          if (args.path) repoAt(args.path);
           return;
         case 'compare':
           return repoAt(args.path).compare(String(args.base), String(args.head));

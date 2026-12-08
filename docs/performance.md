@@ -49,6 +49,25 @@ development Windows machine (16 threads, Git 2.46.1), December 7, 2026:
 | Merge and refresh, 20 files                  |   1,161 ms |      562 ms |
 | Merge and refresh, 8,000 files, 300 branches |   1,509 ms |      877 ms |
 
+Rendering follows rows, not pixels: the history and diffs render again only when another
+row scrolls into view, and typing a commit message leaves the history and the changed
+files alone. Renderer main-thread time in a production build with the mocked desktop
+bridge (50,000 commits, a 50,000-line diff, 2,000 changed files), typical of two runs in
+headless Chromium on the development Windows machine, December 8, 2026:
+
+| Workload                               |   Before |  After |
+| -------------------------------------- | -------: | -----: |
+| Scroll history, 200 steps of 8 px      |   870 ms | 600 ms |
+| Scroll a large diff, 200 steps of 8 px | 1,410 ms | 630 ms |
+| Type 30 characters of a commit message | 1,230 ms | 190 ms |
+| JavaScript heap after these            |   82 MiB | 78 MiB |
+
+The watcher asks Git which changed paths are ignored. It remembers ignored folders, so a
+build or package install writing to them stops starting Git after the first batch. For
+3,200 new files in `node_modules`, that batch went from 100 Git processes (5.4 s) to 4
+(0.5 s). Edits to working files reread the repository's state but not its history, and
+changes made while the window is hidden wait until it is seen again.
+
 These checks cover renderer workloads and bounded Git calls. They do not measure
 live GitHub requests, credential helpers, installer startup or total native process
 memory. Re-run the affected workload when changing virtualization or indexing;

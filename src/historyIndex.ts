@@ -50,11 +50,24 @@ export function arrivedCommits(before: Commit[], after: Commit[]): ReadonlySet<s
       .map((commit) => commit.oid),
   );
 }
-/** Snapshots are plain JSON from the backend, so structural equality is exact. */
-export function sameSnapshot(before: Snapshot | null, after: Snapshot) {
-  return !!before && JSON.stringify(before) === JSON.stringify(after);
+/** Compares plain JSON from the backend in place, stopping at the first difference. */
+function sameJson(before: unknown, after: unknown): boolean {
+  if (before === after) return true;
+  if (!before || !after || typeof before !== 'object' || typeof after !== 'object') return false;
+  const keys = Object.keys(before);
+  return (
+    Array.isArray(before) === Array.isArray(after) &&
+    keys.length === Object.keys(after).length &&
+    keys.every(
+      (key) =>
+        key in after &&
+        sameJson((before as Record<string, unknown>)[key], (after as Record<string, unknown>)[key]),
+    )
+  );
 }
-/** Diffs are plain JSON from the backend, so structural equality is exact. */
+export function sameSnapshot(before: Snapshot | null, after: Snapshot) {
+  return !!before && sameJson(before, after);
+}
 export function sameDiff(before: Diff | null, after: Diff) {
-  return !!before && JSON.stringify(before) === JSON.stringify(after);
+  return !!before && sameJson(before, after);
 }

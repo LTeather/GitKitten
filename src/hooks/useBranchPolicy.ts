@@ -30,7 +30,9 @@ export function useBranchPolicy(snapshot: Snapshot | null) {
       }
     };
     void check();
-    const timer = window.setInterval(() => void check(), 300_000);
+    const timer = window.setInterval(() => {
+      if (!document.hidden) void check();
+    }, 300_000);
     return () => {
       current = false;
       window.clearInterval(timer);

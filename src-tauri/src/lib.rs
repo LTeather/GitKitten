@@ -492,9 +492,14 @@ async fn create_repository(
 async fn watch_repository(
     app: tauri::AppHandle,
     state: State<'_, AppState>,
-    path: String,
+    // Without one, stop watching.
+    path: Option<String>,
 ) -> Result<()> {
     let request = state.watch_request.fetch_add(1, Ordering::SeqCst) + 1;
+    let Some(path) = path else {
+        state.watcher.lock().map_err(git::io_error)?.take();
+        return Ok(());
+    };
     // Git and large folders take a while, which must not hold up the window.
     blocking(move || start_watching(app, path, request)).await
 }
@@ -511,8 +516,12 @@ fn start_watching(app: tauri::AppHandle, path: String, request: u64) -> Result<(
         })
         .collect::<Result<Vec<_>>>()?;
     let emitter = app.clone();
-    let watcher = repository_watch::watch(state.git.clone(), root, git_dirs, move || {
-        let _ = emitter.emit("repository-changed", &path);
+    let watcher = repository_watch::watch(state.git.clone(), root, git_dirs, move |change| {
+        let event = match change {
+            repository_watch::Change::Files => "working-files-changed",
+            repository_watch::Change::Repository => "repository-changed",
+        };
+        let _ = emitter.emit(event, &path);
     })?;
     let mut current = state.watcher.lock().map_err(git::io_error)?;
     if state.watch_request.load(Ordering::SeqCst) == request {

@@ -149,8 +149,8 @@ export function splitSyntaxLines(tokens: SyntaxToken[]): SyntaxToken[][] {
 /** Highlight each hunk's old/new code separately, leaving diff headers neutral. */
 export function highlightDiff(lines: DiffLine[], path: string): HighlightedDiffLine[] {
   const result = lines.map((line) => {
-    const text = line.kind === 'header' ? line.text : line.text.slice(1);
-    return { old: [text] as SyntaxToken[], next: [text] as SyntaxToken[] };
+    const tokens: SyntaxToken[] = [line.kind === 'header' ? line.text : line.text.slice(1)];
+    return { old: tokens, next: tokens };
   });
   if (lines.reduce((length, line) => length + line.text.length, 0) > MAX_HIGHLIGHT_LENGTH)
     return result;

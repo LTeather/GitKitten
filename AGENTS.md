@@ -119,13 +119,17 @@ branch exploration; preserve that direction and GitKitten's own branding.
   from the UI. Preserve literal pathspec handling and path validation.
 - Serialize repository mutations using the existing lock keyed by the common Git
   directory, so linked worktrees share a lock. Keep `GIT_OPTIONAL_LOCKS=0` for
-  refresh reads and retain debounced filesystem notifications.
+  refresh reads and retain debounced filesystem notifications. The watcher reports
+  `working-files-changed` only when no Git file changed, since that skips reading
+  history; anything uncertain is `repository-changed`.
 - Preserve request-generation guards so stale asynchronous results cannot replace
   the selected repository, commit or diff.
 - Keep graph and diff rendering virtualized. Cache reference/search indexes
   between scrolls, retain original hunk/line identities and reuse unchanged commit
   arrays on refresh. Preserve comparison/highlighting fallbacks for large files;
-  check `docs/performance.md` when changing these paths.
+  check `docs/performance.md` when changing these paths. The graph and the changed-file
+  rows are memoized: pass them handlers through `useStableCallback`, and list every value
+  they show as a dependency.
 
 ### Selection and commits
 

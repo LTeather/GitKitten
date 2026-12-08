@@ -97,7 +97,8 @@ export const api = {
     invoke<void>('open_folder', { path, action }),
   /** Enable exactly these items of the macOS menu bar. */
   setMenuActions: (actions: string[]) => invoke<void>('set_menu_actions', { actions }),
-  watch: (path: string) => invoke<void>('watch_repository', { path }),
+  /** Follow changes in one repository, or in none. */
+  watch: (path: string | null) => invoke<void>('watch_repository', { path }),
   /** What `head` has that `base` lacks, and its changed files. */
   compare: (path: string, base: string, head: string) =>
     invoke<Comparison>('compare', { path, base, head }).then(sortFiles),

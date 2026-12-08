@@ -2233,6 +2233,9 @@ input[type='checkbox']:disabled {
   padding: 0 10px 0 14px;
   border-bottom: 1px solid var(--hover-04);
   border-left: 2px solid transparent;
+  /* Rows out of view are not laid out or painted, however many files changed. */
+  content-visibility: auto;
+  contain-intrinsic-height: auto 33px;
 }
 .change-item.active {
   background: color-mix(in srgb, var(--accent) 18%, var(--surface));

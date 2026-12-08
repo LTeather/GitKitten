@@ -12,6 +12,9 @@ const SWITCHES = ['checkout', 'checkout_remote', 'branch_create'];
 /** How many commits are read at first, and added each time older ones are wanted. */
 const PAGE = 250;
 const MOST = 50000;
+/** Each read starts from the newest commit, so longer histories grow in larger steps. */
+const nextLimit = (loaded: number) =>
+  Math.min(MOST, loaded + Math.max(PAGE, Math.floor(loaded / 2)));
 const NONE: ReadonlySet<string> = new Set();
 /** What the history shows: one reference or all of them, and one file or all of them. */
 export interface HistoryView {
@@ -47,7 +50,9 @@ export function useRepository(
   const [revision, setRevision] = useState(0);
   // Long enough for their animations in _motion.scss to finish.
   const [arrived, setArrived] = useBrief(NONE, 1600);
-  const shown = useRef({ view: '', commits: [] as Commit[] });
+  const shown = useRef({ view: '', limit: 0, commits: [] as Commit[] });
+  // Whether commits or references may have changed since the history was last read.
+  const historyDue = useRef(true);
   const active = useRef({ path, reference, limit, historyFile });
   active.current = { path, reference, limit, historyFile };
   const generation = useRef(0);
@@ -60,86 +65,109 @@ export function useRepository(
   const following = useRef(false);
   // Callers waiting for a read that starts after they asked.
   const waiting = useRef<(() => void)[]>([]);
-  /** Resolves once a read started after this call has landed, whatever follows it. */
-  const refresh = useCallback((): Promise<void> => {
-    if (!active.current.path || !desktop || opening.current) return Promise.resolve();
-    const landed = new Promise<void>((resolve) => waiting.current.push(resolve));
-    if (refreshing.current) return landed;
-    refreshing.current = true;
-    const run = async () => {
-      setLoading(true);
-      try {
-        do {
-          const current = active.current;
-          if (!current.path || opening.current) break;
-          const served = waiting.current.splice(0);
-          const request = ++generation.current;
-          const isCurrent = () =>
-            request === generation.current &&
-            current.path === active.current.path &&
-            current.reference === active.current.reference &&
-            current.historyFile === active.current.historyFile &&
-            current.limit === active.current.limit;
-          const follow = following.current;
-          following.current = false;
-          try {
-            const [next, read] = await Promise.all([
-              api.repository(current.path),
-              follow
-                ? null
-                : api
-                    .history(current.path, current.limit, current.reference, current.historyFile)
-                    .then(
-                      (commits) => ({ commits }),
-                      (error: unknown) => ({ error }),
-                    ),
-            ]);
-            // A branch that was renamed or deleted has no history left to show either.
-            const gone =
-              current.reference.startsWith('refs/') &&
-              !next.references.some((ref) => ref.name === current.reference);
-            let view = current;
-            let history: Commit[];
-            if (!read || gone) {
-              const reference = next.references.find((ref) => ref.current)?.name ?? '';
-              view = { path: current.path, reference, historyFile: '', limit: PAGE };
-              history = await api.history(view.path, view.limit, view.reference);
-            } else if ('error' in read) throw read.error;
-            else history = read.commits;
-            if (!isCurrent()) following.current ||= follow && current.path === active.current.path;
-            else {
-              if (view !== current) {
-                active.current = view;
-                setReference(view.reference);
-                setHistoryFile('');
-                setLimit(view.limit);
+  /**
+   * Resolves once a read started after this call has landed, whatever follows it. Edited
+   * working files leave the history as it is, so `filesOnly` does not read it again.
+   */
+  const load = useCallback(
+    (filesOnly: boolean): Promise<void> => {
+      if (!filesOnly) historyDue.current = true;
+      if (!active.current.path || !desktop || opening.current) return Promise.resolve();
+      const landed = new Promise<void>((resolve) => waiting.current.push(resolve));
+      if (refreshing.current) return landed;
+      refreshing.current = true;
+      const run = async () => {
+        setLoading(true);
+        try {
+          do {
+            const current = active.current;
+            if (!current.path || opening.current) break;
+            const served = waiting.current.splice(0);
+            const request = ++generation.current;
+            const isCurrent = () =>
+              request === generation.current &&
+              current.path === active.current.path &&
+              current.reference === active.current.reference &&
+              current.historyFile === active.current.historyFile &&
+              current.limit === active.current.limit;
+            const follow = following.current;
+            following.current = false;
+            const due = historyDue.current;
+            historyDue.current = false;
+            const known = shown.current;
+            const keep = !due && known.view === viewKey(current) && known.limit === current.limit;
+            let applied = false;
+            try {
+              const [next, read] = await Promise.all([
+                api.repository(current.path),
+                follow
+                  ? null
+                  : keep
+                    ? { commits: known.commits }
+                    : api
+                        .history(
+                          current.path,
+                          current.limit,
+                          current.reference,
+                          current.historyFile,
+                        )
+                        .then(
+                          (commits) => ({ commits }),
+                          (error: unknown) => ({ error }),
+                        ),
+              ]);
+              // A branch that was renamed or deleted has no history left to show either.
+              const gone =
+                current.reference.startsWith('refs/') &&
+                !next.references.some((ref) => ref.name === current.reference);
+              let view = current;
+              let history: Commit[];
+              if (!read || gone) {
+                const reference = next.references.find((ref) => ref.current)?.name ?? '';
+                view = { path: current.path, reference, historyFile: '', limit: PAGE };
+                history = await api.history(view.path, view.limit, view.reference);
+              } else if ('error' in read) throw read.error;
+              else history = read.commits;
+              if (!isCurrent())
+                following.current ||= follow && current.path === active.current.path;
+              else {
+                applied = true;
+                if (view !== current) {
+                  active.current = view;
+                  setReference(view.reference);
+                  setHistoryFile('');
+                  setLimit(view.limit);
+                }
+                // Keep unchanged state so views not affected by a file event stay put.
+                setSnapshot((previous) => (sameSnapshot(previous, next) ? previous : next));
+                const key = viewKey(view);
+                if (shown.current.view !== key) setArrived(NONE);
+                else if (!sameHistory(shown.current.commits, history))
+                  setArrived(arrivedCommits(shown.current.commits, history));
+                shown.current = { view: key, limit: view.limit, commits: history };
+                setCommits((previous) => (sameHistory(previous, history) ? previous : history));
+                setLoaded(view.limit);
+                setRevision((value) => value + 1);
               }
-              // Keep unchanged state so views not affected by a file event stay put.
-              setSnapshot((previous) => (sameSnapshot(previous, next) ? previous : next));
-              const key = viewKey(view);
-              if (shown.current.view !== key) setArrived(NONE);
-              else if (!sameHistory(shown.current.commits, history))
-                setArrived(arrivedCommits(shown.current.commits, history));
-              shown.current = { view: key, commits: history };
-              setCommits((previous) => (sameHistory(previous, history) ? previous : history));
-              setLoaded(view.limit);
-              setRevision((value) => value + 1);
+            } catch (error) {
+              if (isCurrent()) reportError(errorMessage(error));
+            } finally {
+              if (!applied) historyDue.current ||= due;
+              served.forEach((resolve) => resolve());
             }
-          } catch (error) {
-            if (isCurrent()) reportError(errorMessage(error));
-          } finally {
-            served.forEach((resolve) => resolve());
-          }
-        } while (waiting.current.length);
-      } finally {
-        refreshing.current = false;
-        waiting.current.splice(0).forEach((resolve) => resolve());
-        if (!opening.current) setLoading(false);
-      }
-    };
-    void run();
-    return landed;
-  }, [reportError, setArrived]);
+          } while (waiting.current.length);
+        } finally {
+          refreshing.current = false;
+          waiting.current.splice(0).forEach((resolve) => resolve());
+          if (!opening.current) setLoading(false);
+        }
+      };
+      void run();
+      return landed;
+    },
+    [reportError, setArrived],
+  );
+  const refresh = useCallback(() => load(false), [load]);
 
   useEffect(() => {
     void refresh();
@@ -147,27 +175,43 @@ export function useRepository(
   useEffect(() => {
     if (!path || !desktop) return;
     let timeout: ReturnType<typeof setTimeout>;
-    const schedule = () => {
-      clearTimeout(timeout);
-      timeout = setTimeout(() => {
-        // Half of a merge or rebase is not worth showing: it refreshes when it ends.
-        const action = mutationRunning.current?.action;
-        if (!action || TRANSFERS.includes(action)) void refresh();
-      }, 400);
+    // What the next refresh answers for: nothing yet, working files, or everything.
+    let due: 'files' | 'all' | null = null;
+    const update = () => {
+      // Out of sight, changes wait until the window is seen again.
+      if (!due || document.hidden) return;
+      const filesOnly = due === 'files';
+      due = null;
+      // Half of a merge or rebase is not worth showing: it refreshes when it ends.
+      const action = mutationRunning.current?.action;
+      if (!action || TRANSFERS.includes(action)) void load(filesOnly);
     };
-    const unlisten = listen<string>('repository-changed', (event) => {
-      if (event.payload === path) schedule();
-    });
+    const schedule = (filesOnly: boolean) => {
+      due = filesOnly && due !== 'all' ? 'files' : 'all';
+      clearTimeout(timeout);
+      timeout = setTimeout(update, 400);
+    };
+    const focused = () => schedule(false);
+    const unlisten = [
+      listen<string>('repository-changed', (event) => {
+        if (event.payload === path) schedule(false);
+      }),
+      listen<string>('working-files-changed', (event) => {
+        if (event.payload === path) schedule(true);
+      }),
+    ];
     void api
       .watch(path)
       .catch((error) => reportError(`Automatic refresh unavailable: ${errorMessage(error)}`));
-    window.addEventListener('focus', schedule);
+    window.addEventListener('focus', focused);
+    document.addEventListener('visibilitychange', update);
     return () => {
       clearTimeout(timeout);
-      window.removeEventListener('focus', schedule);
-      void unlisten.then((stop) => stop());
+      window.removeEventListener('focus', focused);
+      document.removeEventListener('visibilitychange', update);
+      unlisten.forEach((listening) => void listening.then((stop) => stop()));
     };
-  }, [path, refresh, reportError]);
+  }, [path, load, reportError]);
 
   /** Opens a repository, optionally filtered to a reference that still exists. */
   const open = useCallback(
@@ -186,7 +230,7 @@ export function useRepository(
         if (request !== navigation.current) return;
         active.current = { path: next.root, reference: filter, limit: PAGE, historyFile: '' };
         following.current = false;
-        shown.current = { view: viewKey(active.current), commits: history };
+        shown.current = { view: viewKey(active.current), limit: PAGE, commits: history };
         setArrived(NONE);
         setSnapshot(next);
         setCommits(history);
@@ -241,6 +285,8 @@ export function useRepository(
     setOpeningPath(null);
     active.current = { path: '', reference: '', limit: PAGE, historyFile: '' };
     following.current = false;
+    shown.current = { view: '', limit: 0, commits: [] };
+    if (desktop) void api.watch(null).catch(() => undefined);
     setPath('');
     setSnapshot(null);
     setCommits([]);
@@ -263,7 +309,7 @@ export function useRepository(
   /** Read older commits too, or try again when that failed. */
   const loadMore = () => {
     if (limit > loaded) void refresh();
-    else setLimit(Math.min(MOST, loaded + PAGE));
+    else setLimit(nextLimit(loaded));
   };
 
   return {

@@ -31,10 +31,13 @@ function lookupFor(path: string) {
 /** Find a GitHub avatar for each commit author, where GitHub knows the email. */
 export function useAuthorAvatars(path: string, enabled: boolean) {
   const lookup = enabled && path ? lookupFor(path) : null;
-  const [, setVersion] = useState(0);
+  const [version, setVersion] = useState(0);
   useEffect(() => lookup?.subscribe(() => setVersion((version) => version + 1)), [lookup]);
   const wantAvatars = useCallback((commits: Commit[]) => void lookup?.want(commits), [lookup]);
-  const avatarFor = (commit: Commit) =>
-    lookup ? lookup.avatar(commit.email) : noreplyAvatar(commit.email);
+  // Another function once more avatars are known, so memoized views show them.
+  const avatarFor = useCallback(
+    (commit: Commit) => (lookup ? lookup.avatar(commit.email) : noreplyAvatar(commit.email)),
+    [lookup, version],
+  );
   return { avatarFor, wantAvatars };
 }

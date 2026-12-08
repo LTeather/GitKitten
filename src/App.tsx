@@ -59,7 +59,7 @@ import { useRemoteStatus } from './hooks/useRemoteStatus';
 import { alertKinds, useAlerts } from './hooks/useAlerts';
 import { useDismissMenus } from './hooks/useDismissMenus';
 import { chosenChanges, useCommitSelection } from './hooks/useCommitSelection';
-import { selectableHunks } from './diff';
+import { selectableHunks, type LineExclusions } from './diff';
 import { useAuthorAvatars } from './hooks/useAuthorAvatars';
 import { CloneDialog } from './components/CloneDialog';
 import { RemotesDialog } from './components/RemotesDialog';
@@ -379,7 +379,23 @@ export default function App() {
         : null,
     [file, diff, diffOptions],
   );
-  const { prune } = commitSelection;
+  // Kept between renders, because counting the chosen lines of a large diff takes a while.
+  const { prune, hunkState, isLineIncluded, toggleHunk, setLines } = commitSelection;
+  const workingPath = file?.file.path ?? '';
+  const choiceDisabled = !!repo.busy || !!snapshot?.operation;
+  const hunkChoice = useMemo(
+    () =>
+      workingHunks && {
+        hunks: workingHunks,
+        state: (hunk: string) => hunkState(workingPath, hunk),
+        isLineIncluded: (hunk: string, line: number) => isLineIncluded(workingPath, hunk, line),
+        onToggleHunk: (hunk: string) => toggleHunk(workingPath, hunk, workingHunks),
+        onSetLines: (lines: LineExclusions, include: boolean) =>
+          setLines(workingPath, workingHunks, lines, include),
+        disabled: choiceDisabled,
+      },
+    [workingHunks, workingPath, choiceDisabled, hunkState, isLineIncluded, toggleHunk, setLines],
+  );
   useEffect(() => {
     if (
       diffOptions.context === 3 &&
@@ -1906,24 +1922,7 @@ export default function App() {
                               : snapshot.files.find((change) => change.path === file.file.path)
                           }
                           diff={diff}
-                          hunkChoice={
-                            workingHunks && {
-                              hunks: workingHunks,
-                              state: (hunk) => commitSelection.hunkState(file.file.path, hunk),
-                              isLineIncluded: (hunk, line) =>
-                                commitSelection.isLineIncluded(file.file.path, hunk, line),
-                              onToggleHunk: (hunk) =>
-                                commitSelection.toggleHunk(file.file.path, hunk, workingHunks),
-                              onSetLines: (lines, include) =>
-                                commitSelection.setLines(
-                                  file.file.path,
-                                  workingHunks,
-                                  lines,
-                                  include,
-                                ),
-                              disabled: !!repo.busy || !!snapshot.operation,
-                            }
-                          }
+                          hunkChoice={hunkChoice}
                           onClose={() => setFile(null)}
                         />
                       )

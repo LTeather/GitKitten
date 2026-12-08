@@ -1,5 +1,14 @@
 import { startDrag } from '../dragging';
-import { useEffect, useMemo, useRef, useState, type CSSProperties, type MouseEvent } from 'react';
+import {
+  memo,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type CSSProperties,
+  type MouseEvent,
+} from 'react';
+import { useStableCallback } from '../hooks/useStableCallback';
 import { ArrowUp, Cloud, GitBranch, GitMerge, Tag } from 'lucide-react';
 import {
   bandAt,
@@ -237,13 +246,35 @@ interface Props {
   onFound?: (commit: Commit) => void;
 }
 
-export function CommitGraph({
+/** Typing a commit message or opening a menu renders the app, but not the history again. */
+export function CommitGraph(props: Props) {
+  const onSelect = useStableCallback(props.onSelect);
+  const onLoadMore = useStableCallback(props.onLoadMore);
+  const onCommitMenu = useStableCallback(props.onCommitMenu);
+  const onRefMenu = useStableCallback(props.onRefMenu);
+  const onSearchAll = useStableCallback(props.onSearchAll);
+  const onFound = useStableCallback(props.onFound);
+  return (
+    <Graph
+      {...props}
+      onSelect={onSelect}
+      onLoadMore={onLoadMore}
+      onCommitMenu={onCommitMenu}
+      onRefMenu={onRefMenu}
+      onSearchAll={onSearchAll}
+      onFound={onFound}
+    />
+  );
+}
+
+const NO_OIDS: string[] = [];
+const Graph = memo(function Graph({
   avatarFor,
   onAuthorsVisible,
   commits,
   view,
   references,
-  unpushed = [],
+  unpushed = NO_OIDS,
   arrived,
   selected,
   onSelect,
@@ -255,7 +286,7 @@ export function CommitGraph({
   onRefMenu,
   onSearchAll,
   onFound,
-  picked = [],
+  picked = NO_OIDS,
   onPick,
 }: Props) {
   // Results of searching all history, for the query they answer.
@@ -308,8 +339,9 @@ export function CommitGraph({
     measure();
     return () => observer.disconnect();
   }, []);
-  const [scrollTop, setScrollTop] = useState(0);
-  const start = Math.max(0, Math.floor(scrollTop / ROW_HEIGHT) - 8);
+  // The first row in view: scrolling within a row changes nothing to render.
+  const [topRow, setTopRow] = useState(0);
+  const start = Math.max(0, topRow - 8);
   const count = Math.ceil((scroll.current?.clientHeight || 900) / ROW_HEIGHT) + 16;
   useEffect(() => {
     if (!onAuthorsVisible) return;
@@ -328,7 +360,7 @@ export function CommitGraph({
     shownView.current = view;
     scroll.current?.scrollTo({ top: 0 });
     // The scroll event comes later, perhaps after the new commits.
-    setScrollTop(0);
+    setTopRow(0);
   }, [view]);
   // Older commits load before the end comes into view. Each list asks only once, so a
   // failure leaves the button to try again.
@@ -660,7 +692,7 @@ export function CommitGraph({
             openSelectedMenu();
           }
         }}
-        onScroll={(event) => setScrollTop(event.currentTarget.scrollTop)}
+        onScroll={(event) => setTopRow(Math.floor(event.currentTarget.scrollTop / ROW_HEIGHT))}
       >
         <div style={{ height: commits.length * ROW_HEIGHT, position: 'relative', minWidth: 550 }}>
           {commits.slice(start, start + count).map((commit, offset) => {
@@ -907,4 +939,4 @@ export function CommitGraph({
       </div>
     </div>
   );
-}
+});

@@ -135,6 +135,7 @@ const state = {
   activeRefreshReads: 0,
   maxRefreshReads: 0,
   emitRepositoryChange: () => emit('repository-changed', '/projects/cat'),
+  emitFilesChange: () => emit('working-files-changed', '/projects/cat'),
   commitMessage: 'Fixture commit',
   fetchDelay: 0,
   /** Holds push, pull and clone requests open, to show their progress. */

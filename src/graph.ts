@@ -55,6 +55,7 @@ export function layoutGraph(commits: Commit[]): GraphRow[] {
   /** The colour of the line in each lane; only meaningful while the lane is in use. */
   const colors: number[] = [];
   let last = 0;
+  let after: (string | null)[] = [];
   const open = (oid: string) => {
     const slot = free();
     if (slot > 0) {
@@ -71,12 +72,14 @@ export function layoutGraph(commits: Commit[]): GraphRow[] {
   };
   return commits.map((commit) => {
     let lane = lanes.indexOf(commit.oid);
-    if (lane < 0) {
+    // Usually just as the row above left them, so long histories keep one copy.
+    const opened = lane < 0;
+    if (opened) {
       lane = open(commit.oid);
       lanes[lane] = null;
     }
     const color = colors[lane];
-    const before = [...lanes];
+    const before = opened ? [...lanes] : after;
     const edges: GraphEdge[] = [];
 
     before.forEach((oid, index) => {
@@ -102,7 +105,8 @@ export function layoutGraph(commits: Commit[]): GraphRow[] {
 
     // Drop trailing empty slots so the graph narrows again once branches end.
     while (lanes.length && lanes[lanes.length - 1] === null) lanes.pop();
-    return { lane, color, before, after: [...lanes], edges };
+    after = [...lanes];
+    return { lane, color, before, after, edges };
   });
 }
 
