@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { api } from '../api';
-import type { GitHubRemote } from '../github';
+import { avatarsOf, type GitHubRemote } from '../github';
 import { errorMessage } from '../types';
 
 /** GitHub lists 100 at a time; this many pages are enough to filter through. */
@@ -13,12 +13,14 @@ export function useRepositoryNames(
   onError: (message: string) => void,
 ) {
   const [names, setNames] = useState<string[] | null>(null);
+  const [avatars, setAvatars] = useState<Record<string, string>>({});
   const request = useRef(0);
   const started = useRef(false);
   const { owner, repo } = remote;
   useEffect(() => {
     started.current = false;
     setNames(null);
+    setAvatars({});
     return () => {
       request.current++;
     };
@@ -29,17 +31,18 @@ export function useRepositoryNames(
     const current = ++request.current;
     void (async () => {
       const found: string[] = [];
+      const pictures: Record<string, string> = {};
       for (let page = 1; page <= MAX_PAGES; page++) {
-        const list = await api.github<{ name?: string; login?: string }[]>(
-          resource,
-          page,
-          owner,
-          repo,
-        );
+        const list = await api.github<
+          { name?: string; login?: string; avatar_url?: string | null }[]
+        >(resource, page, owner, repo);
         found.push(...list.map((item) => item.name ?? item.login ?? '').filter(Boolean));
+        Object.assign(pictures, avatarsOf(list));
         if (list.length < 100) break;
       }
-      if (current === request.current) setNames(found);
+      if (current !== request.current) return;
+      setNames(found);
+      setAvatars(pictures);
     })().catch((error) => {
       if (current !== request.current) return;
       started.current = false;
@@ -47,5 +50,5 @@ export function useRepositoryNames(
       onError(errorMessage(error));
     });
   };
-  return { names, load };
+  return { names, avatars, load };
 }

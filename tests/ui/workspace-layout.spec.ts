@@ -194,9 +194,9 @@ test('the default branch leads the branch lists and the branch dropdown', async 
   await openWorkspace(page);
   await page.getByRole('tab', { name: 'Branches', exact: true }).click();
   const rows = page.locator('.branch-row .branch-name');
-  // Local branches first, then remotes; main leads both groups.
+  // All history, then local branches, then remotes; main leads both groups.
   const names = (await rows.allInnerTexts()).map((name) => name.trim());
-  expect(names[0]).toBe('main');
+  expect(names.slice(0, 2)).toEqual(['All history', 'main']);
   expect(names.indexOf('origin/main')).toBe(names.findIndex((name) => name.startsWith('origin/')));
   await page.screenshot({ path: 'test-results/default-branch-first.png' });
 

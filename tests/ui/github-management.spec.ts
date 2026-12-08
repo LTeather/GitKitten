@@ -49,11 +49,27 @@ test('marks a draft ready and requests a reviewer', async ({ page }) => {
   await detail.getByRole('button', { name: 'Edit reviewers' }).click();
   const reviewers = detail.getByRole('group', { name: 'Reviewers' });
   // The author cannot review their own pull request.
-  await expect(reviewers.getByRole('checkbox')).toHaveCount(2);
-  await expect(reviewers.getByRole('checkbox', { name: 'tabby-reviewer' })).toHaveCount(0);
-  await reviewers.getByRole('searchbox').fill('cal');
-  await reviewers.getByRole('checkbox', { name: 'calico' }).click();
-  await expect(reviewers.getByRole('list', { name: 'Current reviewers' })).toHaveText('calico');
+  const choices = page.getByRole('listbox', { name: 'Find reviewers' });
+  const find = reviewers.getByRole('combobox');
+  // The list waits until the field is clicked or typed in.
+  await expect(find).toBeFocused();
+  await page.waitForTimeout(300);
+  await expect(choices).toHaveCount(0);
+  await find.click();
+  await expect(choices.getByRole('option')).toHaveCount(2);
+  await expect(choices.getByRole('option', { name: 'tabby-reviewer' })).toHaveCount(0);
+  await find.fill('cal');
+  await expect(choices.getByRole('option')).toHaveCount(1);
+  await page.keyboard.press('Enter');
+  await expect(reviewers.getByRole('list', { name: 'Current reviewers' })).toHaveText(/calico$/);
+  // The list stays open for choosing someone else.
+  await expect(find).toHaveValue('');
+  await expect(find).toBeFocused();
+  await expect(choices.getByRole('option', { selected: true })).toHaveAccessibleName('calico');
+  await page.screenshot({ path: 'test-results/reviewers.png' });
+  await page.keyboard.press('Escape');
+  await expect(choices).toHaveCount(0);
+  await expect(find).toHaveCount(0);
   expect(await pullRequests(page)).toEqual([
     { action: 'draft', number: 7, draft: false },
     { action: 'reviewer', number: 7, login: 'calico', remove: false },
@@ -138,12 +154,19 @@ test('labels and assigns an issue', async ({ page }) => {
   await page.screenshot({ path: 'test-results/issue-labels.png' });
   await detail.getByRole('button', { name: 'Edit assignees' }).click();
   const people = detail.getByRole('group', { name: 'Assignees' });
-  await people.getByRole('checkbox', { name: 'calico' }).click();
-  await expect(people.getByRole('listitem')).toHaveText(['calico']);
+  const choices = page.getByRole('listbox', { name: 'Find assignees' });
+  await people.getByRole('combobox').click();
+  await choices.getByRole('option', { name: 'calico' }).click();
+  await expect(people.getByRole('listitem')).toHaveText([/calico$/]);
+  await page.waitForTimeout(300);
+  await page.screenshot({ path: 'test-results/assignees.png' });
+  await choices.getByRole('option', { name: 'calico', selected: true }).click();
+  await expect(people.getByRole('listitem')).toHaveCount(0);
   expect(await state(page, 'issueWrites')).toEqual([
     { action: 'label', number: 12, label: 'gates', remove: false },
     { action: 'label', number: 12, label: 'bug', remove: true },
     { action: 'assign', number: 12, login: 'calico', remove: false },
+    { action: 'assign', number: 12, login: 'calico', remove: true },
   ]);
 });
 

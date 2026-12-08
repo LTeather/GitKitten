@@ -173,10 +173,6 @@ export function Sidebar({
   return (
     <aside className="sidebar" ref={list}>
       <div className="sidebar-heading">REPOSITORY</div>
-      <button className={`nav-item ${!reference ? 'active' : ''}`} onClick={() => onReference('')}>
-        <FolderGit2 size={16} />
-        All history<span className="badge">{local.length}</span>
-      </button>
       <button className="nav-item" onClick={() => onGitHub('pulls')}>
         <GitPullRequest size={16} />
         Pull requests
@@ -231,6 +227,16 @@ export function Sidebar({
           </>
         }
       >
+        <div className={`branch-row ${!reference ? 'active' : ''}`}>
+          <button
+            className="branch-name"
+            data-tooltip="Show the history of every branch and tag"
+            onClick={() => onReference('')}
+          >
+            <FolderGit2 size={14} />
+            <span>All history</span>
+          </button>
+        </div>
         {local.map((ref) => branchRow(ref))}
       </Section>
       <Section

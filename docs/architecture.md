@@ -142,7 +142,7 @@ from live credentials, real remotes and installed protocol associations.
   scoped to the selected remote; fixed backend actions validate IDs and payloads.
 - `src/markdown.ts`, `src/components/Markdown.tsx`: Markdown parsing, link rules and
   rendering. `src/components/ToggleList.tsx`, `src/hooks/useRepositoryNames.ts`:
-  reviewer, label and assignee editing.
+  reviewer, label and assignee editing. `PeopleField.tsx` finds people by name.
 - `src/components/ItemCard.tsx`, `LabelChips.tsx`, `UserAvatar.tsx`, `Comment.tsx`: the
   shared look of pull requests, issues and workflow runs.
 - `src/suggest.ts`, `src/components/SuggestField.tsx`: issue and people suggestions,

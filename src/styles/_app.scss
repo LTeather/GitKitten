@@ -229,10 +229,6 @@ summary::-webkit-details-marker {
   margin-bottom: 4px;
   color: var(--tone-a1adc1);
 }
-.nav-item.active {
-  color: var(--accent);
-  background: color-mix(in srgb, var(--accent) 33.3%, transparent);
-}
 /* Centre compact labels independently of surrounding headings and button text. */
 .badge,
 .section-heading b,
@@ -254,9 +250,6 @@ summary::-webkit-details-marker {
 .toast-count {
   font-variant-numeric: tabular-nums;
   letter-spacing: 0;
-}
-.nav-item .badge {
-  margin-left: auto;
 }
 .nav-item > svg:last-child:not(:first-child) {
   margin-left: auto;
@@ -4110,6 +4103,26 @@ button.blame-commit:hover {
   white-space: nowrap;
   color: var(--tone-a8b6cb);
 }
+.suggestions.people {
+  max-height: 210px;
+  overflow: auto;
+}
+/* Here a selected row is someone already chosen, marked with a tick. */
+.suggestions.people li:not(.active) {
+  background: none;
+}
+.suggestions.people li.active {
+  background: color-mix(in srgb, var(--accent) 16%, transparent);
+}
+.suggestions.people li > svg:last-child {
+  flex-shrink: 0;
+  margin-left: auto;
+  color: var(--accent);
+}
+.suggestions.people strong {
+  flex-shrink: 1;
+  overflow-wrap: anywhere;
+}
 /* Outranks the composer's small-caps label rule. */
 .commit-composer label.co-authors {
   display: flex;
@@ -4953,6 +4966,24 @@ button.blame-commit:hover {
   border-radius: 10px;
   color: var(--tone-9aa7bb);
   overflow-wrap: anywhere;
+}
+/* Assignees and reviewers, with their pictures. */
+.issue-labels.people {
+  font-size: 11px;
+}
+.issue-labels.people li {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 2px 9px 2px 3px;
+  border-radius: 12px;
+  font-weight: 600;
+  color: var(--tone-e1e7ef);
+  background: color-mix(in srgb, var(--accent) 12%, transparent);
+}
+.issue-labels.people .user-avatar {
+  width: 18px;
+  height: 18px;
 }
 /* A label's own colour, mixed with the text so that it reads in every theme. */
 .issue-labels li.coloured {

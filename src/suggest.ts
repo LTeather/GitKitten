@@ -47,3 +47,11 @@ export function complete(text: string, token: Token, caret: number, item: Sugges
   const space = /^\s/.test(after) ? '' : ' ';
   return { text: before + space + after, caret: before.length + 1 };
 }
+
+/** Names containing the query, with or without an `@`; those starting with it first. */
+export function matchingNames(names: string[], query: string): string[] {
+  const text = query.trim().replace(/^@/, '').toLowerCase();
+  const found = names.filter((name) => name.toLowerCase().includes(text));
+  const starts = (name: string) => name.toLowerCase().startsWith(text);
+  return [...found.filter(starts), ...found.filter((name) => !starts(name))];
+}

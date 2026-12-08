@@ -112,14 +112,13 @@ test('older commits load by scrolling, and another view starts at the top', asyn
   expect(await scroll.evaluate((node) => node.scrollTop)).toBe(0);
 });
 
-test('a cut-off commit message shows in full on hover', async ({ page }) => {
+test('commit messages show in full on hover, cut off or not', async ({ page }) => {
   const [first, second] = history(2);
   const subject = `Explain ${'every departure '.repeat(20)}at last`;
   await openWorkspace(page, { historyCommits: [{ ...first, subject }, second] });
   const tooltip = page.getByRole('tooltip');
   await page.getByText('Commit number 2', { exact: true }).hover();
-  await page.waitForTimeout(700);
-  await expect(tooltip).toHaveCount(0);
+  await expect(tooltip).toHaveText('Commit number 2');
   await page.locator('.commit-subject').first().hover();
   await expect(tooltip).toHaveText(subject);
 });

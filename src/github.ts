@@ -69,7 +69,7 @@ export interface PullRequest {
   merged?: boolean;
   /** Lists report a merge by its time only. */
   merged_at?: string | null;
-  requested_reviewers?: { login: string }[];
+  requested_reviewers?: { login: string; avatar_url?: string | null }[];
   requested_teams?: { name: string }[];
   /** Null while GitHub is still computing it. */
   mergeable?: boolean | null;
@@ -316,6 +316,14 @@ export function mergeBlocker(pr: PullRequest): string | null {
   if (pr.mergeable_state === 'blocked') return 'Required reviews or checks have not passed yet.';
   return null;
 }
+
+/** Pictures by login, of the people GitHub sent one for. */
+export const avatarsOf = (people?: { login?: string; avatar_url?: string | null }[] | null) =>
+  Object.fromEntries(
+    (people ?? []).flatMap(({ login, avatar_url }) =>
+      login && avatar_url ? [[login, avatar_url]] : [],
+    ),
+  ) as Record<string, string>;
 
 /** The address GitHub offers instead of a private email. */
 export const noreplyEmail = (account: { id?: number; login: string }, host: string) =>

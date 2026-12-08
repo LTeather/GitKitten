@@ -11,7 +11,7 @@ export interface Issue {
   state_reason?: string | null;
   user: GitHubUser | null;
   labels: ({ name?: string; color?: string | null } | string)[];
-  assignees?: { login: string }[] | null;
+  assignees?: { login: string; avatar_url?: string | null }[] | null;
   comments: number;
   updated_at: string;
   /** Present on pull requests, which GitHub lists as issues too. */

@@ -136,7 +136,7 @@ remotes, tags and stashes, or use the toolbar's searchable branch picker.
 The branch picker groups the default branch, recent branches and other branches,
 and shows their latest activity. Switching branch shows that branch's history, and
 starting a merge from the **Merge** dialog shows the current branch's; **All history**
-under **Branches** shows every branch again. Older commits load as you scroll. Pin a branch from its row or its menu to keep it at
+at the top of the local branches shows every branch again. Older commits load as you scroll. Pin a branch from its row or its menu to keep it at
 the top. The graph's coloured lane headers and reference
 labels help trace branches through merges; author nodes use avatars or initials.
 

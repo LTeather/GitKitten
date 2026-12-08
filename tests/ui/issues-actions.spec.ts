@@ -168,9 +168,9 @@ test('the Branches sidebar opens issues and actions directly', async ({ page }) 
   const active = page.locator('.github-panel .tab-bar .active');
   await branches.click();
   const items = page.locator('.sidebar > .nav-item');
-  await expect(items.nth(1)).toContainText('Pull requests');
-  await expect(items.nth(2)).toContainText('View issues');
-  await expect(items.nth(3)).toContainText('View actions');
+  await expect(items.nth(0)).toContainText('Pull requests');
+  await expect(items.nth(1)).toContainText('View issues');
+  await expect(items.nth(2)).toContainText('View actions');
   await page.locator('.sidebar').screenshot({ path: 'test-results/sidebar-github.png' });
   await page.getByRole('button', { name: 'View issues', exact: true }).click();
   await expect(active).toHaveText('Issues');

@@ -93,6 +93,19 @@ export function useGitHubPeople(wanted: boolean): CoAuthor[] {
   return people;
 }
 
+/** Where a list of suggestions goes: under its field, or above it near the window's end. */
+export function besideField(field: Element): CSSProperties {
+  const rect = field.getBoundingClientRect();
+  const down = innerHeight - rect.bottom > 230 || rect.top < 230;
+  const width = Math.min(Math.max(rect.width, 240), innerWidth - 16);
+  return {
+    position: 'fixed',
+    width,
+    left: Math.max(8, Math.min(rect.left, innerWidth - width - 8)),
+    ...(down ? { top: rect.bottom + 4 } : { bottom: innerHeight - rect.top + 4 }),
+  };
+}
+
 type Field = HTMLTextAreaElement | HTMLInputElement;
 interface Props extends Pick<
   TextareaHTMLAttributes<Field>,
@@ -186,15 +199,7 @@ export function SuggestField({ as = 'textarea', value, onValue, people, ...props
 
   useLayoutEffect(() => {
     if (!open || !field.current) return;
-    const rect = field.current.getBoundingClientRect();
-    const down = innerHeight - rect.bottom > 230 || rect.top < 230;
-    const width = Math.min(Math.max(rect.width, 240), innerWidth - 16);
-    setPosition({
-      position: 'fixed',
-      width,
-      left: Math.max(8, Math.min(rect.left, innerWidth - width - 8)),
-      ...(down ? { top: rect.bottom + 4 } : { bottom: innerHeight - rect.top + 4 }),
-    });
+    setPosition(besideField(field.current));
     // Typing can move the field, such as when a message appears under it.
   }, [open, value]);
   useEffect(() => {

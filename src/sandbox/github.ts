@@ -216,7 +216,7 @@ export class GitHubServer {
       draft: pull.draft,
       state: pull.state,
       merged_at: pull.merged ? new Date(pull.updated).toISOString() : null,
-      requested_reviewers: (pull.reviewers ?? []).map((login) => ({ login })),
+      requested_reviewers: (pull.reviewers ?? []).map(sampleUser),
       requested_teams: [],
       head: {
         ref: pull.head,
@@ -420,7 +420,7 @@ export class GitHubServer {
       state_reason: issue.reason,
       user: sampleUser(issue.user),
       labels: issue.labels.map(labelled),
-      assignees: (issue.assignees ?? []).map((login) => ({ login })),
+      assignees: (issue.assignees ?? []).map(sampleUser),
       comments: issue.comments.length,
       updated_at: new Date(issue.updated).toISOString(),
     };

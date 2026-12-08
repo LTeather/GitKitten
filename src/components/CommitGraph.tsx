@@ -894,11 +894,7 @@ const Graph = memo(function Graph({
                       <ArrowUp size={11} aria-hidden="true" />
                     </span>
                   )}
-                  <span
-                    className="commit-subject"
-                    data-tooltip={commit.subject}
-                    data-tooltip-clipped=""
-                  >
+                  <span className="commit-subject" data-tooltip={commit.subject}>
                     {commit.subject}
                   </span>
                 </span>

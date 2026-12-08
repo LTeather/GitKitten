@@ -40,6 +40,7 @@ import {
   type PullRequestReview,
   type ReviewEvent,
   branchPlaces,
+  avatarsOf,
 } from '../github';
 import type { IssueComment } from '../issues';
 import { loadPages, PAGE_SIZE } from '../paging';
@@ -398,6 +399,7 @@ export function PullRequestDetail({
           locked={(pr.requested_teams ?? []).map((team) => team.name)}
           // GitHub does not let authors review their own pull requests.
           choices={people.names?.filter((name) => name !== pr.user.login) ?? null}
+          avatars={{ ...people.avatars, ...avatarsOf(pr.requested_reviewers) }}
           disabled={!!busy}
           onOpen={people.load}
           onToggle={toggleReviewer}

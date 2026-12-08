@@ -11,7 +11,7 @@ import {
 } from 'lucide-react';
 import { useGrowth } from '../hooks/useFold';
 import { api } from '../api';
-import type { GitHubRemote } from '../github';
+import { avatarsOf, type GitHubRemote } from '../github';
 import {
   assigneeNames,
   labelColors,
@@ -403,6 +403,7 @@ function IssueDetail({
         empty="No one"
         chosen={assigneeNames(issue)}
         choices={people.names}
+        avatars={{ ...people.avatars, ...avatarsOf(issue.assignees) }}
         disabled={!!busy}
         onOpen={people.load}
         onToggle={toggleAssignee}

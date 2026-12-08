@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { complete, matching, tokenAt } from './suggest';
+import { complete, matching, matchingNames, tokenAt } from './suggest';
 
 it('finds the reference being typed at the caret', () => {
   expect(tokenAt('Fix #1', 6)).toEqual({ kind: '#', query: '1', start: 4 });
@@ -32,4 +32,11 @@ it('completes in the middle of a message', () => {
     text: 'See #12 ',
     caret: 8,
   });
+});
+
+it('finds people by name, those starting with it first', () => {
+  const names = ['tabby-cat', 'catnip', 'Calico'];
+  expect(matchingNames(names, '')).toEqual(names);
+  expect(matchingNames(names, '@CAT')).toEqual(['catnip', 'tabby-cat']);
+  expect(matchingNames(names, 'dog')).toEqual([]);
 });
