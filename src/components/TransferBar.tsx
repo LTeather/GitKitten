@@ -4,7 +4,7 @@ import type { TransferProgress } from '../types';
 export const transferText = ({ phase, percent }: TransferProgress) =>
   percent === null ? phase : `${phase} ${percent}%`;
 
-/** How far Git is with the current step of a transfer; empty until it says. */
+/** How far Git is with the current step of a transfer; a moving glint until it says. */
 export function TransferBar({
   label,
   progress,
@@ -15,7 +15,7 @@ export function TransferBar({
   const percent = progress?.percent ?? null;
   return (
     <div
-      className="transfer-bar"
+      className={`transfer-bar${percent === null ? ' waiting' : ''}`}
       role="progressbar"
       aria-label={label}
       aria-valuemin={0}
@@ -23,7 +23,11 @@ export function TransferBar({
       aria-valuenow={percent ?? undefined}
       aria-valuetext={progress ? transferText(progress) : undefined}
     >
-      <span style={{ width: `${percent ?? 0}%` }} />
+      {percent === null ? (
+        <span key="waiting" />
+      ) : (
+        <span key="known" style={{ width: `${percent}%` }} />
+      )}
     </div>
   );
 }

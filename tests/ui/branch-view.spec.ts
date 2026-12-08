@@ -138,10 +138,9 @@ test('the toolbar shows the pull request of the branch and re-runs its checks', 
   await expect(menu.getByRole('status')).toContainText("Some checks haven't completed yet");
   await expect(menu.getByRole('button', { name: 'Re-run checks' })).toBeDisabled();
   await page.screenshot({ path: 'test-results/pull-badge-pending.png' });
-  // The sandbox finishes a second attempt after a few seconds.
-  await expect(menu.getByRole('status')).toContainText('All checks have passed', {
-    timeout: 25_000,
-  });
+  // The sandbox finishes a second attempt after a few seconds, and the icon pops.
+  await menu.locator('.pull-state.settled-success').waitFor({ timeout: 25_000 });
+  await expect(menu.getByRole('status')).toContainText('All checks have passed');
   await page.screenshot({ path: 'test-results/pull-badge-passed.png' });
   await menu.getByRole('button', { name: 'Live departure board' }).click();
   await expect(menu).toBeHidden();

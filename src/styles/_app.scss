@@ -1404,6 +1404,10 @@ summary::-webkit-details-marker {
   width: 380px;
   max-width: 80vw;
   height: auto;
+  transition: scale var(--motion-slow) var(--ease-out);
+}
+.launch-screen-done > .launch-wordmark {
+  scale: 1.08;
 }
 .launch-wordmark-light,
 :root[data-theme='light'] .launch-wordmark-dark {
@@ -1811,8 +1815,11 @@ summary::-webkit-details-marker {
   justify-content: space-between;
   margin: -22px -24px;
   padding: 18px 24px;
+  transition:
+    margin var(--motion-base) var(--ease-out),
+    padding var(--motion-base) var(--ease-out);
 }
-.settings-collapsible[open] > summary {
+.settings-collapsible.unfolded > summary {
   margin-bottom: 0;
   padding-bottom: 10px;
 }
@@ -1826,7 +1833,7 @@ summary::-webkit-details-marker {
   color: var(--tone-8190a8);
   transition: transform var(--motion-base);
 }
-.settings-collapsible[open] > summary > svg {
+.settings-collapsible.unfolded > summary > svg {
   transform: rotate(180deg);
 }
 .settings-body h3 {
@@ -2690,6 +2697,18 @@ input[type='checkbox']:disabled {
   height: 100%;
   background: var(--accent);
   transition: width 0.15s linear;
+}
+/* Git has not said how far it is yet. */
+.transfer-bar.waiting > span {
+  width: 35%;
+  transform: translateX(-100%);
+  background: linear-gradient(90deg, transparent, var(--accent), transparent);
+  animation: transfer-wait 1.3s ease-in-out infinite;
+}
+@keyframes transfer-wait {
+  to {
+    transform: translateX(290%);
+  }
 }
 .sync-control > .transfer-bar {
   position: absolute;
@@ -5071,10 +5090,46 @@ button.blame-commit:hover {
   display: flex;
   height: 100%;
 }
-.branch-drop.dropping {
-  outline: 2px dashed var(--accent);
-  outline-offset: -4px;
+/* While something is dragged it shows itself, twice brighter before resting. */
+[data-dragging] .branch-drop.accepts {
   border-radius: 6px;
+  background: color-mix(in srgb, var(--accent) 12%, transparent);
+  outline: 2px dashed color-mix(in srgb, var(--accent) 50%, transparent);
+  outline-offset: -4px;
+  animation: drop-hint 0.7s ease-in-out 2;
+}
+@keyframes drop-hint {
+  50% {
+    background: color-mix(in srgb, var(--accent) 28%, transparent);
+  }
+}
+[data-dragging] .branch-drop.accepts.dropping {
+  background: color-mix(in srgb, var(--accent) 24%, transparent);
+  outline-color: var(--accent);
+  animation: none;
+}
+/* Out of sight: the browser draws it at the pointer. */
+.drag-chip {
+  position: fixed;
+  top: -1000px;
+  left: 0;
+  display: flex;
+  gap: 7px;
+  max-width: 320px;
+  padding: 7px 11px;
+  border: 1px solid var(--accent);
+  border-radius: 7px;
+  background: var(--surface);
+  color: var(--tone-e6eaf2);
+  font-size: 12px;
+  white-space: nowrap;
+}
+.drag-chip > strong {
+  color: var(--accent);
+}
+.drag-chip > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 /* The current branch's pull request, over the end of the branch picker. */
@@ -5285,13 +5340,13 @@ button.blame-commit:hover {
     transform: rotate(180deg);
   }
 }
-.commit-info > .pr-checks {
+.commit-info > .fold > .pr-checks {
   margin: 10px 0 0;
   padding: 5px 0;
   border: 1px solid var(--line);
   border-radius: 7px;
 }
-.commit-info > .pr-checks li {
+.commit-info > .fold > .pr-checks li {
   padding: 0 10px;
 }
 .checks-badge.success {

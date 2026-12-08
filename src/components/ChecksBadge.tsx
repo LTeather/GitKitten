@@ -1,8 +1,10 @@
 import { useCallback, useEffect, useState, type ReactNode } from 'react';
-import { ChevronDown, CircleCheck, CircleDashed, CircleX } from 'lucide-react';
+import { ChevronDown } from 'lucide-react';
 import { api } from '../api';
 import { checksSummary, type Check, type GitHubRemote } from '../github';
+import { CheckIcon } from './CheckIcon';
 import { CheckList } from './CheckList';
+import { Fold } from './Fold';
 
 type Remote = { owner: string; repo: string } | null;
 
@@ -48,8 +50,6 @@ function useChecks(remote: Remote, sha: string | undefined, follow = false) {
   return checks;
 }
 
-export const stateIcons = { success: CircleCheck, failure: CircleX, pending: CircleDashed };
-
 /** A commit's checks in words beside its author, and the list of them when opened. */
 export function CommitChecks({
   remote,
@@ -68,19 +68,18 @@ export function CommitChecks({
   const state = checks && checksSummary(checks);
   const shown = checks && state && state !== 'neutral' && state !== 'skipped';
   const count = (state: Check['state']) => checks!.filter((check) => check.state === state).length;
-  const Icon = shown && stateIcons[state];
   return (
     <>
       <div className="author-card">
         {children}
-        {shown && Icon && (
+        {shown && (
           <button
             className={`commit-checks ${state}`}
             aria-expanded={open}
             data-tooltip={open ? 'Hide checks' : 'Show checks'}
             onClick={() => setOpen(!open)}
           >
-            <Icon size={16} aria-hidden="true" />
+            <CheckIcon state={state} size={16} />
             <span>
               <strong>
                 {state === 'success'
@@ -97,7 +96,11 @@ export function CommitChecks({
           </button>
         )}
       </div>
-      {shown && open && <CheckList checks={checks} remote={remote!} onError={onError} />}
+      {shown && (
+        <Fold open={open}>
+          <CheckList checks={checks} remote={remote!} onError={onError} />
+        </Fold>
+      )}
     </>
   );
 }
@@ -169,10 +172,9 @@ export function ChecksBadge({ remote, sha }: { remote: Remote; sha: string | und
       : state === 'pending'
         ? `Checks in progress: ${passed} of ${checks.length} passed`
         : `All ${checks.length} checks passed`;
-  const Icon = stateIcons[state];
   return (
     <span className={`checks-badge ${state}`} role="img" aria-label={label} data-tooltip={label}>
-      <Icon size={12} aria-hidden="true" />
+      <CheckIcon state={state} size={12} />
       {passed}/{checks.length}
     </span>
   );

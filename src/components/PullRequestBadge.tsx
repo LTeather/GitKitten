@@ -4,8 +4,9 @@ import { api } from '../api';
 import { checkRuns, checksSummary, type Check } from '../github';
 import type { BranchPull } from '../hooks/useBranchPull';
 import { errorMessage } from '../types';
+import { CheckIcon } from './CheckIcon';
 import { CheckList } from './CheckList';
-import { stateIcons, useLiveChecks } from './ChecksBadge';
+import { useLiveChecks } from './ChecksBadge';
 import { Spinner } from './Spinner';
 
 const titles = {
@@ -38,7 +39,6 @@ export function PullRequestBadge({
   const summary = checks && checksSummary(checks);
   // Neutral and skipped checks hold nothing up.
   const state = summary === 'neutral' || summary === 'skipped' ? 'success' : summary;
-  const Icon = state && stateIcons[state];
   const title = state ? titles[state] : checks ? 'No checks' : 'Loading checks…';
   const counts = words
     .map(([state, word]) => [checks?.filter((check) => check.state === state).length, word])
@@ -78,11 +78,11 @@ export function PullRequestBadge({
         data-tooltip={`${pr.title}\n${title}`}
       >
         #{pr.number}
-        {Icon && <Icon size={13} className={`pull-state ${state}`} aria-hidden="true" />}
+        {state && <CheckIcon state={state} size={13} className={`pull-state ${state}`} />}
       </summary>
       <div className="menu-popover pull-popover">
         <div className="pull-checks-heading">
-          {Icon && <Icon size={24} className={`pull-state ${state}`} aria-hidden="true" />}
+          {state && <CheckIcon state={state} size={24} className={`pull-state ${state}`} />}
           <div role="status">
             <strong>{title}</strong>
             {counts && <small>{counts}</small>}

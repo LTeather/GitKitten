@@ -1,15 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import {
-  CircleCheck,
-  CircleDashed,
-  CircleMinus,
-  CircleX,
-  Copy,
-  ExternalLink,
-  Play,
-  RotateCw,
-  ScrollText,
-} from 'lucide-react';
+import { CircleX, Copy, ExternalLink, Play, RotateCw, ScrollText } from 'lucide-react';
 import { api } from '../api';
 import type { GitHubRemote } from '../github';
 import {
@@ -23,6 +13,7 @@ import {
   type WorkflowRun,
 } from '../issues';
 import { errorMessage } from '../types';
+import { CheckIcon } from './CheckIcon';
 import { DateText } from './DateText';
 import { ItemCard } from './ItemCard';
 import { Modal } from './Modal';
@@ -56,16 +47,9 @@ function StateIcon({
   size?: number;
 }) {
   const state = progressState(item);
-  const Icon = {
-    success: CircleCheck,
-    failure: CircleX,
-    pending: CircleDashed,
-    neutral: CircleMinus,
-    skipped: CircleMinus,
-  }[state];
   return (
     <span className={`run-state ${state}`} role="img" aria-label={progressLabel(item)}>
-      <Icon size={size} aria-hidden="true" />
+      <CheckIcon state={state} size={size} />
     </span>
   );
 }

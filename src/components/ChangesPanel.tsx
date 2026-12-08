@@ -1,5 +1,6 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { chosenChanges, type CommitSelection } from '../hooks/useCommitSelection';
+import { useBrief } from '../hooks/useBrief';
 import { useStableCallback } from '../hooks/useStableCallback';
 import { fileRange } from '../fileSelection';
 import { parseCoAuthors, withCoAuthors } from '../coauthors';
@@ -129,6 +130,16 @@ export function ChangesPanel({
     () => snapshot.files.filter((file) => file.path.toLowerCase().includes(filter.toLowerCase())),
     [snapshot.files, filter],
   );
+  // The kitten settles down when the last change goes, not when a clean repository opens.
+  const [settling, setSettling] = useBrief(false, 900);
+  const dirty = snapshot.files.length > 0;
+  const tree = useRef({ root: snapshot.root, dirty });
+  useLayoutEffect(() => {
+    const before = tree.current;
+    tree.current = { root: snapshot.root, dirty };
+    if (before.root !== snapshot.root || before.dirty !== dirty)
+      setSettling(before.root === snapshot.root && before.dirty);
+  }, [snapshot.root, dirty, setSettling]);
   const totals = useMemo(() => totalLines(snapshot.files), [snapshot.files]);
   const selectable = useMemo(() => visible.filter((file) => !isConflicted(file)), [visible]);
   const selectedCount = snapshot.files.filter(
@@ -639,7 +650,7 @@ ${description.trimEnd()}`
             <p className="subtle-empty">No matching files.</p>
           ) : (
             <div className="changes-clean">
-              <SleepingKitten />
+              <SleepingKitten settling={settling} />
               <p className="subtle-empty">No local changes.</p>
             </div>
           ))}

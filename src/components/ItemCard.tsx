@@ -1,5 +1,6 @@
 import type { ReactNode } from 'react';
 import { ChevronRight } from 'lucide-react';
+import { Fold } from './Fold';
 
 /** A pull request, issue or workflow run in a list, which opens in place. */
 export function ItemCard({
@@ -38,7 +39,7 @@ export function ItemCard({
         </p>
         {labels}
       </div>
-      {open && children}
+      <Fold open={open}>{children}</Fold>
     </article>
   );
 }

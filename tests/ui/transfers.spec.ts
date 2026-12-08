@@ -13,10 +13,12 @@ test('a push shows how far it is and can be cancelled', async ({ page }) => {
   await sync.click();
   const bar = page.getByRole('progressbar', { name: 'Pushing' });
   await expect(bar).not.toHaveAttribute('aria-valuenow');
+  await expect(bar).toHaveClass(/waiting/);
   await fixture(page, 'emitProgress', '/projects/dog', 'Writing objects', 90);
   await fixture(page, 'emitProgress', '/projects/cat', 'Writing objects', 45);
   await expect(sync).toContainText('Writing objects 45%');
   await expect(bar).toHaveAttribute('aria-valuenow', '45');
+  await expect(bar).not.toHaveClass(/waiting/);
   await expect(page.getByLabel('Sync options')).toBeHidden();
   await page.screenshot({
     path: 'test-results/push-cancel.png',

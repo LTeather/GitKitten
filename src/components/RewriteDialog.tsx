@@ -1,9 +1,10 @@
 import { ChoicePicker } from './ChoicePicker';
-import { useState, type FormEvent } from 'react';
+import { useLayoutEffect, useRef, useState, type FormEvent } from 'react';
 import { ArrowDown, ArrowUp } from 'lucide-react';
 import type { Commit, Mutation } from '../types';
 import { Modal } from './Modal';
 import { PushedWarning } from './RewordDialog';
+import { MOTION_SLOW, play } from '../motion';
 import { planProblem, type RewriteAction } from '../workflows';
 import { Spinner } from './Spinner';
 
@@ -45,7 +46,25 @@ export function RewriteDialog({ commits, branch, pushed = 0, busy, onMutate, onC
   const problem = planProblem(rows);
   const changed = rows.some((row, i) => row.action !== 'pick' || row.commit !== commits[i]);
 
+  // Rows slide from where they were, even part-way through an earlier move.
+  const list = useRef<HTMLOListElement>(null);
+  const tops = useRef<Map<Element, number> | null>(null);
+  useLayoutEffect(() => {
+    const before = tops.current;
+    tops.current = null;
+    if (!before || !list.current) return;
+    for (const row of list.current.querySelectorAll('li')) {
+      row.getAnimations().forEach((animation) => animation.cancel());
+      const shift = (before.get(row) ?? 0) - row.getBoundingClientRect().top;
+      if (before.has(row) && shift)
+        play(row, [{ transform: `translateY(${shift}px)` }, { transform: 'none' }], MOTION_SLOW);
+    }
+  }, [rows]);
+
   function move(index: number, by: number) {
+    tops.current = new Map(
+      [...list.current!.children].map((row) => [row, row.getBoundingClientRect().top]),
+    );
     setRows((current) => {
       const next = [...current];
       const [row] = next.splice(index, 1);
@@ -74,7 +93,7 @@ export function RewriteDialog({ commits, branch, pushed = 0, busy, onMutate, onC
           {hasMerges &&
             ' Merge commits are kept with what they merged, so commits keep their order here.'}
         </p>
-        <ol className="rewrite-list" aria-label="Commits to rewrite">
+        <ol ref={list} className="rewrite-list" aria-label="Commits to rewrite">
           {rows.map((row, index) => (
             <li key={row.commit.oid} className={row.action === 'drop' ? 'dropped' : ''}>
               <ChoicePicker

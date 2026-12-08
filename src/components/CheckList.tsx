@@ -1,31 +1,21 @@
-import { CircleCheck, CircleDashed, CircleMinus, CircleX, ExternalLink } from 'lucide-react';
+import { ExternalLink } from 'lucide-react';
 import { api } from '../api';
 import type { Check, GitHubRemote } from '../github';
 import { jobDuration } from '../issues';
 import { errorMessage } from '../types';
+import { CheckIcon } from './CheckIcon';
 
 /** Links that open from the app must be on the repository's own GitHub server. */
 const webOrigin = (remote: GitHubRemote) =>
   `${new URL(remote.webUrl ?? 'https://github.com/').origin}/`;
 
-function CheckIcon({ state }: { state: Check['state'] }) {
-  const label = {
-    success: 'Passed',
-    failure: 'Failed',
-    pending: 'In progress',
-    neutral: 'Neutral',
-    skipped: 'Skipped',
-  }[state];
-  const Icon =
-    state === 'success'
-      ? CircleCheck
-      : state === 'failure'
-        ? CircleX
-        : state === 'pending'
-          ? CircleDashed
-          : CircleMinus;
-  return <Icon size={13} role="img" aria-label={label} />;
-}
+const labels = {
+  success: 'Passed',
+  failure: 'Failed',
+  pending: 'In progress',
+  neutral: 'Neutral',
+  skipped: 'Skipped',
+};
 
 /** Every check of a commit, with a link to its details on GitHub. */
 export function CheckList({
@@ -41,7 +31,7 @@ export function CheckList({
     <ul className="pr-checks" aria-label="Checks">
       {checks.map((check, index) => (
         <li key={`${check.name}-${index}`} className={check.state}>
-          <CheckIcon state={check.state} />
+          <CheckIcon state={check.state} size={13} label={labels[check.state]} />
           <span className="check-name">{check.name}</span>
           {jobDuration(check) && <span className="job-time">{jobDuration(check)}</span>}
           {check.url?.startsWith(webOrigin(remote)) && (

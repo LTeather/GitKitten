@@ -72,7 +72,8 @@ names/OIDs against a fresh list before deleting. It is not a blanket remote prun
 
 Motion follows the system until overridden in Settings. `useAppearance` sets the
 single root `data-motion` attribute; `_motion.scss` provides the global reduced
-mode. Diff display and motion settings save through the existing serialized queue.
+mode. Scripted animations, such as folding sections, use `play` in `src/motion.ts`, which
+checks the same attribute. Diff display and motion settings save through the existing serialized queue.
 
 Graph avatars use one request at a time, up to 60 requests per repository/session,
 with 100 commits per request. Unresolved authors are tried through up to three

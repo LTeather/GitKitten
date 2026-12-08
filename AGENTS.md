@@ -61,6 +61,7 @@ branch exploration; preserve that direction and GitKitten's own branding.
 | `src/appearance.ts`, `src/styles/_theme.scss`                                        | Theme, accent tokens and semantic colours                              |
 | `src/styles/main.scss`, `src/styles/_base.scss`, `src/styles/_app.scss`              | Single Sass entry point and ordered application styles                 |
 | `src/styles/_motion.scss`, `src/hooks/useBrief.ts`                                   | Motion tokens, animations, reduced motion and momentary feedback       |
+| `src/motion.ts`, `src/hooks/useFold.ts`, `src/components/Fold.tsx`                   | Scripted animations and sections that unfold                           |
 | `src/settingsStore.ts`, `src/session.ts`                                             | Serialized settings writes and per-repository view restoration         |
 | `src/syntax.ts`, `scripts/file-icons.mjs`                                            | Safe syntax tokens and bundled Material file icons                     |
 | `src/menus.ts`, `src/sync.ts`, `src/github.ts`                                       | Context-menu rules, sync action and PR policies                        |
@@ -104,6 +105,7 @@ branch exploration; preserve that direction and GitKitten's own branding.
 | `src/avatars.ts`, `src/hooks/useAuthorAvatars.ts`                                    | Sequential visible-author lookups and cached avatar state              |
 | `src/suggest.ts`, `src/components/SuggestField.tsx`                                  | Issue and people suggestions in message fields                         |
 | `src-tauri/src/quitting.rs`, `src/components/QuitDialog.tsx`                         | Asking before closing while Git works                                  |
+| `src-tauri/src/background.rs`                                                        | Hiding the page and freeing memory while minimised on Windows          |
 | `src-tauri/src/starter.rs`, `src/components/NewRepositoryDialog.tsx`                 | New repositories with README, .gitignore and licence                   |
 | `src/components/ItemCard.tsx`, `src/components/LabelChips.tsx`                       | Shared cards and label colours of the GitHub lists                     |
 | `src/appMenu.ts`, `src-tauri/src/app_menu.rs`                                        | Fixed macOS menu actions shared with the command palette               |
@@ -316,7 +318,8 @@ branch exploration; preserve that direction and GitKitten's own branding.
   CSS minification. Keep production webview guards separate from the dev config.
 - Animations use the tokens in `src/styles/_motion.scss`, whose single
   `data-motion='reduced'` rule covers the whole app (set by `useAppearance` from
-  Settings, or else the system). Keep selection, commit switching
+  Settings, or else the system). Scripted animations go through `play` in `src/motion.ts`,
+  which that rule cannot reach, and folding sections through `Fold`/`useFold`. Keep selection, commit switching
   and scrolling instant, highlight only commits from `arrivedCommits`, and give idle
   animations an end so a resting window stops repainting. Loading text uses
   `loading-message`, which stays hidden for quick loads.

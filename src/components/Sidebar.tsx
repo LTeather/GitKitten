@@ -1,4 +1,5 @@
 import { startDrag } from '../dragging';
+import { Fold } from './Fold';
 import { defaultFirst } from '../branches';
 import { pinnedFirst, usePins } from '../pins';
 import {
@@ -84,9 +85,9 @@ function Section({
         </button>
         {action}
       </div>
-      <div id={body} hidden={collapsed}>
+      <Fold id={body} open={!collapsed}>
         {children}
-      </div>
+      </Fold>
     </div>
   );
 }

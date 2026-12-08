@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { checksSummary, type Check } from './github';
 import { rewriteBlocker, rewriteRange } from './menus';
 import { planProblem, suggestedName } from './workflows';
-import { readDrag, startDrag } from './dragging';
+import { readDrag, writeDrag } from './dragging';
 import { ObjectStore, SandboxRepo } from './sandbox/repo';
 import type { Commit, Snapshot } from './types';
 
@@ -93,7 +93,7 @@ describe('workflow helpers', () => {
       } as unknown as DataTransfer;
     };
     const data = fake();
-    startDrag(data, { kind: 'commit', oid: oid(5), label: 'Fix it' });
+    writeDrag(data, { kind: 'commit', oid: oid(5), label: 'Fix it' });
     expect(readDrag(data, true)).toBe(true);
     expect(readDrag(data)).toEqual({ kind: 'commit', oid: oid(5), label: 'Fix it' });
     const other = fake();

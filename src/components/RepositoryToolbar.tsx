@@ -368,7 +368,7 @@ export function RepositoryToolbar({
         </div>
       </details>
       <div
-        className={`branch-drop ${dropping ? 'dropping' : ''} ${branchPull ? 'has-pull' : ''}`}
+        className={`branch-drop ${onDropOnBranch && !blocked ? 'accepts' : ''} ${dropping ? 'dropping' : ''} ${branchPull ? 'has-pull' : ''}`}
         onDragOver={(event) => {
           if (!onDropOnBranch || blocked || !readDrag(event.dataTransfer, true)) return;
           event.preventDefault();

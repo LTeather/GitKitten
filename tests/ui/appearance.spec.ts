@@ -1,4 +1,5 @@
 import { expect, test } from '@playwright/test';
+import { settled } from './choice';
 import { openWorkspace } from './workspace';
 
 test('appearance follows system, saves immediately and survives reload without saving draft Git edits', async ({
@@ -24,6 +25,7 @@ test('appearance follows system, saves immediately and survives reload without s
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
   await dialog.locator('summary', { hasText: 'Git executable' }).click();
   await dialog.getByLabel('Git executable', { exact: true }).fill('unfinished-git');
+  await settled(dialog.getByLabel('Git executable', { exact: true }));
   await dialog.getByRole('button', { name: /^Theme:/ }).click();
   await dialog.getByRole('menuitemradio', { name: 'Light', exact: true }).click();
   await expect(dialog.getByText('Appearance saved.', { exact: true })).toBeVisible();

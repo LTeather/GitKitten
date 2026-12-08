@@ -33,7 +33,10 @@ test('the kitten and all three sleep marks keep moving beyond 32 seconds', async
   await openSample(page);
   await commitAll(page, 'Still sleeping');
   const frames = await page.locator('.changes-clean .sleeping-kitten').evaluate((kitten) => {
-    const animations = kitten.getAnimations({ subtree: true });
+    // Settling down plays once, so leave it out.
+    const animations = kitten
+      .getAnimations({ subtree: true })
+      .filter((animation) => animation.effect?.getTiming().iterations === Infinity);
     const parts = [...kitten.children];
     const frameAt = (time: number) => {
       animations.forEach((animation) => {
@@ -310,3 +313,133 @@ for (const [name, open] of Object.entries<(page: Page) => Promise<void>>({
     expect(await looks(page, '.modal.closing')).toEqual(before);
   });
 }
+
+test('sections unfold and fold away, and can be reversed part-way', async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: 'no-preference' });
+  await openSample(page);
+  await page.getByRole('tab', { name: 'Branches', exact: true }).click();
+  const toggle = page.getByRole('button', { name: /^LOCAL/ });
+  const body = page.locator('#sidebar-section-local');
+  const full = (await body.boundingBox())!.height;
+  const hold = (at: number) =>
+    body.evaluate((node, at) => {
+      const [animation] = node.getAnimations();
+      animation.pause();
+      animation.currentTime = at;
+      return node.getBoundingClientRect().height;
+    }, at);
+  await toggle.click();
+  await expect(body).toHaveAttribute('inert');
+  const partly = await hold(40);
+  expect(partly).toBeGreaterThan(0);
+  expect(partly).toBeLessThan(full);
+  await toggle.click();
+  expect(Math.abs((await hold(0)) - partly)).toBeLessThan(2);
+  await body.evaluate((node) => node.getAnimations()[0].play());
+  await expect.poll(async () => (await body.boundingBox())!.height).toBe(full);
+  await expect(body).not.toHaveAttribute('inert');
+  await toggle.click();
+  await expect(body).toBeHidden();
+
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await expect(page.locator('html')).toHaveAttribute('data-motion', 'reduced');
+  await toggle.click();
+  expect(await body.evaluate((node) => node.getAnimations().length)).toBe(0);
+  expect((await body.boundingBox())!.height).toBe(full);
+});
+
+test('settings sections fold with the mouse and the keyboard', async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: 'no-preference' });
+  await page.goto('/');
+  await page.getByRole('button', { name: 'Settings', exact: true }).click();
+  const section = page.locator('.settings-collapsible:not([open])').first();
+  const title = await section.locator('h3').innerText();
+  const same = page.locator('.settings-collapsible', {
+    has: page.getByRole('heading', { name: title, exact: true }),
+  });
+  const closed = (await same.boundingBox())!.height;
+  await same.locator('summary').click();
+  await expect(same.locator('.settings-collapsible-body')).toBeVisible();
+  await page.waitForTimeout(300);
+  await page.locator('.modal').screenshot({ path: 'test-results/settings-unfolded.png' });
+  await same.locator('summary').press('Enter');
+  await expect(same).not.toHaveAttribute('open');
+  await expect.poll(async () => (await same.boundingBox())!.height).toBe(closed);
+});
+
+test('the kitten settles once when the last change goes, and twitches an ear on hover', async ({
+  page,
+}) => {
+  await page.emulateMedia({ reducedMotion: 'no-preference' });
+  await openSample(page);
+  await commitAll(page, 'Bedtime');
+  const body = page.locator('.changes-clean .kitten-body');
+  await expect(body).toHaveClass(/settling/);
+  await expect(body).not.toHaveClass(/settling/);
+  const kitten = page.locator('.changes-clean .sleeping-kitten');
+  const ear = kitten.locator('.kitten-ear');
+  await kitten.screenshot({ path: 'test-results/kitten-rest.png' });
+  await expect(ear).toHaveCSS('animation-name', 'none');
+  await kitten.hover();
+  await expect(ear).toHaveCSS('animation-name', 'kitten-twitch');
+  await ear.evaluate((node) => {
+    const [twitch] = node.getAnimations();
+    twitch.pause();
+    twitch.currentTime = 110;
+  });
+  await kitten.screenshot({ path: 'test-results/kitten-twitch.png' });
+});
+
+test('dragging a commit shows where it can go, until the drag ends', async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: 'no-preference' });
+  await openSample(page);
+  const html = page.locator('html');
+  const target = page.locator('.branch-drop');
+  // Keep a copy of the chip, which only exists while the browser draws it.
+  await page.evaluate(() =>
+    new MutationObserver((records) => {
+      for (const node of records.flatMap((record) => [...record.addedNodes]))
+        if (node instanceof HTMLElement && node.className === 'drag-chip' && !node.id) {
+          const copy = node.cloneNode(true) as HTMLElement;
+          copy.id = 'chip-copy';
+          copy.style.cssText = 'top: 80px; left: 500px; z-index: 9999';
+          document.body.append(copy);
+        }
+    }).observe(document.body, { childList: true }),
+  );
+  await page.getByRole('button', { name: /Show live departure status/ }).hover();
+  await page.mouse.down();
+  await page.mouse.move(700, 400, { steps: 4 });
+  await expect(html).toHaveAttribute('data-dragging');
+  await expect(target).toHaveCSS('animation-name', 'drop-hint');
+  await expect(page.locator('#chip-copy')).toContainText(/^Cherry-pick[0-9a-f]{7} Show live/);
+  await expect(page.locator('.drag-chip:not(#chip-copy)')).toHaveCount(0);
+  await page.screenshot({
+    path: 'test-results/drag-hint.png',
+    clip: { x: 0, y: 0, width: 1100, height: 130 },
+  });
+  await page.mouse.up();
+  await expect(html).not.toHaveAttribute('data-dragging');
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+});
+
+test('reordered commits slide to their new places', async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: 'no-preference' });
+  await openSample(page);
+  await commitAll(page, 'Board tweaks');
+  await page.getByRole('button', { name: /Add an arrivals board/ }).click({ button: 'right' });
+  await page.getByRole('menuitem', { name: 'Squash, reorder or drop…' }).click();
+  const rows = page.locator('.rewrite-list li');
+  await expect(rows).toHaveCount(2);
+  const moving = await page
+    .getByRole('button', { name: 'Move Board tweaks up' })
+    .evaluate(async (button: HTMLElement) => {
+      button.click();
+      await Promise.resolve();
+      return [...document.querySelectorAll('.rewrite-list li')].map(
+        (row) => row.getAnimations().length,
+      );
+    });
+  expect(moving).toEqual([1, 1]);
+  await expect(rows.first()).toContainText('Board tweaks');
+});
