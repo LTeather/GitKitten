@@ -55,6 +55,7 @@ branch exploration; preserve that direction and GitKitten's own branding.
 | `src/mergeDiff.ts`, `src/mergeNavigation.ts`, `src/wordDiff.ts`                      | Bounded three-way comparisons, line correspondence and word highlights |
 | `src/components/CodeEditor.tsx`, `src/components/MergeSource.tsx`                    | Text-only syntax layers, line numbers and synchronized merge panes     |
 | `src/branchPolicy.ts`, `src/hooks/useBranchPolicy.ts`                                | GitHub branch-protection checks and warning state                      |
+| `src/hooks/useBranchPull.ts`, `src/components/PullRequestBadge.tsx`                  | The current branch's pull request, its checks and re-running them      |
 | `src/activity.ts`, `src/components/WorkspaceDialog.tsx`                              | Local operation metadata and named repository groups                   |
 | `src/components/ChoicePicker.tsx`                                                    | Shared themed choice menus, keyboard navigation and dismissal          |
 | `src/appearance.ts`, `src/styles/_theme.scss`                                        | Theme, accent tokens and semantic colours                              |

@@ -9,6 +9,7 @@ import type {
   PullRequestComment,
   PullRequestReview,
 } from '../github';
+import { progressState } from '../issues';
 import type { Alerts, StartedRun } from '../alerts';
 import type {
   IssueFilter,
@@ -648,11 +649,24 @@ export class GitHubServer {
   checks(owner: string, name: string, sha: string): Check[] {
     if (!/^[0-9a-f]{40}$/.test(sha)) fail('Expected a full commit object ID', 'invalid_oid');
     const repo = this.repo(owner, name);
-    const jobs = repo.runs?.find((run) => run.sha === sha)?.jobs;
+    const run = repo.runs?.find((run) => run.sha === sha);
+    if (run) this.settle(run);
     return (repo.checks?.get(sha) ?? []).map((check) => {
-      const job = jobs?.find((job) => job.name === check.name);
-      return { ...check, started_at: job?.started_at, completed_at: job?.completed_at };
+      const job = run?.jobs.find((job) => job.name === check.name);
+      if (!job) return check;
+      return {
+        ...check,
+        state: progressState(job),
+        url: `https://github.com/${repo.key}/actions/runs/${run!.id}/job/${job.id}`,
+        started_at: job.started_at,
+        completed_at: job.completed_at,
+      };
     });
+  }
+  branchPull(owner: string, name: string, branch: string) {
+    const repo = this.repo(owner, name);
+    const pull = repo.pulls.find((pull) => pull.state === 'open' && pull.head === branch);
+    return pull ? this.summary(repo, pull) : null;
   }
 
   createRepository(name: string, description: string, isPrivate: boolean): CreatedRepository {

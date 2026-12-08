@@ -217,6 +217,15 @@ async fn github_branch_policy(
     state.github.branch_policy(&owner, &repo, &branch).await
 }
 #[tauri::command]
+async fn github_branch_pull(
+    state: State<'_, AppState>,
+    owner: String,
+    repo: String,
+    branch: String,
+) -> Result<Value> {
+    state.github.branch_pull(&owner, &repo, &branch).await
+}
+#[tauri::command]
 async fn blame(
     state: State<'_, AppState>,
     path: String,
@@ -981,6 +990,7 @@ pub fn run() {
             merge_preflight,
             stale_branches,
             github_branch_policy,
+            github_branch_pull,
             blame,
             commit_details,
             stash_details,

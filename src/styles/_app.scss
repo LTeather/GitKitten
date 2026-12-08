@@ -1922,6 +1922,10 @@ summary::-webkit-details-marker {
 .tab-bar button:last-child {
   margin-left: auto;
 }
+/* Names wrap or end in an ellipsis; none may make the sidebar scroll sideways. */
+.github-panel {
+  overflow-x: clip;
+}
 /* Four tabs and Refresh fit the sidebar's default width. */
 .github-panel .tab-bar {
   flex-wrap: wrap;
@@ -3043,6 +3047,8 @@ span.line-toggle {
   display: flex;
   flex-direction: column;
   gap: 5px;
+  min-width: 0;
+  overflow-wrap: anywhere;
   font-size: 10px;
   color: var(--tone-8d9db6);
 }
@@ -5043,6 +5049,115 @@ button.blame-commit:hover {
   outline: 2px dashed var(--accent);
   outline-offset: -4px;
   border-radius: 6px;
+}
+
+/* The current branch's pull request, over the end of the branch picker. */
+.branch-drop {
+  position: relative;
+}
+.has-pull .branch-picker {
+  width: 290px;
+}
+.branch-picker > summary strong {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.has-pull .branch-picker > summary > svg:last-child {
+  margin-left: 78px;
+}
+.pull-badge {
+  position: absolute;
+  right: 46px;
+  top: 0;
+  display: flex;
+  align-items: center;
+  height: 100%;
+  pointer-events: none;
+
+  > summary,
+  > .menu-popover {
+    pointer-events: auto;
+  }
+  > summary {
+    display: flex;
+    align-items: center;
+    gap: 5px;
+    padding: 3px 8px;
+    border: 1px solid var(--tone-3b475c);
+    border-radius: 7px;
+    background: var(--surface);
+    font-size: 11px;
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
+    color: var(--tone-dde3ee);
+  }
+  &[open] > summary,
+  > summary:hover {
+    border-color: var(--accent);
+  }
+}
+.pull-state {
+  flex-shrink: 0;
+
+  &.success {
+    color: var(--tone-8cc6a9);
+  }
+  &.failure {
+    color: var(--tone-d6909d);
+  }
+  &.pending {
+    color: var(--tone-d4b481);
+  }
+}
+.pull-popover {
+  left: -120px;
+  width: 420px;
+  max-width: none;
+  padding: 0;
+
+  .pr-checks {
+    flex: 0 1 auto;
+    min-height: 0;
+    margin: 0;
+    padding: 6px 0;
+    overflow-y: auto;
+    border-top: 1px solid var(--line);
+  }
+  .pr-checks button {
+    padding: 2px 4px;
+  }
+}
+.pull-checks-heading {
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  padding: 12px 14px;
+
+  > div {
+    flex: 1;
+    min-width: 0;
+  }
+  > button {
+    flex-shrink: 0;
+    padding: 6px 9px;
+    border: 1px solid var(--tone-3b475c);
+    font-size: 11px;
+  }
+}
+.pull-links {
+  display: flex;
+  padding: 5px;
+  border-top: 1px solid var(--line);
+
+  button:first-child {
+    flex: 1;
+    min-width: 0;
+  }
+  span {
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
 }
 
 /* Rewriting commits a remote already has. */

@@ -27,6 +27,20 @@ export function checksSummary(checks: Check[]): Check['state'] | null {
   return checks.some((check) => check.state === 'success') ? 'success' : 'neutral';
 }
 
+/** The GitHub Actions runs behind a commit's checks; other services have none. */
+export function checkRuns(checks: Check[]) {
+  const runs = new Map<number, Check['state'][]>();
+  for (const { url, state } of checks) {
+    const id = Number(/\/actions\/runs\/(\d+)(?:\/|$)/.exec(url ?? '')?.[1]);
+    if (id) runs.set(id, [...(runs.get(id) ?? []), state]);
+  }
+  return [...runs].map(([id, states]) => ({
+    id,
+    running: states.includes('pending'),
+    failed: states.includes('failure'),
+  }));
+}
+
 /** A repository just created on GitHub to publish a local one to. */
 export interface CreatedRepository {
   fullName: string;

@@ -17,7 +17,10 @@ interface Props {
   snapshot: Snapshot;
   busy: boolean;
   onMutate: (request: Mutation) => Promise<boolean>;
-  onClose: () => void;
+  /** A branch was chosen, though not merged yet. */
+  onChoose?: (ref: Reference) => void;
+  /** `merging` when the dialog closes because the merge starts. */
+  onClose: (merging?: boolean) => void;
 }
 
 /** Commits the chosen branch would bring in, or why that is unknown. */
@@ -49,7 +52,7 @@ const METHODS: { method: Method; label: string; description: string }[] = [
 ];
 
 /** Pick a branch and bring its commits into the current one. */
-export function MergeDialog({ snapshot, busy, onMutate, onClose }: Props) {
+export function MergeDialog({ snapshot, busy, onMutate, onChoose, onClose }: Props) {
   const [query, setQuery] = useState('');
   const [selected, setSelected] = useState<Reference | null>(null);
   const [count, setCount] = useState<Count | null>(null);
@@ -106,7 +109,7 @@ export function MergeDialog({ snapshot, busy, onMutate, onClose }: Props) {
   function merge() {
     if (!selected) return;
     // Progress, conflicts and failures show in the workspace and toasts, not here.
-    onClose();
+    onClose(true);
     void onMutate({ action: method, value: selected.name });
   }
 
@@ -119,7 +122,11 @@ export function MergeDialog({ snapshot, busy, onMutate, onClose }: Props) {
   const chosen = METHODS.find((item) => item.method === method)!;
   const disabled = !selected || busy || upToDate || count?.status === 'loading';
   return (
-    <Modal title={`Merge into ${snapshot.branch}`} className="merge-dialog" onClose={onClose}>
+    <Modal
+      title={`Merge into ${snapshot.branch}`}
+      className="merge-dialog"
+      onClose={() => onClose()}
+    >
       <div className="merge-dialog-body">
         <BranchFilter inputRef={filter} query={query} onQuery={setQuery} />
         <BranchList
@@ -129,7 +136,10 @@ export function MergeDialog({ snapshot, busy, onMutate, onClose }: Props) {
           isSelected={(ref) => ref.name === selected?.name}
           // A branch cannot merge into itself.
           isDisabled={(ref) => ref.current || busy}
-          onPick={setSelected}
+          onPick={(ref) => {
+            setSelected(ref);
+            onChoose?.(ref);
+          }}
         />
       </div>
       <div className="modal-actions merge-actions">

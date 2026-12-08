@@ -112,15 +112,16 @@ test('24 branch lanes keep ordered labels, readable subjects and reachable offsc
       .toBeGreaterThan(200);
     await legend.getByRole('button', { name: /^More history branches:/ }).click();
     const menu = page.getByRole('menu', { name: 'More history branches', exact: true });
-    await expect(menu.getByRole('menuitemradio')).toHaveCount(25);
+    await expect(menu.getByRole('menuitemradio')).toHaveCount(24);
     expect((await menu.getByRole('menuitemradio').allTextContents()).slice(0, 3)).toEqual([
       'main',
       'fix/passenger-routing',
       'feature/flight-board',
     ]);
+    // Branches outside the history on show are left out.
     await expect(
       menu.getByRole('menuitemradio', { name: 'origin/not-loaded', exact: true }),
-    ).toBeDisabled();
+    ).toHaveCount(0);
     await menu
       .getByRole('menuitemradio', { name: 'origin/release-candidate', exact: true })
       .click();

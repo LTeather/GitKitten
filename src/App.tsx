@@ -219,6 +219,8 @@ export default function App() {
   const [pullRequest, setPullRequest] = useState<number | null>(null);
   // Bumped when a link opens a pull request, so the panel starts from it.
   const [pullLinks, setPullLinks] = useState(0);
+  // Bumped when pull requests may have changed, so the toolbar looks again.
+  const [pullsVersion, setPullsVersion] = useState(0);
   // A folder or link GitKitten was asked to open, until it can be followed.
   const [openRequest, setOpenRequest] = useState<OpenRequest | null>(null);
   // A remembered commit to select once its history has loaded.
@@ -265,7 +267,7 @@ export default function App() {
   }, [file]);
   /** Narrow the history to commits that changed `path`. */
   const showFileHistory = (path: string) => {
-    repo.setHistoryFile(path);
+    repo.show({ historyFile: path });
     setFile(null);
     setBlameFile(null);
     setSelected(null);
@@ -540,6 +542,17 @@ export default function App() {
     }
   }
 
+  /** Open a pull request in the GitHub panel. */
+  function showPull(number: number) {
+    setSelected(null);
+    pendingCommit.current = null;
+    setPullRequestForm(0);
+    setPullRequest(number);
+    setPullLinks((count) => count + 1);
+    setGithubTab({ tab: 'pulls' });
+    setSidebarTab('changes');
+    setGithubVisible(true);
+  }
   /** Open what was asked for from outside; false when no repository was opened. */
   async function followRequest(request: OpenRequest) {
     if (request.kind === 'invalid') {
@@ -556,16 +569,8 @@ export default function App() {
     const opened = await showRepository(path);
     if (!opened) return false;
     setDialog(null);
-    if (request.pull) {
-      setSelected(null);
-      pendingCommit.current = null;
-      setPullRequestForm(0);
-      setPullRequest(request.pull);
-      setPullLinks((count) => count + 1);
-      setGithubTab({ tab: 'pulls' });
-      setSidebarTab('changes');
-      setGithubVisible(true);
-    } else if (request.branch) {
+    if (request.pull) showPull(request.pull);
+    else if (request.branch) {
       const change = branchSwitch(opened, request.branch);
       if (change)
         confirm(
@@ -679,6 +684,16 @@ export default function App() {
     }
   }
 
+  /** Uncover the history, where a diff or blame may be in front of it. */
+  const showHistoryPanel = () => {
+    setFile(null);
+    setBlameFile(null);
+  };
+  /** Show the branch that was just checked out. */
+  const showSwitched = () => {
+    showHistoryPanel();
+    return repo.showCurrent();
+  };
   const mutate = async (request: Mutation) => {
     if (!requireAccount()) return false;
     if (branchPolicy && warnForProtected(branchPolicy.policy, branchPolicy.remote, request)) {
@@ -697,7 +712,10 @@ export default function App() {
       ) &&
       !request.changes
     ) {
-      if (request.action === 'checkout' && request.value === snapshot.branch) return true;
+      if (request.action === 'checkout' && request.value === snapshot.branch) {
+        await showSwitched();
+        return true;
+      }
       setSwitchMode('stash');
       setSwitchRequest(request);
       return false;
@@ -707,6 +725,8 @@ export default function App() {
     const tags = request.action === 'push' ? tagsToPush : [];
     if (tags.length) request = { ...request, tags };
     const done = await repo.mutate(request);
+    if (done && ['checkout', 'checkout_remote', 'branch_create'].includes(request.action))
+      showHistoryPanel();
     if (done && request.action === 'cherry_pick_many') setPicked([]);
     if (done && root && request.value) {
       if (request.action === 'tag_create') addPendingTag(root, request.value);
@@ -939,7 +959,7 @@ export default function App() {
     confirm,
     input,
     showHistory: (reference) => {
-      repo.setReference(reference);
+      repo.show({ reference });
       setFile(null);
     },
     copy: (text, what) =>
@@ -1462,6 +1482,14 @@ export default function App() {
                 onPublishRepository={() => setPublishing(true)}
                 onCreatePullRequest={startPullRequest}
                 onForcePush={forcePush}
+                view={{ reference: repo.reference, historyFile: repo.historyFile }}
+                onView={(view) => {
+                  showHistoryPanel();
+                  repo.show(view);
+                }}
+                onPullRequest={showPull}
+                pullsVersion={pullsVersion}
+                onError={reportError}
                 onDropOnBranch={dropOnBranch}
               />
               <RepositoryChecks
@@ -1521,7 +1549,7 @@ export default function App() {
                       reference={repo.reference}
                       busy={!!repo.busy}
                       onReference={(reference) => {
-                        repo.setReference(reference);
+                        repo.show({ reference });
                         setFile(null);
                       }}
                       onRefMenu={openRefMenu}
@@ -1580,7 +1608,8 @@ export default function App() {
                                   }
                             }
                             finishPull={finishPull}
-                            onRefresh={repo.refresh}
+                            onCheckedOut={showSwitched}
+                            onPullsChanged={() => setPullsVersion((count) => count + 1)}
                             onError={reportError}
                             onSettings={() => setDialog({ kind: 'settings' })}
                           />
@@ -1694,7 +1723,10 @@ export default function App() {
                               : 'Commit history'}
                         </h2>
                         {repo.historyFile && (
-                          <button className="history-clear" onClick={() => repo.setHistoryFile('')}>
+                          <button
+                            className="history-clear"
+                            onClick={() => repo.show({ historyFile: '' })}
+                          >
                             Show all history
                           </button>
                         )}
@@ -1737,7 +1769,8 @@ export default function App() {
                         busy={!!repo.busy}
                         onMutate={mutate}
                         onShow={(oid) => {
-                          if (!commits.some((item) => item.oid === oid)) repo.setReference(oid);
+                          if (!commits.some((item) => item.oid === oid))
+                            repo.show({ reference: oid });
                           setSelected(oid);
                           setSidebarTab('changes');
                           setGithubVisible(false);
@@ -1748,6 +1781,7 @@ export default function App() {
                       avatarFor={avatarFor}
                       onAuthorsVisible={wantAvatars}
                       commits={commits}
+                      view={JSON.stringify([repo.path, repo.reference, repo.historyFile])}
                       references={snapshot.references}
                       unpushed={snapshot.unpushed}
                       arrived={repo.arrived}
@@ -1765,7 +1799,7 @@ export default function App() {
                       onFound={(commit) => {
                         // Not loaded yet: show history from that commit.
                         if (!commits.some((item) => item.oid === commit.oid))
-                          repo.setReference(commit.oid);
+                          repo.show({ reference: commit.oid });
                         setSelected(commit.oid);
                         setSidebarTab('changes');
                         setGithubVisible(false);

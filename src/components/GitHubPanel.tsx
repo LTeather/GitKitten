@@ -46,7 +46,10 @@ interface Props {
   /** The expanded pull request, remembered across panel and app restarts. */
   pullRequest?: number | null;
   onPullRequest?: (number: number | null) => void;
-  onRefresh: () => Promise<void>;
+  /** Show the pull request's branch after checking it out. */
+  onCheckedOut: () => Promise<void>;
+  /** A pull request may have been opened, merged or closed. */
+  onPullsChanged?: () => void;
   onError: (error: string) => void;
   onSettings: () => void;
   /** Changes to open the new pull request form. */
@@ -67,7 +70,8 @@ export function GitHubPanel({
   viewer = null,
   pullRequest = null,
   onPullRequest,
-  onRefresh,
+  onCheckedOut,
+  onPullsChanged,
   onError,
   onSettings,
   createRequest = 0,
@@ -167,14 +171,17 @@ export function GitHubPanel({
     setPage(1);
     setSelected(null);
   };
-  const reloadList = () => setGeneration((value) => value + 1);
+  const reloadList = () => {
+    setGeneration((value) => value + 1);
+    onPullsChanged?.();
+  };
 
   function checkout(number: number) {
     if (!remote) return;
     setCheckingOut(true);
     void api
       .checkoutPr(path, remote.remote, number)
-      .then(onRefresh)
+      .then(onCheckedOut)
       .catch((error) => onError(errorMessage(error)))
       .finally(() => setCheckingOut(false));
   }

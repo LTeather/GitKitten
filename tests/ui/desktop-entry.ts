@@ -56,6 +56,9 @@ const state = {
   historyReferences: null as Reference[] | null,
   largeHistory: false,
   largeDiff: false,
+  /** Answer `history` with as many commits as it asks for, instead of all. */
+  historyPages: false,
+  branchPull: null as Record<string, unknown> | null,
   branchPolicy: {
     protected: false,
     rules: [] as string[],
@@ -414,6 +417,8 @@ mockIPC(
         };
       case 'merge_count':
         return 1;
+      case 'github_branch_pull':
+        return state.branchPull;
       case 'github_branch_policy':
         return state.branchPolicy;
       case 'merge_preflight':
@@ -425,6 +430,7 @@ mockIPC(
           files: state.mergeConflicts,
         };
       case 'history':
+        if (state.historyPages) return state.historyCommits!.slice(0, args.limit as number);
         if (state.historyCommits) return state.historyCommits;
         if (state.largeHistory)
           return Array.from({ length: 50000 }, (_, i) => ({

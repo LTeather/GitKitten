@@ -8,6 +8,7 @@ import { matchesShortcut, shortcutsBlocked } from '../shortcuts';
 import { Check, ChevronDown, GitBranch, GitMerge, Search } from 'lucide-react';
 import { shortRef, type Mutation, type Reference, type Snapshot } from '../types';
 import { MergeDialog } from './MergeDialog';
+import type { HistoryView } from '../hooks/useRepository';
 
 interface Props {
   snapshot: Snapshot;
@@ -15,9 +16,29 @@ interface Props {
   onMutate: (request: Mutation) => Promise<boolean>;
   onNewBranch: () => void;
   onRefMenu: (ref: Reference, event: MouseEvent<HTMLElement>) => void;
+  /** What the history shows, and how to change it: it follows the branch to merge. */
+  view: HistoryView;
+  onView: (view: HistoryView) => void;
 }
 
-export function BranchPicker({ snapshot, disabled, onMutate, onNewBranch, onRefMenu }: Props) {
+export function BranchPicker({
+  snapshot,
+  disabled,
+  onMutate,
+  onNewBranch,
+  onRefMenu,
+  view,
+  onView,
+}: Props) {
+  // What the history showed before a branch to merge was chosen.
+  const before = useRef<HistoryView | null>(null);
+  function closeMerge(merging = false) {
+    const current = snapshot.references.find((ref) => ref.current);
+    if (merging && current) onView({ reference: current.name, historyFile: '' });
+    else if (before.current) onView(before.current);
+    before.current = null;
+    setMerging(false);
+  }
   const [query, setQuery] = useState('');
   const [merging, setMerging] = useState(false);
   const picker = useRef<HTMLDetailsElement>(null);
@@ -66,7 +87,9 @@ export function BranchPicker({ snapshot, disabled, onMutate, onNewBranch, onRefM
           <GitBranch size={17} />
           <div>
             <small>Current branch</small>
-            <strong>{snapshot.branch}</strong>
+            <strong data-tooltip={snapshot.branch} data-tooltip-clipped="">
+              {snapshot.branch}
+            </strong>
           </div>
           <ChevronDown size={12} />
         </summary>
@@ -109,7 +132,11 @@ export function BranchPicker({ snapshot, disabled, onMutate, onNewBranch, onRefM
           snapshot={snapshot}
           busy={disabled}
           onMutate={onMutate}
-          onClose={() => setMerging(false)}
+          onChoose={(ref) => {
+            before.current ??= view;
+            onView({ reference: ref.name, historyFile: '' });
+          }}
+          onClose={closeMerge}
         />
       )}
     </>

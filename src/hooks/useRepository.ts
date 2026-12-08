@@ -7,9 +7,19 @@ import { useBrief } from './useBrief';
 
 /** Shown on the sync button. They can take minutes, so edits made meanwhile still appear. */
 export const TRANSFERS = ['fetch', 'pull', 'pull_ff_only', 'push', 'push_force_lease'];
+/** They leave another branch checked out, which the history then shows. */
+const SWITCHES = ['checkout', 'checkout_remote', 'branch_create'];
+/** How many commits are read at first, and added each time older ones are wanted. */
+const PAGE = 250;
+const MOST = 50000;
 const NONE: ReadonlySet<string> = new Set();
+/** What the history shows: one reference or all of them, and one file or all of them. */
+export interface HistoryView {
+  reference: string;
+  historyFile: string;
+}
 /** Identifies a view of history: new commits only count within the same one. */
-const viewKey = (view: { path: string; reference: string; historyFile: string }) =>
+const viewKey = (view: { path: string } & HistoryView) =>
   JSON.stringify([view.path, view.reference, view.historyFile]);
 
 export function useRepository(
@@ -25,7 +35,9 @@ export function useRepository(
   const [reference, setReference] = useState('');
   // Show only the commits that changed this file (empty for all history).
   const [historyFile, setHistoryFile] = useState('');
-  const [limit, setLimit] = useState(250);
+  const [limit, setLimit] = useState(PAGE);
+  // The limit the commits on screen were read with.
+  const [loaded, setLoaded] = useState(PAGE);
   const [loading, setLoading] = useState(false);
   // The mutation being run, until the view shows its result.
   const [running, setRunning] = useState<Mutation | null>(null);
@@ -42,6 +54,8 @@ export function useRepository(
   const navigation = useRef(0);
 
   const refreshing = useRef(false);
+  // The next read shows the branch that is checked out by then.
+  const following = useRef(false);
   // Callers waiting for a read that starts after they asked.
   const waiting = useRef<(() => void)[]>([]);
   /** Resolves once a read started after this call has landed, whatever follows it. */
@@ -64,20 +78,49 @@ export function useRepository(
             current.reference === active.current.reference &&
             current.historyFile === active.current.historyFile &&
             current.limit === active.current.limit;
+          const follow = following.current;
+          following.current = false;
           try {
-            const [next, history] = await Promise.all([
+            const [next, read] = await Promise.all([
               api.repository(current.path),
-              api.history(current.path, current.limit, current.reference, current.historyFile),
+              follow
+                ? null
+                : api
+                    .history(current.path, current.limit, current.reference, current.historyFile)
+                    .then(
+                      (commits) => ({ commits }),
+                      (error: unknown) => ({ error }),
+                    ),
             ]);
-            if (isCurrent()) {
+            // A branch that was renamed or deleted has no history left to show either.
+            const gone =
+              current.reference.startsWith('refs/') &&
+              !next.references.some((ref) => ref.name === current.reference);
+            let view = current;
+            let history: Commit[];
+            if (!read || gone) {
+              const reference = next.references.find((ref) => ref.current)?.name ?? '';
+              view = { path: current.path, reference, historyFile: '', limit: PAGE };
+              history = await api.history(view.path, view.limit, view.reference);
+            } else if ('error' in read) throw read.error;
+            else history = read.commits;
+            if (!isCurrent()) following.current ||= follow && current.path === active.current.path;
+            else {
+              if (view !== current) {
+                active.current = view;
+                setReference(view.reference);
+                setHistoryFile('');
+                setLimit(view.limit);
+              }
               // Keep unchanged state so views not affected by a file event stay put.
               setSnapshot((previous) => (sameSnapshot(previous, next) ? previous : next));
-              const view = viewKey(current);
-              if (shown.current.view !== view) setArrived(NONE);
+              const key = viewKey(view);
+              if (shown.current.view !== key) setArrived(NONE);
               else if (!sameHistory(shown.current.commits, history))
                 setArrived(arrivedCommits(shown.current.commits, history));
-              shown.current = { view, commits: history };
+              shown.current = { view: key, commits: history };
               setCommits((previous) => (sameHistory(previous, history) ? previous : history));
+              setLoaded(view.limit);
               setRevision((value) => value + 1);
             }
           } catch (error) {
@@ -136,16 +179,18 @@ export function useRepository(
         const filter = next.references.some((ref) => ref.name === initialReference)
           ? initialReference
           : '';
-        const history = await api.history(next.root, 250, filter);
+        const history = await api.history(next.root, PAGE, filter);
         if (request !== navigation.current) return;
-        active.current = { path: next.root, reference: filter, limit: 250, historyFile: '' };
+        active.current = { path: next.root, reference: filter, limit: PAGE, historyFile: '' };
+        following.current = false;
         shown.current = { view: viewKey(active.current), commits: history };
         setArrived(NONE);
         setSnapshot(next);
         setCommits(history);
         setReference(filter);
         setHistoryFile('');
-        setLimit(250);
+        setLimit(PAGE);
+        setLoaded(PAGE);
         setPath(next.root);
         return next;
       } finally {
@@ -169,6 +214,7 @@ export function useRepository(
       } catch (error) {
         failure = { error };
       }
+      if (!failure && SWITCHES.includes(request.action)) following.current = true;
       // Stay busy until the result is on screen, then report it: never an idle-looking
       // app with the old state, or an error about conflicts that are not listed yet.
       await refresh();
@@ -187,7 +233,8 @@ export function useRepository(
     ++generation.current;
     ++navigation.current;
     opening.current = false;
-    active.current = { path: '', reference: '', limit: 250, historyFile: '' };
+    active.current = { path: '', reference: '', limit: PAGE, historyFile: '' };
+    following.current = false;
     setPath('');
     setSnapshot(null);
     setCommits([]);
@@ -196,6 +243,23 @@ export function useRepository(
     setLoading(false);
   }, []);
 
+  /** Show another part of history, from its newest commits. */
+  const show = useCallback((view: Partial<HistoryView>) => {
+    if (view.reference !== undefined) setReference(view.reference);
+    if (view.historyFile !== undefined) setHistoryFile(view.historyFile);
+    setLimit(PAGE);
+  }, []);
+  /** Refresh and show the history of the branch that is checked out. */
+  const showCurrent = useCallback(() => {
+    following.current = true;
+    return refresh();
+  }, [refresh]);
+  /** Read older commits too, or try again when that failed. */
+  const loadMore = () => {
+    if (limit > loaded) void refresh();
+    else setLimit(Math.min(MOST, loaded + PAGE));
+  };
+
   return {
     path,
     snapshot,
@@ -203,9 +267,9 @@ export function useRepository(
     commits,
     arrived,
     reference,
-    setReference,
     historyFile,
-    setHistoryFile,
+    show,
+    showCurrent,
     loading,
     running,
     busy: running?.action.replaceAll('_', ' ') ?? '',
@@ -213,7 +277,7 @@ export function useRepository(
     close,
     mutate,
     refresh,
-    hasMore: commits.length >= limit && limit < 50000,
-    loadMore: () => setLimit((value) => Math.min(50000, value + 250)),
+    hasMore: commits.length >= loaded && loaded < MOST,
+    loadMore,
   };
 }

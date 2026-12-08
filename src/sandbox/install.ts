@@ -145,6 +145,9 @@ export function installSandbox() {
         case 'merge_preflight':
           requireSignIn();
           return repoAt(args.path).mergePreflight(String(args.target));
+        case 'github_branch_pull':
+          requireSignIn();
+          return github.branchPull(String(args.owner), String(args.repo), String(args.branch));
         case 'github_branch_policy':
           requireSignIn();
           return { protected: false, rules: [], rulesAvailable: true, rulesTruncated: false };

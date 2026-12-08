@@ -1,4 +1,4 @@
-import { useEffect, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useState, type ReactNode } from 'react';
 import { ChevronDown, CircleCheck, CircleDashed, CircleX } from 'lucide-react';
 import { api } from '../api';
 import { checksSummary, type Check, type GitHubRemote } from '../github';
@@ -10,10 +10,10 @@ type Remote = { owner: string; repo: string } | null;
 const cache = new Map<string, { at: number; checks: Promise<Check[]> }>();
 const FRESH = 60_000;
 
-function loadChecks(owner: string, repo: string, sha: string) {
+function loadChecks(owner: string, repo: string, sha: string, fresh = FRESH) {
   const key = `${owner}/${repo}@${sha}`;
   const hit = cache.get(key);
-  if (hit && Date.now() - hit.at < FRESH) return hit.checks;
+  if (hit && Date.now() - hit.at < fresh) return hit.checks;
   const checks = api.githubChecks(owner, repo, sha);
   if (cache.size > 300) cache.clear();
   cache.set(key, { at: Date.now(), checks });
@@ -48,7 +48,7 @@ function useChecks(remote: Remote, sha: string | undefined, follow = false) {
   return checks;
 }
 
-const stateIcons = { success: CircleCheck, failure: CircleX, pending: CircleDashed };
+export const stateIcons = { success: CircleCheck, failure: CircleX, pending: CircleDashed };
 
 /** A commit's checks in words beside its author, and the list of them when opened. */
 export function CommitChecks({
@@ -100,6 +100,61 @@ export function CommitChecks({
       {shown && open && <CheckList checks={checks} remote={remote!} onError={onError} />}
     </>
   );
+}
+
+/** How often the current pull request's checks are read: while some run, and otherwise. */
+const RUNNING = 15_000;
+const SETTLED = 60_000;
+
+/** The checks of the pull request being worked on, kept up to date while the app is in view. */
+export function useLiveChecks(remote: Remote, sha: string | undefined) {
+  const key = remote && sha ? `${remote.owner}/${remote.repo}@${sha}` : '';
+  const [value, setValue] = useState<{ key: string; checks: Check[] } | null>(null);
+  const [round, setRound] = useState(0);
+  const checks = value?.key === key ? value.checks : null;
+  useEffect(() => {
+    if (!remote || !sha) return;
+    let current = true;
+    void loadChecks(remote.owner, remote.repo, sha, RUNNING - 1000)
+      .then((checks) => current && setValue({ key, checks }))
+      // A failed read keeps the last known state.
+      .catch(() => undefined);
+    return () => {
+      current = false;
+    };
+    // `remote` is re-created by parents; the key compares its parts.
+  }, [key, round]);
+  const running = !!checks?.some((check) => check.state === 'pending');
+  useEffect(() => {
+    if (!key) return;
+    const timer = setInterval(
+      () => {
+        if (!document.hidden) setRound((value) => value + 1);
+      },
+      running ? RUNNING : SETTLED,
+    );
+    return () => clearInterval(timer);
+  }, [key, running]);
+  /** Show these runs as started again; GitHub takes a moment to report it. */
+  const restarted = useCallback(
+    (again: (check: Check) => boolean) => {
+      cache.delete(key);
+      setValue((value) =>
+        value?.key === key
+          ? {
+              key,
+              checks: value.checks.map((check) =>
+                again(check)
+                  ? { ...check, state: 'pending', started_at: null, completed_at: null }
+                  : check,
+              ),
+            }
+          : value,
+      );
+    },
+    [key],
+  );
+  return { checks, restarted };
 }
 
 /** A commit's overall CI state as a small icon and count; nothing without checks. */

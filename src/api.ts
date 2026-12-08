@@ -22,7 +22,7 @@ import type {
   StarterFiles,
   StashDetails,
 } from './types';
-import type { Check, CreatedRepository, GitHubRemote, PullAction } from './github';
+import type { Check, CreatedRepository, GitHubRemote, PullAction, PullRequest } from './github';
 import type { OpenRequest } from './openRequests';
 import type { Alerts, StartedRun } from './alerts';
 import type { Issue, IssueAction, IssueFilter, JobLog, RunAction } from './issues';
@@ -69,6 +69,9 @@ export const api = {
     invoke<MergePreflight>('merge_preflight', { path, target }),
   branchPolicy: (owner: string, repo: string, branch: string) =>
     invoke<BranchPolicy>('github_branch_policy', { owner, repo, branch }),
+  /** The open pull request from a branch of the repository, if it has one. */
+  githubBranchPull: (owner: string, repo: string, branch: string) =>
+    invoke<PullRequest | null>('github_branch_pull', { owner, repo, branch }),
   /** Who last changed each line, now or as of commit `oid`. */
   blame: (path: string, file: string, oid?: string) => invoke<Blame>('blame', { path, file, oid }),
   stashDetails: (path: string, name: string) =>

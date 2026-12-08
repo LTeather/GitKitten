@@ -10,6 +10,9 @@ import {
 import { ArrowDown, ArrowUp, ChevronDown, FolderOpen, RefreshCw, Upload, X } from 'lucide-react';
 import type { Mutation, Reference, RemoteStatus, Snapshot } from '../types';
 import { BranchPicker } from './BranchPicker';
+import { PullRequestBadge } from './PullRequestBadge';
+import { useBranchPull } from '../hooks/useBranchPull';
+import type { HistoryView } from '../hooks/useRepository';
 import { displayPath, repositoryName } from '../paths';
 import { lastFetched, recordFetch, syncAction } from '../sync';
 import { SyncCounts } from './SyncCounts';
@@ -57,6 +60,14 @@ interface Props {
   onCreatePullRequest?: () => void;
   /** Confirm replacing the diverged upstream branch with this one. */
   onForcePush?: () => void;
+  /** What the history shows, which follows the branch chosen to merge. */
+  view: HistoryView;
+  onView: (view: HistoryView) => void;
+  /** Show a pull request in the GitHub panel. */
+  onPullRequest: (number: number) => void;
+  /** Changes when a pull request may have been opened, merged or closed here. */
+  pullsVersion: number;
+  onError: (message: string) => void;
   /** A commit or branch dragged onto the current branch. */
   onDropOnBranch?: (drop: DragPayload) => void;
 }
@@ -88,8 +99,14 @@ export function RepositoryToolbar({
   onPublishRepository,
   onCreatePullRequest,
   onForcePush,
+  view,
+  onView,
+  onPullRequest,
+  pullsVersion,
+  onError,
   onDropOnBranch,
 }: Props) {
+  const branchPull = useBranchPull(snapshot, pullsVersion);
   const [preferredRemote, setPreferredRemote] = useState('');
   const [dropping, setDropping] = useState(false);
   const [lastFetch, setLastFetch] = useState(() => lastFetched(snapshot.root));
@@ -339,7 +356,7 @@ export function RepositoryToolbar({
         </div>
       </details>
       <div
-        className={`branch-drop ${dropping ? 'dropping' : ''}`}
+        className={`branch-drop ${dropping ? 'dropping' : ''} ${branchPull ? 'has-pull' : ''}`}
         onDragOver={(event) => {
           if (!onDropOnBranch || blocked || !readDrag(event.dataTransfer, true)) return;
           event.preventDefault();
@@ -361,7 +378,17 @@ export function RepositoryToolbar({
           onMutate={onMutate}
           onNewBranch={newBranch}
           onRefMenu={onRefMenu}
+          view={view}
+          onView={onView}
         />
+        {branchPull && (
+          <PullRequestBadge
+            key={branchPull.pr.number}
+            {...branchPull}
+            onShow={() => onPullRequest(branchPull.pr.number)}
+            onError={onError}
+          />
+        )}
       </div>
       <div className="sync-control">
         <button

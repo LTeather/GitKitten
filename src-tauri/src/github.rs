@@ -447,6 +447,15 @@ impl GitHub {
         )
     }
 
+    /// The open pull request from one of the repository's own branches, or null.
+    pub async fn branch_pull(&self, owner: &str, repo: &str, branch: &str) -> Result<Value> {
+        let path = branch_pull_path(owner, repo, branch)?;
+        let mut pulls = self
+            .send(client().get(format!("{}{path}", api_base(&host()))))
+            .await?;
+        Ok(pulls.get_mut(0).map_or(Value::Null, Value::take))
+    }
+
     /// An avatar the app can show. github.com avatars load directly; the app's
     /// content policy cannot name an Enterprise server, so its avatars are
     /// downloaded here and returned as small `data:` URLs, cached per URL.
@@ -872,6 +881,17 @@ fn repo_path(owner: Option<&str>, repo: Option<&str>) -> Result<String> {
         return Err(AppError::new("github_repo", "Invalid GitHub repository"));
     }
     Ok(format!("/repos/{owner}/{repo}"))
+}
+fn branch_pull_path(owner: &str, repo: &str, branch: &str) -> Result<String> {
+    let path = repo_path(Some(owner), Some(repo))?;
+    if !valid_branch(branch) {
+        return Err(AppError::new("invalid_request", "Choose a branch name."));
+    }
+    let head: String =
+        url::form_urlencoded::byte_serialize(format!("{owner}:{branch}").as_bytes()).collect();
+    Ok(format!(
+        "{path}/pulls?state=open&sort=updated&direction=desc&per_page=1&head={head}"
+    ))
 }
 fn pull_number(number: Option<u64>) -> Result<u64> {
     positive(number, "Choose a pull request.")
@@ -2573,6 +2593,18 @@ mod tests {
             rate_limit_message(404, Some("0"), Some(&reset), None, now),
             None
         );
+    }
+
+    #[test]
+    fn branch_pulls_are_looked_up_by_their_exact_head() {
+        assert_eq!(
+            branch_pull_path("cat", "kitten", "fix/a&b=c").unwrap(),
+            "/repos/cat/kitten/pulls?state=open&sort=updated&direction=desc&per_page=1&head=cat%3Afix%2Fa%26b%3Dc"
+        );
+        for branch in ["", "-x", "a..b", "a b"] {
+            assert!(branch_pull_path("cat", "kitten", branch).is_err());
+        }
+        assert!(branch_pull_path("..", "kitten", "main").is_err());
     }
 
     #[test]

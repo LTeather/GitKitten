@@ -28,22 +28,28 @@ interface LaneBackgroundProps {
   band: LaneBand;
   lane: number;
   row: number;
+  /** Whether a line comes into this row from the one above. */
+  arrives: boolean;
   /** Whether a line carries on into the next row of this lane. */
   continues: boolean;
 }
-/** Coloured down to where the lane's line ends, fading out below that point. */
-function LaneBackground({ band, lane, row, continues }: LaneBackgroundProps) {
-  const { end, color } = bandAt(band, row);
-  if (row > end) return null;
+/** Coloured behind the lane's line, fading in above where it starts and out below its end. */
+function LaneBackground({ band, lane, row, arrives, continues }: LaneBackgroundProps) {
+  const { start, end, color } = bandAt(band, row);
+  if (row < start || row > end) return null;
   const fill = lineColors[color];
-  const fades = row === end && !continues;
+  // The newest row has nothing above it to fade into.
+  const fadesIn = row > 0 && row === start && !arrives;
+  const fadesOut = row === end && !continues;
+  const fades = fadesIn || fadesOut;
   const fade = `lane-fade-${row}-${lane}`;
   return (
     <>
       {fades && (
         <linearGradient id={fade} x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0" stopColor={fill} stopOpacity={fadesIn ? 0 : 1} />
           <stop offset="0.5" stopColor={fill} />
-          <stop offset="1" stopColor={fill} stopOpacity="0" />
+          <stop offset="1" stopColor={fill} stopOpacity={fadesOut ? 0 : 1} />
         </linearGradient>
       )}
       <rect
@@ -202,6 +208,8 @@ interface Props {
   /** Published commits on screen that show their author, once scrolling settles. */
   onAuthorsVisible?: (commits: Commit[]) => void;
   commits: Commit[];
+  /** Identifies what the history shows; another one starts from the top. */
+  view?: string;
   references: Reference[];
   /** Commits not on any remote yet; drawn with a dashed ring and an up arrow. */
   unpushed?: string[];
@@ -233,6 +241,7 @@ export function CommitGraph({
   avatarFor,
   onAuthorsVisible,
   commits,
+  view,
   references,
   unpushed = [],
   arrived,
@@ -313,6 +322,23 @@ export function CommitGraph({
     }, 150);
     return () => clearTimeout(timer);
   }, [commits, start, count, local, onAuthorsVisible]);
+  const shownView = useRef(view);
+  useEffect(() => {
+    if (shownView.current === view) return;
+    shownView.current = view;
+    scroll.current?.scrollTo({ top: 0 });
+    // The scroll event comes later, perhaps after the new commits.
+    setScrollTop(0);
+  }, [view]);
+  // Older commits load before the end comes into view. Each list asks only once, so a
+  // failure leaves the button to try again.
+  const nearEnd = start + count >= commits.length;
+  const extended = useRef<Commit[] | null>(null);
+  useEffect(() => {
+    if (!nearEnd || !hasMore || extended.current === commits) return;
+    extended.current = commits;
+    onLoadMore();
+  }, [nearEnd, hasMore, commits, onLoadMore]);
   const [columns, setColumns] = useState(loadColumns);
   // Avatars that failed to load fall back to initials for the rest of the session.
   const [brokenAvatars, setBrokenAvatars] = useState<Set<string>>(() => new Set());
@@ -320,24 +346,22 @@ export function CommitGraph({
   const fullGraph = laneCount * LANE + 12;
   const branchHeads = useMemo(() => {
     const indexByOid = new Map(commits.map((commit, index) => [commit.oid, index]));
-    return groupRefs(references.filter((ref) => !ref.name.startsWith('refs/tags/')))
+    // Only branches whose tip is in the history on show.
+    return groupRefs(
+      references.filter((ref) => !ref.name.startsWith('refs/tags/') && indexByOid.has(ref.oid)),
+    )
       .map((group) => {
         const ref = (group.local ?? group.remote)!;
-        const index = indexByOid.get(ref.oid);
+        const index = indexByOid.get(ref.oid)!;
         return {
           name: group.local ? group.name : shortRef(ref.name),
           ref,
           index,
-          lane: index === undefined ? null : rows[index].lane,
-          color: index === undefined ? 'var(--muted)' : lineColors[rows[index].color],
+          lane: rows[index].lane,
+          color: lineColors[rows[index].color],
         };
       })
-      .sort(
-        (a, b) =>
-          (a.lane ?? Infinity) - (b.lane ?? Infinity) ||
-          (a.index ?? Infinity) - (b.index ?? Infinity) ||
-          a.name.localeCompare(b.name),
-      );
+      .sort((a, b) => a.lane - b.lane || a.index - b.index || a.name.localeCompare(b.name));
   }, [commits, rows, references]);
   const headWidth = (name: string) => Math.max(48, Math.min(112, Math.ceil(textWidth(name)) + 18));
   const legendWidth =
@@ -364,7 +388,6 @@ export function CommitGraph({
       branchHeads.map((head) => ({
         value: head.ref.name,
         label: head.name,
-        disabled: head.index === undefined,
         icon: <i className="graph-branch-dot" style={{ '--lane': head.color } as CSSProperties} />,
       })),
     [branchHeads],
@@ -381,7 +404,7 @@ export function CommitGraph({
 
   function jumpToBranch(name: string) {
     const head = branchHeads.find((head) => head.ref.name === name);
-    if (head?.index === undefined || head.lane === null) return;
+    if (!head) return;
     onPick?.([]);
     onSelect(head.ref.oid);
     scroll.current?.scrollTo({ top: Math.max(0, head.index * ROW_HEIGHT - ROW_HEIGHT) });
@@ -511,9 +534,8 @@ export function CommitGraph({
                 key={head.ref.name}
                 className="graph-lane-head"
                 aria-label={`Jump to ${head.name}`}
-                disabled={head.index === undefined}
                 onClick={() => jumpToBranch(head.ref.name)}
-                data-tooltip={`${head.name} · ${head.index === undefined ? 'Tip not in loaded history' : 'Jump to branch tip'}`}
+                data-tooltip={`${head.name} · Jump to branch tip`}
                 style={
                   {
                     width: headWidth(head.name),
@@ -731,6 +753,7 @@ export function CommitGraph({
                         band={bands[lane]}
                         lane={lane}
                         row={index}
+                        arrives={!!row.before[lane]}
                         continues={!!row.after[lane]}
                       />
                     ))}
@@ -836,7 +859,13 @@ export function CommitGraph({
                       <ArrowUp size={11} aria-hidden="true" />
                     </span>
                   )}
-                  <span className="commit-subject">{commit.subject}</span>
+                  <span
+                    className="commit-subject"
+                    data-tooltip={commit.subject}
+                    data-tooltip-clipped=""
+                  >
+                    {commit.subject}
+                  </span>
                 </span>
                 <span className="commit-author">{commit.author}</span>
                 <DateText value={commit.date} format={{ month: 'short', day: 'numeric' }} />

@@ -16,8 +16,9 @@ export function useDismissMenus() {
     const selected = (event: MouseEvent) => {
       const button =
         event.target instanceof Element ? event.target.closest<HTMLButtonElement>('button') : null;
-      // Pinning rearranges the list, so it stays open to show where the row went.
-      if (button && !button.disabled && !button.matches('.pin-toggle'))
+      // Pinning rearranges the list, so it stays open to show where the row went. Checks
+      // started again stay in view too.
+      if (button && !button.disabled && !button.matches('.pin-toggle, .keeps-menu-open'))
         openMenus().forEach((menu) => {
           if (menu.contains(button)) menu.open = false;
         });

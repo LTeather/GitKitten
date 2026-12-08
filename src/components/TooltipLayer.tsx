@@ -42,7 +42,7 @@ export function TooltipLayer() {
     };
 
     const capture = (element: HTMLElement, delay: number) => {
-      const text = element.dataset.tooltip?.trim();
+      const text = readable(element) ? '' : element.dataset.tooltip?.trim();
       if (element === active && text === activeText) return;
       release();
       if (!text) return;
@@ -65,6 +65,9 @@ export function TooltipLayer() {
 
     const tooltipTarget = (target: EventTarget | null) =>
       target instanceof Element ? target.closest<HTMLElement>('[data-tooltip]') : null;
+    /** Text with `data-tooltip-clipped` needs its tooltip only while it is cut short. */
+    const readable = (element: HTMLElement) =>
+      element.dataset.tooltipClipped !== undefined && element.scrollWidth <= element.clientWidth;
 
     const dismiss = () => {
       hovered = null;

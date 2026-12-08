@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   branchPlaces,
+  checkRuns,
   commentThreads,
   conversation,
   mergeBlocker,
@@ -119,6 +120,23 @@ it('groups review comments into threads by file and line', () => {
   expect(thread.root.id).toBe(1);
   expect(thread.replies.map((item) => item.id)).toEqual([3, 4]);
   expect(files.get('b.ts')!.get('outdated')![0].root.id).toBe(5);
+});
+
+it('finds the workflow runs behind checks, and which can start again', () => {
+  const url = (run: number, job: number) =>
+    `https://github.com/cat/kitten/actions/runs/${run}/job/${job}`;
+  expect(
+    checkRuns([
+      { name: 'build', state: 'success', url: url(17_000_000_000, 1) },
+      { name: 'test', state: 'failure', url: url(17_000_000_000, 2) },
+      { name: 'deploy', state: 'pending', url: url(8, 3) },
+      { name: 'other service', state: 'failure', url: 'https://ci.example.com/1' },
+      { name: 'no link', state: 'success', url: null },
+    ]),
+  ).toEqual([
+    { id: 17_000_000_000, running: false, failed: true },
+    { id: 8, running: true, failed: false },
+  ]);
 });
 
 describe('branches left by a merged pull request', () => {
