@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { useChanged } from '../hooks/useChanged';
 import { GitMerge, PencilLine, RefreshCw, X } from 'lucide-react';
 import {
   applyChoices,
@@ -98,6 +99,12 @@ export function ConflictEditor({ path, busy, load, onMutate, onConfirm, onClose 
   const result = manual ?? (segments ? applyChoices(segments, choices) : null);
   const markersLeft = manual !== null ? hasMarkers(manual) : !segments || resolved < total;
   const disabled = busy || saving;
+  // The last conflict was just settled, rather than another file opened.
+  const ready = useChanged(
+    file ? `${markersLeft} ${path}` : '',
+    (before, now) => before === `true ${path}` && now === `false ${path}`,
+    1100,
+  );
   const sourceMarks = useMemo(
     () =>
       threeWay && file?.versions
@@ -494,7 +501,7 @@ export function ConflictEditor({ path, busy, load, onMutate, onConfirm, onClose 
           </div>
           {editable && (
             <button
-              className="primary"
+              className={`primary${ready ? ' just-ready' : ''}`}
               disabled={disabled || markersLeft}
               data-tooltip={markersLeft ? 'Resolve every conflict first' : undefined}
               onClick={() => void save()}

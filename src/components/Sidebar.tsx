@@ -1,4 +1,5 @@
 import { startDrag } from '../dragging';
+import { useSlide } from '../hooks/useSlide';
 import { Fold } from './Fold';
 import { defaultFirst } from '../branches';
 import { pinnedFirst, usePins } from '../pins';
@@ -108,6 +109,7 @@ export function Sidebar({
   onCleanup,
 }: Props) {
   const pins = usePins().branches[snapshot.root] ?? [];
+  const list = useSlide<HTMLElement>(JSON.stringify(pins), snapshot.root);
   // Pinned branches and then the default branch lead each list, so they are easy to find.
   const listed = (prefix: string) =>
     pinnedFirst(
@@ -142,6 +144,7 @@ export function Sidebar({
     <div
       className={`branch-row ${reference === ref.name ? 'active' : ''}`}
       key={ref.name}
+      data-slide={ref.name}
       onContextMenu={(event) => onRefMenu(ref, event)}
       draggable={!ref.current && !ref.name.endsWith('/HEAD')}
       onDragStart={(event) => startDrag(event.dataTransfer, { kind: 'ref', name: ref.name })}
@@ -168,7 +171,7 @@ export function Sidebar({
   );
 
   return (
-    <aside className="sidebar">
+    <aside className="sidebar" ref={list}>
       <div className="sidebar-heading">REPOSITORY</div>
       <button className={`nav-item ${!reference ? 'active' : ''}`} onClick={() => onReference('')}>
         <FolderGit2 size={16} />

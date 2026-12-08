@@ -2,6 +2,8 @@ import type { Bisect, Commit, Mutation } from '../types';
 
 interface Props {
   bisect: Bisect;
+  /** The first bad commit was found just now. */
+  found?: boolean;
   /** Loaded commits, to name the ones bisect points at. */
   commits: Commit[];
   busy: boolean;
@@ -10,7 +12,7 @@ interface Props {
 }
 
 /** Guides a `git bisect`: test the checked-out commit, then mark it. */
-export function BisectBar({ bisect, commits, busy, onMutate, onShow }: Props) {
+export function BisectBar({ bisect, found, commits, busy, onMutate, onShow }: Props) {
   const name = (oid: string | null) => {
     if (!oid) return '';
     const subject = commits.find((commit) => commit.oid === oid)?.subject;
@@ -20,7 +22,7 @@ export function BisectBar({ bisect, commits, busy, onMutate, onShow }: Props) {
   const mark = (step: 'good' | 'bad' | 'skip') => void onMutate({ action: `bisect_${step}` });
 
   return (
-    <div className="bisect-bar" role="region" aria-label="Bisect">
+    <div className={`bisect-bar${found ? ' found' : ''}`} role="region" aria-label="Bisect">
       {bisect.firstBad ? (
         <p>
           <strong>Found the first bad commit:</strong> {name(bisect.firstBad)}

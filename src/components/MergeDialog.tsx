@@ -17,8 +17,6 @@ interface Props {
   snapshot: Snapshot;
   busy: boolean;
   onMutate: (request: Mutation) => Promise<boolean>;
-  /** A branch was chosen, though not merged yet. */
-  onChoose?: (ref: Reference) => void;
   /** `merging` when the dialog closes because the merge starts. */
   onClose: (merging?: boolean) => void;
 }
@@ -52,7 +50,7 @@ const METHODS: { method: Method; label: string; description: string }[] = [
 ];
 
 /** Pick a branch and bring its commits into the current one. */
-export function MergeDialog({ snapshot, busy, onMutate, onChoose, onClose }: Props) {
+export function MergeDialog({ snapshot, busy, onMutate, onClose }: Props) {
   const [query, setQuery] = useState('');
   const [selected, setSelected] = useState<Reference | null>(null);
   const [count, setCount] = useState<Count | null>(null);
@@ -136,10 +134,7 @@ export function MergeDialog({ snapshot, busy, onMutate, onChoose, onClose }: Pro
           isSelected={(ref) => ref.name === selected?.name}
           // A branch cannot merge into itself.
           isDisabled={(ref) => ref.current || busy}
-          onPick={(ref) => {
-            setSelected(ref);
-            onChoose?.(ref);
-          }}
+          onPick={setSelected}
         />
       </div>
       <div className="modal-actions merge-actions">

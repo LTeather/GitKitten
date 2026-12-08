@@ -4,6 +4,7 @@ import {
   useLayoutEffect,
   useRef,
   useState,
+  type CSSProperties,
   type MouseEvent,
   type ReactNode,
 } from 'react';
@@ -11,6 +12,8 @@ import { ArrowDown, ArrowUp, ChevronDown, FolderOpen, RefreshCw, Upload, X } fro
 import type { Mutation, Reference, RemoteStatus, Snapshot } from '../types';
 import { BranchPicker } from './BranchPicker';
 import { PullRequestBadge } from './PullRequestBadge';
+import { useChanged } from '../hooks/useChanged';
+import { useSlide } from '../hooks/useSlide';
 import { useBranchPull } from '../hooks/useBranchPull';
 import type { HistoryView } from '../hooks/useRepository';
 import { displayPath, repositoryName } from '../paths';
@@ -40,6 +43,8 @@ interface Props {
   path: string;
   /** The repository's running action (for example "push"), shown on the sync button. */
   syncing: string;
+  /** Changes when a fetch, pull or push succeeds. */
+  synced?: number;
   onOpen: () => Promise<void>;
   onClone: () => void;
   /** Open the dialog that groups repositories into workspaces. */
@@ -62,8 +67,7 @@ interface Props {
   onCreatePullRequest?: () => void;
   /** Confirm replacing the diverged upstream branch with this one. */
   onForcePush?: () => void;
-  /** What the history shows, which follows the branch chosen to merge. */
-  view: HistoryView;
+  /** Change what the history shows, when a merge starts. */
   onView: (view: HistoryView) => void;
   /** Show a pull request in the GitHub panel. */
   onPullRequest: (number: number) => void;
@@ -89,6 +93,7 @@ export function RepositoryToolbar({
   busy,
   openingPath = null,
   syncing,
+  synced,
   path,
   onOpen,
   onClone,
@@ -105,7 +110,6 @@ export function RepositoryToolbar({
   onPublishRepository,
   onCreatePullRequest,
   onForcePush,
-  view,
   onView,
   onPullRequest,
   pullsVersion,
@@ -145,6 +149,10 @@ export function RepositoryToolbar({
             ? ['Force pushing…', `Replacing the branch on ${remote}`]
             : null;
   const transfer = useTransfer(path, !!progress);
+  // The bar fills up from where it was, then fades.
+  const reached = useRef(0);
+  if (progress) reached.current = transfer.progress?.percent ?? 0;
+  const finishing = useChanged(synced, () => true, 750);
   const progressDetail = transfer.cancelling
     ? 'Cancelling…'
     : transfer.progress
@@ -241,6 +249,7 @@ export function RepositoryToolbar({
   // Like GitHub Desktop's grouped list: pinned repositories, the active one's
   // workspaces, recently opened ones, then the remaining repositories grouped by their remote owner.
   const pinned = usePins().repositories;
+  const list = useSlide<HTMLDivElement>(JSON.stringify(pinned));
   const [pickerOpen, setPickerOpen] = useState(false);
   const [owners, setOwners] = useState<Record<string, string>>({});
   const repositoryPaths = JSON.stringify([
@@ -321,18 +330,18 @@ export function RepositoryToolbar({
           </div>
           <ChevronDown size={12} />
         </summary>
-        <div className="menu-popover">
+        <div className="menu-popover" ref={list}>
           <button onClick={() => void onOpen()}>Open repository…</button>
           <button onClick={onClone}>Clone repository…</button>
           {onWorkspaces && <button onClick={onWorkspaces}>Workspaces…</button>}
           {groups.map((group) => (
             <div key={group.key} className="repository-group" role="group" aria-label={group.label}>
               <hr className="menu-divider" />
-              <small className="menu-group-label">
+              <small className="menu-group-label" data-slide={`group ${group.key}`}>
                 {group.name ?? (groups.length > 1 ? 'Other repositories' : 'Repositories')}
               </small>
               {group.paths.map((path) => (
-                <div className="recent-menu-row" key={path}>
+                <div className="recent-menu-row" key={path} data-slide={path}>
                   <button
                     className={`recent-menu-item${path === snapshot.root ? ' current' : ''}`}
                     aria-current={path === snapshot.root ? 'true' : undefined}
@@ -390,7 +399,6 @@ export function RepositoryToolbar({
           onMutate={onMutate}
           onNewBranch={newBranch}
           onRefMenu={onRefMenu}
-          view={view}
           onView={onView}
         />
         {branchPull && (
@@ -431,6 +439,15 @@ export function RepositoryToolbar({
             </button>
             <TransferBar label={progress[0].replace('…', '')} progress={transfer.progress} />
           </>
+        )}
+        {finishing && !progress && (
+          <div
+            className="transfer-bar done"
+            aria-hidden="true"
+            style={{ '--reached': `${reached.current}%` } as CSSProperties}
+          >
+            <span />
+          </div>
         )}
         <details className="sync-menu" hidden={!!progress}>
           <summary aria-label="Sync options">

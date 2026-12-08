@@ -224,6 +224,8 @@ interface Props {
   unpushed?: string[];
   /** Commits that just appeared, highlighted for a moment. */
   arrived?: ReadonlySet<string>;
+  /** The first bad commit that bisect just found, highlighted for a moment. */
+  culprit?: string | null;
   selected: string | null;
   onSelect: (oid: string) => void;
   hasMore: boolean;
@@ -276,6 +278,7 @@ const Graph = memo(function Graph({
   references,
   unpushed = NO_OIDS,
   arrived,
+  culprit,
   selected,
   onSelect,
   hasMore,
@@ -711,7 +714,7 @@ const Graph = memo(function Graph({
             return (
               <button
                 key={commit.oid}
-                className={`commit-row ${isSelected ? 'selected' : ''} ${pickedSet.has(commit.oid) ? 'picked' : ''} ${query && !matching(commit) ? 'dimmed' : ''} ${arrived?.has(commit.oid) ? 'arrived' : ''}`}
+                className={`commit-row ${isSelected ? 'selected' : ''} ${pickedSet.has(commit.oid) ? 'picked' : ''} ${query && !matching(commit) ? 'dimmed' : ''} ${arrived?.has(commit.oid) ? 'arrived' : ''} ${culprit === commit.oid ? 'culprit' : ''}`}
                 style={
                   { top: index * ROW_HEIGHT, height: ROW_HEIGHT, '--lane': lane } as CSSProperties
                 }

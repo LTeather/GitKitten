@@ -1,6 +1,6 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { chosenChanges, type CommitSelection } from '../hooks/useCommitSelection';
-import { useBrief } from '../hooks/useBrief';
+import { useChanged } from '../hooks/useChanged';
 import { useStableCallback } from '../hooks/useStableCallback';
 import { fileRange } from '../fileSelection';
 import { parseCoAuthors, withCoAuthors } from '../coauthors';
@@ -8,6 +8,7 @@ import { api } from '../api';
 import { inSandbox } from '../sandbox/flag';
 import { ContextMenu, useContextMenu, type MenuItem } from './ContextMenu';
 import { SleepingKitten } from './SleepingKitten';
+import { Fold } from './Fold';
 import { FileIcon } from './FileIcon';
 import { SuggestField } from './SuggestField';
 import {
@@ -130,16 +131,13 @@ export function ChangesPanel({
     () => snapshot.files.filter((file) => file.path.toLowerCase().includes(filter.toLowerCase())),
     [snapshot.files, filter],
   );
-  // The kitten settles down when the last change goes, not when a clean repository opens.
-  const [settling, setSettling] = useBrief(false, 900);
-  const dirty = snapshot.files.length > 0;
-  const tree = useRef({ root: snapshot.root, dirty });
-  useLayoutEffect(() => {
-    const before = tree.current;
-    tree.current = { root: snapshot.root, dirty };
-    if (before.root !== snapshot.root || before.dirty !== dirty)
-      setSettling(before.root === snapshot.root && before.dirty);
-  }, [snapshot.root, dirty, setSettling]);
+  // The kitten settles down when the last change goes and wakes up when the first one
+  // comes, but not when another repository opens.
+  const clean = `clean ${snapshot.root}`;
+  const dirty = `dirty ${snapshot.root}`;
+  const tree = snapshot.files.length ? dirty : clean;
+  const settling = useChanged(tree, (before) => before === dirty && tree === clean, 900);
+  const waking = useChanged(tree, (before) => before === clean && tree === dirty, 700);
   const totals = useMemo(() => totalLines(snapshot.files), [snapshot.files]);
   const selectable = useMemo(() => visible.filter((file) => !isConflicted(file)), [visible]);
   const selectedCount = snapshot.files.filter(
@@ -644,13 +642,19 @@ ${description.trimEnd()}`
           )}
         </div>
       )}
-      <div className="changes-files checklist">
+      <div className={`changes-files checklist${waking ? ' waking' : ''}`}>
+        {waking && (
+          <div className="changes-clean" aria-hidden="true">
+            <SleepingKitten mood="waking" />
+            <p className="subtle-empty">&nbsp;</p>
+          </div>
+        )}
         {!visible.length &&
           (snapshot.files.length ? (
             <p className="subtle-empty">No matching files.</p>
           ) : (
             <div className="changes-clean">
-              <SleepingKitten settling={settling} />
+              <SleepingKitten mood={settling ? 'settling' : undefined} />
               <p className="subtle-empty">No local changes.</p>
             </div>
           ))}
@@ -712,34 +716,36 @@ ${description.trimEnd()}`
           commitNow(false);
         }}
       >
-        {largeWarning && (
-          <div className="notice large-file-warning" role="alert">
-            <strong>
-              {largeWarning.some((file) => file.size > GITHUB_FILE_LIMIT)
-                ? 'GitHub will reject these files'
-                : 'These files are very large'}
-            </strong>
-            <ul>
-              {largeWarning.map((file) => (
-                <li key={file.path}>
-                  <code>{displayPath(file.path)}</code> {formatSize(file.size)}
-                </li>
-              ))}
-            </ul>
-            <p>
-              GitHub refuses pushes with files over 100 MB and warns above 50 MB. Consider Git LFS
-              for big files, or leave them out of this commit.
-            </p>
-            <div className="button-row">
-              <button type="button" onClick={() => setLargeWarning(null)}>
-                Cancel
-              </button>
-              <button type="button" className="primary" onClick={() => commitNow(true)}>
-                Commit anyway
-              </button>
+        <Fold open={!!largeWarning}>
+          {largeWarning && (
+            <div className="notice large-file-warning" role="alert">
+              <strong>
+                {largeWarning.some((file) => file.size > GITHUB_FILE_LIMIT)
+                  ? 'GitHub will reject these files'
+                  : 'These files are very large'}
+              </strong>
+              <ul>
+                {largeWarning.map((file) => (
+                  <li key={file.path}>
+                    <code>{displayPath(file.path)}</code> {formatSize(file.size)}
+                  </li>
+                ))}
+              </ul>
+              <p>
+                GitHub refuses pushes with files over 100 MB and warns above 50 MB. Consider Git LFS
+                for big files, or leave them out of this commit.
+              </p>
+              <div className="button-row">
+                <button type="button" onClick={() => setLargeWarning(null)}>
+                  Cancel
+                </button>
+                <button type="button" className="primary" onClick={() => commitNow(true)}>
+                  Commit anyway
+                </button>
+              </div>
             </div>
-          </div>
-        )}
+          )}
+        </Fold>
         <div className="commit-summary-row">
           {avatarUrl && failedAvatar !== avatarUrl && (
             <img
@@ -817,7 +823,7 @@ ${description.trimEnd()}`
             </button>
           </div>
         </div>
-        {showCoAuthors && (
+        <Fold open={showCoAuthors}>
           <label className="co-authors">
             <span>Co-authors</span>
             <input
@@ -833,12 +839,12 @@ ${description.trimEnd()}`
               </small>
             )}
           </label>
-        )}
-        {skipHooks && (
+        </Fold>
+        <Fold open={skipHooks}>
           <p className="skip-hooks" role="status">
             This commit skips the repository’s pre-commit and commit-msg hooks.
           </p>
-        )}
+        </Fold>
         <button className="primary wide" disabled={!ready} data-tooltip="⌘ / Ctrl + Enter">
           <Check size={15} />
           <span>

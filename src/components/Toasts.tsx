@@ -9,6 +9,7 @@ import {
   type ReactNode,
 } from 'react';
 import { CircleAlert, CircleCheck, Info, X } from 'lucide-react';
+import { useSlide } from '../hooks/useSlide';
 import { describeError } from '../gitErrors';
 import { capitalize } from '../types';
 import { Spinner } from './Spinner';
@@ -50,6 +51,8 @@ export function ToastProvider({ children }: { children: ReactNode }) {
   const [toasts, setToasts] = useState<Toast[]>([]);
   const [working, setWorking] = useState<string | null>(null);
   const nextId = useRef(0);
+  // The others close the gap when one leaves.
+  const list = useSlide<HTMLElement>(`${toasts.map((toast) => toast.id)} ${!!working}`);
 
   const dismiss = useCallback(
     (id: number) => setToasts((current) => current.filter((toast) => toast.id !== id)),
@@ -90,12 +93,12 @@ export function ToastProvider({ children }: { children: ReactNode }) {
   return (
     <ToastContext.Provider value={api}>
       {children}
-      <section className="toast-region" aria-label="Notifications">
+      <section ref={list} className="toast-region" aria-label="Notifications">
         {toasts.map((toast) => (
           <ToastItem key={toast.id} toast={toast} onDismiss={() => dismiss(toast.id)} />
         ))}
         {working && (
-          <div className="toast working" role="status">
+          <div className="toast working" data-slide="working" role="status">
             <span className="toast-icon">
               <Spinner size={16} />
             </span>
@@ -144,6 +147,7 @@ function ToastItem({ toast, onDismiss }: { toast: Toast; onDismiss: () => void }
 
   return (
     <div
+      data-slide={toast.id}
       className={`toast ${toast.kind}${leaving ? ' leaving' : ''}`}
       role={toast.kind === 'error' ? 'alert' : 'status'}
       onClick={(event) => {
@@ -171,7 +175,11 @@ function ToastItem({ toast, onDismiss }: { toast: Toast; onDismiss: () => void }
         </strong>
         <p>{toast.message}</p>
       </div>
-      <button className="toast-close" aria-label="Dismiss notification" onClick={onDismiss}>
+      <button
+        className="toast-close"
+        aria-label="Dismiss notification"
+        onClick={() => setLeaving(true)}
+      >
         <X size={14} />
       </button>
       <div

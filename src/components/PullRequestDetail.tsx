@@ -17,6 +17,8 @@ import {
   Pencil,
   RefreshCw,
 } from 'lucide-react';
+import { useChanged } from '../hooks/useChanged';
+import { useGrowth } from '../hooks/useFold';
 import { api } from '../api';
 import {
   checksSummary,
@@ -138,6 +140,8 @@ export function PullRequestDetail({
   const people = useRepositoryNames('assignees', remote, onError);
   const toast = useToast();
   const request = useRef(0);
+  const merged = useChanged(pr?.merged, (before, now) => before === false && !!now, 900);
+  useGrowth(`${!!pr || !!loadError} ${!!checks} ${talk !== 'loading'}`);
   const [pressed, setPressed] = useBrief(false, 600);
 
   function load() {
@@ -332,7 +336,9 @@ export function PullRequestDetail({
   return (
     <div className="pr-detail" aria-label={`Pull request #${pr.number}`}>
       <div className="pr-meta">
-        <span className={`pr-state ${pullState(pr).toLowerCase()}`}>{pullState(pr)}</span>
+        <span className={`pr-state ${pullState(pr).toLowerCase()}${merged ? ' just-merged' : ''}`}>
+          {pullState(pr)}
+        </span>
         <span className="pr-branches">
           <code data-tooltip={pr.head.ref}>{pr.head.ref}</code>
           <span aria-label="into">→</span>

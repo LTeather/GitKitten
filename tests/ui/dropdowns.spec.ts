@@ -1,4 +1,5 @@
 import { expect, test } from '@playwright/test';
+import { settled } from './choice';
 import { openWorkspace } from './workspace';
 
 test('shared dropdowns support keyboard selection and dismiss before their dialog', async ({
@@ -10,6 +11,7 @@ test('shared dropdowns support keyboard selection and dismiss before their dialo
   const dialog = page.getByRole('dialog', { name: 'Settings', exact: true });
   await dialog.locator('summary', { hasText: 'External editor' }).click();
   const editor = dialog.getByRole('button', { name: /^External editor:/ });
+  await settled(editor);
   await editor.focus();
   await page.keyboard.press('ArrowDown');
   const menu = page.getByRole('menu', { name: 'External editor', exact: true });

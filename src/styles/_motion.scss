@@ -127,6 +127,109 @@ button,
   }
 }
 
+/* A fetch, pull or push that succeeded: the bar fills up, then fades. */
+.transfer-bar.done {
+  pointer-events: none;
+  animation: fade-out 0.4s ease-in 0.3s forwards;
+}
+.transfer-bar.done > span {
+  animation: transfer-fill 0.3s var(--ease-out);
+}
+@keyframes transfer-fill {
+  from {
+    width: var(--reached, 0%);
+  }
+}
+@keyframes fade-out {
+  to {
+    opacity: 0;
+  }
+}
+
+/* A pull request merged here: its icon pops and sends out a ring. */
+.pull-icon {
+  position: relative;
+  display: inline-flex;
+}
+.just-merged > .state-icon,
+.pr-state.just-merged {
+  animation: merged-pop 0.5s var(--ease-out);
+}
+.pull-icon.just-merged::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border: 2px solid var(--accent);
+  border-radius: 50%;
+  opacity: 0;
+  pointer-events: none;
+  animation: merged-ring 0.8s var(--ease-out);
+}
+@keyframes merged-pop {
+  from {
+    scale: 0.5;
+  }
+  45% {
+    scale: 1.25;
+  }
+}
+@keyframes merged-ring {
+  from {
+    opacity: 0.9;
+    scale: 0.6;
+  }
+  to {
+    opacity: 0;
+    scale: 2.3;
+  }
+}
+
+/* The last conflict of a file was settled, so it can be saved. */
+.primary.just-ready {
+  animation: ready-glow 1s ease-out;
+}
+@keyframes ready-glow {
+  from {
+    box-shadow: 0 0 0 0 color-mix(in srgb, var(--accent) 70%, transparent);
+  }
+  to {
+    box-shadow: 0 0 0 12px transparent;
+  }
+}
+
+/* Bisect found the first bad commit. */
+.bisect-bar.found {
+  animation: culprit-bar 1.2s ease-out;
+}
+.bisect-bar.found > p {
+  animation: count-in var(--motion-slow) var(--ease-out);
+}
+.commit-row.culprit::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: var(--tone-d6909d);
+  opacity: 0;
+  pointer-events: none;
+  animation: culprit-pulse 0.7s ease-in-out 3;
+}
+@keyframes culprit-bar {
+  from {
+    background: color-mix(in srgb, var(--tone-d6909d) 45%, var(--surface));
+  }
+}
+@keyframes culprit-pulse {
+  50% {
+    opacity: 0.35;
+  }
+}
+
+/* Light and dark fade into each other (appearance.ts). Short, as clicks miss meanwhile. */
+::view-transition-old(root),
+::view-transition-new(root) {
+  animation-duration: var(--motion-base);
+}
+
 /* Loading messages. */
 .loading-message {
   animation: fade-in var(--motion-base) ease-out var(--loading-delay) backwards;
@@ -170,15 +273,17 @@ button,
   }
 }
 
-/* The active GitHub tab's background, which glides between tabs. */
-.tab-bar {
+/* The active tab's background, which glides between tabs. */
+.tab-bar,
+.sidebar-tabs,
+.tab-bar > button,
+.sidebar-tabs > button {
   position: relative;
 }
-.tab-bar > button {
-  position: relative;
-}
-.tab-bar > .tab-highlight ~ button.active {
+.tab-bar > .tab-highlight ~ button.active,
+.sidebar-tabs > .tab-highlight ~ button[aria-selected='true'] {
   background: transparent;
+  border-bottom-color: transparent;
 }
 .tab-highlight {
   position: absolute;
@@ -211,6 +316,22 @@ button,
   animation:
     kitten-breathe 4s ease-in-out infinite,
     kitten-settle 0.75s ease-out;
+}
+/* It stretches and leaves, over the changes that woke it. */
+.sleeping-kitten > .kitten-body.waking {
+  animation: kitten-wake 0.65s ease-in-out forwards;
+}
+.changes-files.waking {
+  position: relative;
+}
+.changes-files.waking > .changes-clean {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  pointer-events: none;
+}
+.changes-files.waking > .change-item {
+  animation: fade-in 0.3s ease-out 0.3s backwards;
 }
 /*
  * The left ear is a second copy of the artwork behind the first, which has it cut out.
@@ -294,6 +415,20 @@ button,
     scale: 1.06 0.88;
   }
   70% {
+    scale: 0.98 1.04;
+  }
+}
+@keyframes kitten-wake {
+  25% {
+    scale: 1.07 0.88;
+  }
+  60% {
+    opacity: 1;
+    scale: 0.95 1.14;
+  }
+  100% {
+    opacity: 0;
+    translate: 0 -10px;
     scale: 0.98 1.04;
   }
 }

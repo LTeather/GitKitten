@@ -42,9 +42,7 @@ test('switching branch shows its history and only the branches in it', async ({ 
   await page.screenshot({ path: 'test-results/branch-view.png' });
 });
 
-test('choosing a branch to merge shows it, and cancelling returns to the view before', async ({
-  page,
-}) => {
+test('the history changes when a merge starts, not when its branch is chosen', async ({ page }) => {
   await openSample(page);
   const merge = async () => {
     await page.getByLabel('Current branch', { exact: true }).click();
@@ -56,9 +54,15 @@ test('choosing a branch to merge shows it, and cancelling returns to the view be
   };
   await merge();
   const title = page.locator('.history-title h2');
-  await expect(title).toHaveText('feature/flight-board');
+  const start = page.getByRole('button', { name: 'Merge feature/flight-board into main' });
+  await expect(start).toBeEnabled();
+  await expect(title).toHaveText('Commit history');
+  await page.screenshot({ path: 'test-results/merge-choice.png' });
   await page.keyboard.press('Escape');
   await expect(title).toHaveText('Commit history');
+  await merge();
+  await start.click();
+  await expect(title).toHaveText('main');
 });
 
 test('older commits load by scrolling, and another view starts at the top', async ({ page }) => {

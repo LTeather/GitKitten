@@ -1,7 +1,6 @@
-import { useLayoutEffect, useRef } from 'react';
 import { CircleCheck, CircleDashed, CircleMinus, CircleX } from 'lucide-react';
 import type { Check } from '../github';
-import { useBrief } from '../hooks/useBrief';
+import { useChanged } from '../hooks/useChanged';
 
 const icons = {
   success: CircleCheck,
@@ -24,13 +23,11 @@ export function CheckIcon({
   /** Names the state, where no text beside the icon does. */
   label?: string;
 }) {
-  const before = useRef(state);
-  const [settled, setSettled] = useBrief(false, 600);
-  useLayoutEffect(() => {
-    if (before.current === state) return;
-    setSettled(before.current === 'pending' && (state === 'success' || state === 'failure'));
-    before.current = state;
-  }, [state, setSettled]);
+  const settled = useChanged(
+    state,
+    (before, now) => before === 'pending' && (now === 'success' || now === 'failure'),
+    600,
+  );
   const Icon = icons[state];
   return (
     <Icon

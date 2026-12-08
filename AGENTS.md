@@ -62,6 +62,7 @@ branch exploration; preserve that direction and GitKitten's own branding.
 | `src/styles/main.scss`, `src/styles/_base.scss`, `src/styles/_app.scss`              | Single Sass entry point and ordered application styles                 |
 | `src/styles/_motion.scss`, `src/hooks/useBrief.ts`                                   | Motion tokens, animations, reduced motion and momentary feedback       |
 | `src/motion.ts`, `src/hooks/useFold.ts`, `src/components/Fold.tsx`                   | Scripted animations and sections that unfold                           |
+| `src/hooks/useSlide.ts`, `src/hooks/useChanged.ts`                                   | Rows sliding to new places, and feedback when a value changes          |
 | `src/settingsStore.ts`, `src/session.ts`                                             | Serialized settings writes and per-repository view restoration         |
 | `src/syntax.ts`, `scripts/file-icons.mjs`                                            | Safe syntax tokens and bundled Material file icons                     |
 | `src/menus.ts`, `src/sync.ts`, `src/github.ts`                                       | Context-menu rules, sync action and PR policies                        |
@@ -319,7 +320,8 @@ branch exploration; preserve that direction and GitKitten's own branding.
 - Animations use the tokens in `src/styles/_motion.scss`, whose single
   `data-motion='reduced'` rule covers the whole app (set by `useAppearance` from
   Settings, or else the system). Scripted animations go through `play` in `src/motion.ts`,
-  which that rule cannot reach, and folding sections through `Fold`/`useFold`. Keep selection, commit switching
+  which that rule cannot reach, and folding sections through `Fold`/`useFold`. `useChanged` plays feedback once, only for a
+  change seen on screen and not when another repository opens. Keep selection, commit switching
   and scrolling instant, highlight only commits from `arrivedCommits`, and give idle
   animations an end so a resting window stops repainting. Loading text uses
   `loading-message`, which stays hidden for quick loads.

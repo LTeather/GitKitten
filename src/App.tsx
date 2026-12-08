@@ -23,6 +23,8 @@ import { RepositoryChecks } from './components/RepositoryChecks';
 import { useBranchPolicy } from './hooks/useBranchPolicy';
 import { policyLabels, warnForProtected } from './branchPolicy';
 import { Welcome } from './components/Welcome';
+import { TabHighlight } from './components/TabHighlight';
+import { useChanged } from './hooks/useChanged';
 import { OpeningFrame } from './components/OpeningFrame';
 import { LaunchScreen } from './components/LaunchScreen';
 import { CommitInspector } from './components/CommitInspector';
@@ -303,6 +305,12 @@ export default function App() {
   const diffRequest = useRef(0);
   const diffTarget = useRef<string | null>(null);
   const snapshot = auth.account ? repo.snapshot : null;
+  // Bisect just named the first bad commit of this repository.
+  const culpritFound = useChanged(
+    `${snapshot?.root}\n${snapshot?.bisect?.firstBad ?? ''}`,
+    (before, now) => before.endsWith('\n') && now.startsWith(before),
+    2200,
+  );
   useAlerts({
     enabled: desktop,
     kinds: alertKinds(environment.settings),
@@ -1485,6 +1493,7 @@ export default function App() {
                 busy={!!repo.busy}
                 openingPath={repo.openingPath}
                 syncing={repo.busy}
+                synced={repo.synced}
                 path={repo.path}
                 onOpen={chooseRepository}
                 onClone={() => clone()}
@@ -1501,7 +1510,6 @@ export default function App() {
                 onPublishRepository={() => setPublishing(true)}
                 onCreatePullRequest={startPullRequest}
                 onForcePush={forcePush}
-                view={{ reference: repo.reference, historyFile: repo.historyFile }}
                 onView={(view) => {
                   showHistoryPanel();
                   repo.show(view);
@@ -1537,6 +1545,7 @@ export default function App() {
                         document.getElementById(`${tab}-tab`)?.focus();
                       }}
                     >
+                      <TabHighlight active={sidebarTab} />
                       <button
                         id="changes-tab"
                         role="tab"
@@ -1791,6 +1800,7 @@ export default function App() {
                       {snapshot.bisect && (
                         <BisectBar
                           bisect={snapshot.bisect}
+                          found={culpritFound}
                           commits={commits}
                           busy={!!repo.busy}
                           onMutate={mutate}
@@ -1811,6 +1821,7 @@ export default function App() {
                         references={snapshot.references}
                         unpushed={snapshot.unpushed}
                         arrived={repo.arrived}
+                        culprit={culpritFound ? snapshot.bisect?.firstBad : null}
                         selected={selected}
                         onSelect={(oid) => {
                           setSelected(oid);

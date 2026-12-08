@@ -202,6 +202,9 @@ summary::-webkit-details-marker {
   font-size: 13px;
   color: var(--tone-b7c1d3);
 }
+.opening-cover.leaving {
+  pointer-events: none;
+}
 .sidebar {
   width: var(--sidebar-width);
   flex-shrink: 0;
@@ -2972,6 +2975,9 @@ span.line-toggle {
 }
 .conflict-block {
   margin: 8px 0;
+  transition:
+    border-color var(--motion-slow),
+    background var(--motion-slow);
   border: 1px solid var(--tone-84633366);
   border-radius: 6px;
   background: var(--tone-654b2414);
@@ -3005,6 +3011,7 @@ span.line-toggle {
 .conflict-side {
   min-width: 0;
   border-left: 2px solid transparent;
+  transition: border-color var(--motion-slow);
 }
 .conflict-side + .conflict-side {
   border-right: 0;
@@ -3022,6 +3029,9 @@ span.line-toggle {
   padding: 2px 10px 8px;
   overflow-x: auto;
   color: var(--tone-d5dce8);
+}
+.conflict-side pre {
+  transition: opacity var(--motion-slow);
 }
 .conflict-side.chosen {
   border-left-color: var(--tone-66bfa1);
@@ -3529,6 +3539,12 @@ span.line-toggle {
   border-radius: 6px 6px 0 0;
   padding: 7px 8px;
   border-bottom: 2px solid transparent;
+}
+/* The active tab's line and background, which glide between them (TabHighlight.tsx). */
+.sidebar-tabs > .tab-highlight {
+  border-bottom: 2px solid var(--accent);
+  border-radius: 6px 6px 0 0;
+  background: color-mix(in srgb, var(--accent) 7.1%, transparent);
 }
 .sidebar-tabs [aria-selected='true'] {
   background: color-mix(in srgb, var(--accent) 7.1%, transparent);

@@ -9,6 +9,7 @@ import {
   GitCommitHorizontal,
   MessageSquare,
 } from 'lucide-react';
+import { useGrowth } from '../hooks/useFold';
 import { api } from '../api';
 import type { GitHubRemote } from '../github';
 import {
@@ -309,6 +310,7 @@ function IssueDetail({
   const [comments, setComments] = useState<IssueComment[] | null>(null);
   const [complete, setComplete] = useState(true);
   const [commentError, setCommentError] = useState('');
+  useGrowth(`${!!comments || !!commentError}`);
   const [body, setBody] = useState('');
   const [busy, setBusy] = useState<IssueAction['action'] | ''>('');
   const toast = useToast();

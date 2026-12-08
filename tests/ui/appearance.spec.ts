@@ -1,13 +1,19 @@
-import { expect, test } from '@playwright/test';
+import { expect, test, type Page } from '@playwright/test';
 import { settled } from './choice';
 import { openWorkspace } from './workspace';
+
+/** The theme, once light and dark have faded into each other: clicks miss meanwhile. */
+async function expectTheme(page: Page, theme: 'light' | 'dark') {
+  await expect(page.locator('html')).toHaveAttribute('data-theme', theme);
+  await expect(page.locator(':root:active-view-transition')).toHaveCount(0);
+}
 
 test('appearance follows system, saves immediately and survives reload without saving draft Git edits', async ({
   page,
 }) => {
   await page.emulateMedia({ colorScheme: 'light' });
   await openWorkspace(page);
-  await expect(page.locator('html')).toHaveAttribute('data-theme', 'light');
+  await expectTheme(page, 'light');
   // The icon map is a lazy chunk with hundreds of SVG imports. A cold Vite
   // server can take longer than the default assertion timeout to compile it.
   await expect(page.locator('.file-icon img').first()).toBeVisible({ timeout: 15000 });
@@ -22,14 +28,14 @@ test('appearance follows system, saves immediately and survives reload without s
   await expect(dialog.locator('.settings-collapsible > summary h3 > svg')).toHaveCount(8);
   await expect(dialog.getByRole('button', { name: 'Theme: System' })).toBeVisible();
   await page.emulateMedia({ colorScheme: 'dark' });
-  await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
+  await expectTheme(page, 'dark');
   await dialog.locator('summary', { hasText: 'Git executable' }).click();
   await dialog.getByLabel('Git executable', { exact: true }).fill('unfinished-git');
   await settled(dialog.getByLabel('Git executable', { exact: true }));
   await dialog.getByRole('button', { name: /^Theme:/ }).click();
   await dialog.getByRole('menuitemradio', { name: 'Light', exact: true }).click();
   await expect(dialog.getByText('Appearance saved.', { exact: true })).toBeVisible();
-  await expect(page.locator('html')).toHaveAttribute('data-theme', 'light');
+  await expectTheme(page, 'light');
   await dialog.getByRole('button', { name: 'Accent colour: Default' }).click();
   await page.screenshot({ path: 'test-results/appearance-light-menu.png' });
   await dialog.getByRole('menuitemradio', { name: 'White', exact: true }).click();
@@ -39,7 +45,7 @@ test('appearance follows system, saves immediately and survives reload without s
     'git',
   );
   await page.reload();
-  await expect(page.locator('html')).toHaveAttribute('data-theme', 'light');
+  await expectTheme(page, 'light');
   await page.getByRole('button', { name: 'Account menu' }).click();
   await page.getByRole('menuitem', { name: 'Settings' }).click();
   await expect(page.getByRole('button', { name: 'Accent colour: White' })).toBeVisible();
@@ -74,7 +80,7 @@ test('accent menu supports keyboard, custom hex, reset and save failure rollback
   await dialog.getByRole('button', { name: /^Theme:/ }).click();
   await dialog.getByRole('menuitemradio', { name: 'Light', exact: true }).click();
   await expect(dialog.getByText('Appearance could not be saved.', { exact: true })).toBeVisible();
-  await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
+  await expectTheme(page, 'dark');
   await expect(dialog.getByRole('button', { name: 'Theme: Dark' })).toBeVisible();
   const theme = dialog.getByRole('button', { name: 'Theme: Dark' });
   const accent = dialog.getByRole('button', { name: 'Accent colour: Default' });

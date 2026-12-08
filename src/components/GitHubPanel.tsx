@@ -9,6 +9,7 @@ import {
   GitPullRequestDraft,
   RefreshCw,
 } from 'lucide-react';
+import { useChanged } from '../hooks/useChanged';
 import { api } from '../api';
 import { pullState, type GitHubRemote, type GitHubRepository, type PullRequest } from '../github';
 import type { Issue } from '../issues';
@@ -33,7 +34,13 @@ const pullIcons = {
 function PullIcon({ pr }: { pr: PullRequest }) {
   const state = pullState(pr);
   const Icon = pullIcons[state];
-  return <Icon size={15} className={`state-icon ${state.toLowerCase()}`} aria-hidden="true" />;
+  // Only happens to one merged here: others leave the list instead.
+  const merged = useChanged(state, (_, now) => now === 'Merged', 900);
+  return (
+    <span className={`pull-icon${merged ? ' just-merged' : ''}`}>
+      <Icon size={15} className={`state-icon ${state.toLowerCase()}`} aria-hidden="true" />
+    </span>
+  );
 }
 
 export type GitHubTab = 'pulls' | 'issues' | 'actions';

@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { Pencil } from 'lucide-react';
+import { Fold } from './Fold';
 import { LabelChips } from './LabelChips';
 import { Spinner } from './Spinner';
 
@@ -64,7 +65,7 @@ export function ToggleList({
           <Pencil size={12} />
         </button>
       </div>
-      {open && (
+      <Fold open={open}>
         <div
           className="toggle-list-choices"
           onKeyDown={(event) => {
@@ -109,7 +110,7 @@ export function ToggleList({
             </div>
           )}
         </div>
-      )}
+      </Fold>
     </div>
   );
 }

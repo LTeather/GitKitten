@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useSyncExternalStore } from 'react';
+import { useEffect, useLayoutEffect, useRef, useSyncExternalStore } from 'react';
 import { codeSizes } from './codeDisplay';
 import type { Appearance } from './types';
 
@@ -121,7 +121,20 @@ export function useReducedMotion({ reducedMotion }: Appearance) {
   return reducedMotion ?? system;
 }
 
+/** Change how the page looks with a crossfade, where the webview can. */
+function crossfade(update: () => void) {
+  if (
+    !document.startViewTransition ||
+    document.hidden ||
+    document.documentElement.dataset.motion === 'reduced'
+  )
+    return update();
+  // Rejected when it is skipped; the update still happens.
+  document.startViewTransition(update).ready.catch(() => undefined);
+}
+
 export function useAppearance(appearance: Appearance) {
+  const latest = useRef(() => {});
   const reduced = useReducedMotion(appearance);
   // Before the first paint, so nothing starts moving; _motion.scss reads it.
   useLayoutEffect(() => {
@@ -129,9 +142,10 @@ export function useAppearance(appearance: Appearance) {
   }, [reduced]);
   useEffect(() => {
     const media = window.matchMedia('(prefers-color-scheme: dark)');
-    const apply = () => {
-      const light =
-        appearance.theme === 'light' || (appearance.theme === 'system' && !media.matches);
+    const isLight = () =>
+      appearance.theme === 'light' || (appearance.theme === 'system' && !media.matches);
+    const update = () => {
+      const light = isLight();
       const root = document.documentElement;
       const nextTheme = light ? 'light' : 'dark';
       const themeChanged = root.dataset.theme !== nextTheme;
@@ -145,6 +159,13 @@ export function useAppearance(appearance: Appearance) {
       document
         .querySelector('meta[name="theme-color"]')
         ?.setAttribute('content', light ? '#f5f7fb' : '#11151d');
+    };
+    latest.current = update;
+    const apply = () => {
+      const { theme } = document.documentElement.dataset;
+      // A crossfade starts a moment later, when the appearance may have changed again.
+      if (theme && theme !== (isLight() ? 'light' : 'dark')) crossfade(() => latest.current());
+      else update();
     };
     apply();
     media.addEventListener('change', apply);

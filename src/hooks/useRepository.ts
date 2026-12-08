@@ -46,6 +46,8 @@ export function useRepository(
   const [openingPath, setOpeningPath] = useState<string | null>(null);
   // The mutation being run, until the view shows its result.
   const [running, setRunning] = useState<Mutation | null>(null);
+  // Counts the transfers that succeeded, for the sync button to finish its progress bar.
+  const [synced, setSynced] = useState(0);
   // Counts completed refreshes: working-tree contents can change while the snapshot does not.
   const [revision, setRevision] = useState(0);
   // Long enough for their animations in _motion.scss to finish.
@@ -269,6 +271,7 @@ export function useRepository(
       await refresh();
       mutationRunning.current = null;
       setRunning(null);
+      if (!failure && TRANSFERS.includes(request.action)) setSynced((count) => count + 1);
       if (!failure) return true;
       const { error } = failure;
       if (isCancelled(error)) onCancelled(request.action.split('_')[0]);
@@ -325,6 +328,7 @@ export function useRepository(
     loading,
     openingPath,
     running,
+    synced,
     busy: running?.action.replaceAll('_', ' ') ?? '',
     open,
     close,

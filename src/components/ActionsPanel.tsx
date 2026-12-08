@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { CircleX, Copy, ExternalLink, Play, RotateCw, ScrollText } from 'lucide-react';
+import { useGrowth } from '../hooks/useFold';
 import { api } from '../api';
 import type { GitHubRemote } from '../github';
 import {
@@ -240,6 +241,7 @@ function RunDetail({
   const [jobs, setJobs] = useState<WorkflowJob[] | null>(null);
   const [total, setTotal] = useState(0);
   const [error, setError] = useState('');
+  useGrowth(`${!!jobs || !!error}`);
   const [busy, setBusy] = useState('');
   const [log, setLog] = useState<WorkflowJob | null>(null);
   const toast = useToast();

@@ -3,6 +3,7 @@ import { pinnedFirst, toggleBranchPin, usePins } from '../pins';
 import { PinToggle } from './PinToggle';
 import { timeAgo } from '../time';
 import { useEffect, useRef, useState, type KeyboardEvent, type MouseEvent, type Ref } from 'react';
+import { useSlide } from '../hooks/useSlide';
 import { useMenuActions } from '../appMenu';
 import { matchesShortcut, shortcutsBlocked } from '../shortcuts';
 import { Check, ChevronDown, GitBranch, GitMerge, Search } from 'lucide-react';
@@ -16,8 +17,7 @@ interface Props {
   onMutate: (request: Mutation) => Promise<boolean>;
   onNewBranch: () => void;
   onRefMenu: (ref: Reference, event: MouseEvent<HTMLElement>) => void;
-  /** What the history shows, and how to change it: it follows the branch to merge. */
-  view: HistoryView;
+  /** Change what the history shows: starting a merge shows the branch it goes into. */
   onView: (view: HistoryView) => void;
 }
 
@@ -27,16 +27,11 @@ export function BranchPicker({
   onMutate,
   onNewBranch,
   onRefMenu,
-  view,
   onView,
 }: Props) {
-  // What the history showed before a branch to merge was chosen.
-  const before = useRef<HistoryView | null>(null);
   function closeMerge(merging = false) {
     const current = snapshot.references.find((ref) => ref.current);
     if (merging && current) onView({ reference: current.name, historyFile: '' });
-    else if (before.current) onView(before.current);
-    before.current = null;
     setMerging(false);
   }
   const [query, setQuery] = useState('');
@@ -128,16 +123,7 @@ export function BranchPicker({
         </div>
       </details>
       {merging && (
-        <MergeDialog
-          snapshot={snapshot}
-          busy={disabled}
-          onMutate={onMutate}
-          onChoose={(ref) => {
-            before.current ??= view;
-            onView({ reference: ref.name, historyFile: '' });
-          }}
-          onClose={closeMerge}
-        />
+        <MergeDialog snapshot={snapshot} busy={disabled} onMutate={onMutate} onClose={closeMerge} />
       )}
     </>
   );
@@ -190,6 +176,7 @@ export function BranchList({
   pinnable?: boolean;
 }) {
   const pins = usePins().branches[snapshot.root] ?? [];
+  const list = useSlide<HTMLDivElement>(JSON.stringify(pins), snapshot.root);
   const branches = switchableBranches(snapshot).filter((ref) =>
     shortRef(ref.name).toLowerCase().includes(query.toLowerCase()),
   );
@@ -231,14 +218,14 @@ export function BranchList({
   }
 
   return (
-    <div role="listbox" aria-label={label} onKeyDown={navigate}>
+    <div ref={list} role="listbox" aria-label={label} onKeyDown={navigate}>
       {sections.map((section) => (
         <div role="group" aria-label={section.title} key={section.title}>
-          <div className="branch-section" aria-hidden="true">
+          <div className="branch-section" aria-hidden="true" data-slide={section.title}>
             {section.title}
           </div>
           {section.refs.map((ref) => (
-            <div className="branch-option" role="presentation" key={ref.name}>
+            <div className="branch-option" role="presentation" key={ref.name} data-slide={ref.name}>
               <button
                 type="button"
                 role="option"
