@@ -183,24 +183,41 @@ impl Transfer {
 }
 
 /// Stop a process and those it started, such as `git-remote-https` or `ssh`.
+#[cfg(windows)]
 fn stop(pid: u32) -> bool {
-    #[cfg(windows)]
-    let mut command = {
-        use std::os::windows::process::CommandExt;
-        let root = std::env::var("SystemRoot").unwrap_or_else(|_| "C:\\Windows".into());
-        let mut command = Command::new(format!("{root}\\System32\\taskkill.exe"));
-        command
+    use std::os::windows::process::CommandExt;
+    let root = std::env::var("SystemRoot").unwrap_or_else(|_| r"C:\Windows".into());
+    // Helpers stop first, and Git may then exit before its own turn. taskkill calls that
+    // an error, so ask again until the process is gone.
+    let mut stopped_any = false;
+    for _ in 0..5 {
+        let Ok(output) = Command::new(format!(r"{root}\System32\taskkill.exe"))
             .args(["/T", "/F", "/PID", &pid.to_string()])
-            .creation_flags(0x08000000);
-        command
-    };
-    #[cfg(not(windows))]
-    let mut command = {
-        let mut command = Command::new("/bin/kill");
-        command.args(["-TERM", "--", &format!("-{pid}")]);
-        command
-    };
-    command.output().is_ok_and(|output| output.status.success())
+            .creation_flags(0x08000000)
+            .output()
+        else {
+            return false;
+        };
+        if output.status.success() {
+            return true;
+        }
+        // Each process it stops is a line of output; errors go elsewhere.
+        if !output.stdout.trim_ascii().is_empty() {
+            stopped_any = true;
+        } else if output.status.code() == Some(128) {
+            // Not found: stopped above, or finished before it could be.
+            return stopped_any;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(50));
+    }
+    false
+}
+#[cfg(not(windows))]
+fn stop(pid: u32) -> bool {
+    Command::new("/bin/kill")
+        .args(["-TERM", "--", &format!("-{pid}")])
+        .output()
+        .is_ok_and(|output| output.status.success())
 }
 
 /// Splits Git's messages into progress updates and text worth keeping for errors.

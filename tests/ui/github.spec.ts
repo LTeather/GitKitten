@@ -180,10 +180,14 @@ test('browsing GitHub lists private repositories and shows rate limits', async (
   await signIn(page);
   await page.getByRole('button', { name: 'Browse GitHub' }).click();
   const dialog = page.getByRole('dialog', { name: 'Clone a repository' });
-  await expect(dialog.getByText('kitten/private-1-0', { exact: true })).toBeVisible();
+  await expect(
+    dialog.getByRole('button', { name: 'kitten/private-1-0', exact: true }),
+  ).toBeVisible();
   // Later pages load by themselves.
   await dialog.getByRole('textbox', { name: 'Filter your repositories' }).fill('private-2-0');
-  await expect(dialog.getByText('kitten/private-2-0', { exact: true })).toBeVisible();
+  await expect(
+    dialog.getByRole('button', { name: 'kitten/private-2-0', exact: true }),
+  ).toBeVisible();
   await page.keyboard.press('Escape');
   await page.evaluate(() => {
     (window as any).__gitkittenTest.mode = 'rate-limit';
