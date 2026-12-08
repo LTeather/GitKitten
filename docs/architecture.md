@@ -150,6 +150,7 @@ from live credentials, real remotes and installed protocol associations.
   history's authors to suggest co-authors, leaving out the user and those already added.
 - `src/alerts.ts`, `src/hooks/useAlerts.ts`, `src/components/NotificationSettings.tsx`:
   what is new since the last check, polling and the notification switches.
+  `src/mutes.ts`: workflows muted on this device.
 - `src/workflowInputs.ts`, `src/components/RunWorkflow.tsx`: starting workflows by hand.
 - `src/openRequests.ts`, `src-tauri/src/open_requests.rs`: folders and links opened from
   outside. `src/components/GitIdentity.tsx`: the global name and email.

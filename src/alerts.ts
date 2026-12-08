@@ -85,11 +85,13 @@ export function finishedRuns(
   runs: StartedRun[],
   /** Whether a run's failure is already reported as its pull request's. */
   reported: (run: StartedRun) => boolean = () => false,
+  /** Whether a run's result should be announced; others are only remembered. */
+  wanted: (run: StartedRun) => boolean = () => true,
 ) {
   const finished = runs.filter(runFinished);
   const news = seen
     ? finished.filter((run) => {
-        if (seen.has(runKey(run))) return false;
+        if (seen.has(runKey(run)) || !wanted(run)) return false;
         if (run.conclusion === 'success') return run.event !== 'schedule';
         return FAILED.includes(run.conclusion ?? '') && !reported(run);
       })

@@ -1,5 +1,14 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { CircleX, Copy, ExternalLink, Play, RotateCw, ScrollText } from 'lucide-react';
+import {
+  Bell,
+  BellOff,
+  CircleX,
+  Copy,
+  ExternalLink,
+  Play,
+  RotateCw,
+  ScrollText,
+} from 'lucide-react';
 import { useGrowth } from '../hooks/useFold';
 import { api } from '../api';
 import type { GitHubRemote } from '../github';
@@ -13,6 +22,7 @@ import {
   type WorkflowJob,
   type WorkflowRun,
 } from '../issues';
+import { isMuted, toggleMute, useMutedWorkflows } from '../mutes';
 import { errorMessage } from '../types';
 import { CheckIcon } from './CheckIcon';
 import { DateText } from './DateText';
@@ -244,6 +254,7 @@ function RunDetail({
   useGrowth(`${!!jobs || !!error}`);
   const [busy, setBusy] = useState('');
   const [log, setLog] = useState<WorkflowJob | null>(null);
+  const mutes = useMutedWorkflows();
   const toast = useToast();
   const { owner, repo } = remote;
   useEffect(() => {
@@ -277,6 +288,8 @@ function RunDetail({
 
   const finished = run.status === 'completed';
   const failed = progressState(run) === 'failure';
+  const workflow = run.name && { repo: `${owner}/${repo}`, workflow: run.name };
+  const muted = !!workflow && isMuted(mutes, workflow);
   return (
     <div className="pr-detail" aria-label={`Workflow run ${run.run_number}`}>
       <div className="section-heading">
@@ -337,55 +350,75 @@ function RunDetail({
           Showing the first {jobs.length} jobs. Open the run on GitHub for the rest.
         </p>
       )}
-      <div className="button-row pr-actions">
-        {finished && failed && (
-          <button
-            className="tint-amber"
-            disabled={!!busy}
-            onClick={() =>
-              void send(
-                'failed',
-                { action: 'rerun_failed', run: run.id },
-                'Re-running the failed jobs.',
-              )
-            }
-          >
-            {busy === 'failed' ? <Spinner size={13} /> : <RotateCw size={13} />} Re-run failed jobs
-          </button>
-        )}
-        {finished ? (
+      <div className="button-row pr-actions run-actions">
+        {/* What changes the run, then what is always there, so each keeps its place. */}
+        <div>
+          {finished && failed && (
+            <button
+              className="tint-amber"
+              disabled={!!busy}
+              onClick={() =>
+                void send(
+                  'failed',
+                  { action: 'rerun_failed', run: run.id },
+                  'Re-running the failed jobs.',
+                )
+              }
+            >
+              {busy === 'failed' ? <Spinner size={13} /> : <RotateCw size={13} />} Re-run failed
+              jobs
+            </button>
+          )}
+          {finished ? (
+            <button
+              className="tint-amber"
+              disabled={!!busy}
+              onClick={() =>
+                void send('all', { action: 'rerun', run: run.id }, 'Re-running all jobs.')
+              }
+            >
+              {busy === 'all' ? <Spinner size={13} /> : <RotateCw size={13} />} Re-run all jobs
+            </button>
+          ) : (
+            <button
+              className="tint-red"
+              disabled={!!busy}
+              onClick={() =>
+                void send(
+                  'cancel',
+                  { action: 'cancel', run: run.id },
+                  'Asked GitHub to cancel the run.',
+                )
+              }
+            >
+              {busy === 'cancel' ? <Spinner size={13} /> : <CircleX size={13} />} Cancel run
+            </button>
+          )}
+        </div>
+        <div>
+          {workflow && (
+            <button
+              className="tint-accent"
+              data-tooltip={
+                muted
+                  ? `Notify me again when ${run.name} finishes`
+                  : `Stop notifying me when ${run.name} finishes in this repository`
+              }
+              onClick={() => toggleMute(workflow)}
+            >
+              {muted ? <Bell size={13} /> : <BellOff size={13} />}{' '}
+              {muted ? 'Unmute workflow' : 'Mute workflow'}
+            </button>
+          )}
           <button
             className="tint-accent"
-            disabled={!!busy}
             onClick={() =>
-              void send('all', { action: 'rerun', run: run.id }, 'Re-running all jobs.')
+              void api.openUrl(run.html_url).catch((error) => onError(errorMessage(error)))
             }
           >
-            {busy === 'all' ? <Spinner size={13} /> : <RotateCw size={13} />} Re-run all jobs
+            <ExternalLink size={13} /> Open on GitHub
           </button>
-        ) : (
-          <button
-            className="tint-red"
-            disabled={!!busy}
-            onClick={() =>
-              void send(
-                'cancel',
-                { action: 'cancel', run: run.id },
-                'Asked GitHub to cancel the run.',
-              )
-            }
-          >
-            {busy === 'cancel' ? <Spinner size={13} /> : <CircleX size={13} />} Cancel run
-          </button>
-        )}
-        <button
-          className="tint-accent"
-          onClick={() =>
-            void api.openUrl(run.html_url).catch((error) => onError(errorMessage(error)))
-          }
-        >
-          <ExternalLink size={13} /> Open on GitHub
-        </button>
+        </div>
       </div>
       {log && <JobLogDialog remote={remote} job={log} onClose={() => setLog(null)} />}
     </div>

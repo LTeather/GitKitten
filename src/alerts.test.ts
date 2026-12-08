@@ -67,6 +67,21 @@ describe('finished workflow runs', () => {
     expect(look(none, [run(1, 'failure', { event: 'schedule' })]).notices).toHaveLength(1);
     expect(look(none, [run(1, 'failure', { pulls: [7] })], () => true).notices).toEqual([]);
   });
+  it('remembers unwanted results without reporting them', () => {
+    const runs = [run(1, 'failure', { name: 'Nightly' }), run(2, 'failure')];
+    const result = finishedRuns(
+      'kitten/cat',
+      new Set(),
+      runs,
+      undefined,
+      ({ name }) => name !== 'Nightly',
+    );
+    expect(result.notices.map((notice) => notice.title)).toEqual(['CI failed']);
+    // Its pull request's failed checks are still news.
+    expect(result.failed.map(({ id }) => id)).toEqual([2]);
+    // Unmuting does not announce old runs.
+    expect(look(result.seen, runs).notices).toEqual([]);
+  });
   it('summarises many at once', () => {
     const runs = [run(1, 'success'), run(2, 'success'), run(3, 'success'), run(4, 'timed_out')];
     expect(look(new Set(), runs).notices).toEqual([

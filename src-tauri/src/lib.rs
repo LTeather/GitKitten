@@ -69,6 +69,11 @@ pub struct Settings {
     notify_checks: bool,
     #[serde(default = "default_notifications")]
     notify_actions: bool,
+    /// Which results of finished actions are announced.
+    #[serde(default = "default_notifications")]
+    notify_action_successes: bool,
+    #[serde(default = "default_notifications")]
+    notify_action_failures: bool,
 }
 fn default_notifications() -> bool {
     true
@@ -993,6 +998,8 @@ pub fn run() {
                     notify_reviews: default_notifications(),
                     notify_checks: default_notifications(),
                     notify_actions: default_notifications(),
+                    notify_action_successes: default_notifications(),
+                    notify_action_failures: default_notifications(),
                     ..Default::default()
                 });
             settings.accent_color = normalize_accent(&settings.accent_color);
@@ -1116,6 +1123,7 @@ mod appearance_tests {
         assert_eq!(settings.recent_repositories, vec!["/repo"]);
         assert!(settings.notifications && settings.notify_reviews);
         assert!(settings.notify_checks && settings.notify_actions);
+        assert!(settings.notify_action_successes && settings.notify_action_failures);
     }
     #[test]
     fn confirmed_links_must_be_plain_web_addresses() {

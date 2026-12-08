@@ -140,6 +140,37 @@ test('follows a running workflow until it finishes', async ({ page }) => {
   expect(await requests()).toBe(before);
 });
 
+test('run buttons keep their places and colours in every state', async ({ page }) => {
+  await openTab(page, 'Actions');
+  await page.getByRole('button', { name: 'Open gate B7' }).click();
+  const actions = page.locator('.run-actions');
+  const place = async (name: string) => {
+    const button = actions.getByRole('button', { name, exact: true });
+    await expect(button).toHaveClass('tint-accent');
+    const outer = (await actions.boundingBox())!;
+    const box = (await button.boundingBox())!;
+    return [box.x - outer.x, box.y - outer.y, box.width].map(Math.round);
+  };
+  const places = async () => [await place('Mute workflow'), await place('Open on GitHub')];
+  await expect(actions.getByRole('button', { name: /^Re-run/ })).toHaveCount(2);
+  await actions.screenshot({ path: 'test-results/run-actions-failed.png', animations: 'disabled' });
+  const failed = await places();
+  for (const [status, conclusion, name, tint] of [
+    ['completed', 'success', 'Re-run all jobs', 'tint-amber'],
+    ['in_progress', null, 'Cancel run', 'tint-red'],
+  ]) {
+    await page.evaluate((change) => Object.assign((window as any).__gitkittenTest.run, change), {
+      status,
+      conclusion,
+    });
+    await page.getByRole('button', { name: 'Refresh GitHub' }).click();
+    await expect(actions.getByRole('button')).toHaveCount(3);
+    await expect(actions.getByRole('button', { name: name! })).toHaveClass(tint!);
+    await actions.screenshot({ path: `test-results/run-actions-${status}.png` });
+    expect(await places()).toEqual(failed);
+  }
+});
+
 test('the sandbox simulates issues and workflow runs', async ({ page }) => {
   await page.goto('/');
   await page.getByRole('button', { name: 'Sign in with GitHub', exact: true }).click();

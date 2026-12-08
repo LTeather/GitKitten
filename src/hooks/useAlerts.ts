@@ -2,6 +2,7 @@ import { useEffect, useRef } from 'react';
 import { finishedRuns, loadSeen, newAlerts, runFinished, saveSeen, type Notice } from '../alerts';
 import { api } from '../api';
 import type { GitHubRemote } from '../github';
+import { isMuted, mutedWorkflows } from '../mutes';
 import type { Settings, Snapshot } from '../types';
 
 const FIRST_CHECK = 15_000;
@@ -20,10 +21,15 @@ const MAX_PROJECTS = 10;
 /** The kinds of notification that are turned on. */
 export function alertKinds(settings: Settings) {
   const on = settings.notifications !== false;
+  const actions = on && settings.notifyActions !== false;
+  const successes = actions && settings.notifyActionSuccesses !== false;
+  const failures = actions && settings.notifyActionFailures !== false;
   return {
     reviews: on && settings.notifyReviews !== false,
     checks: on && settings.notifyChecks !== false,
-    actions: on && settings.notifyActions !== false,
+    actions: successes || failures,
+    successes,
+    failures,
   };
 }
 
@@ -110,8 +116,15 @@ export function useAlerts({
       const found = await api.githubStartedRuns(remote.owner, remote.repo, login);
       if (stopped) return false;
       const keys = (numbers: number[]) => numbers.map((number) => `${repo}#${number}`);
-      const result = finishedRuns(repo, seen.get(repo), found, (run) =>
-        keys(run.pulls).some((key) => failing.current.has(key)),
+      const { kinds } = latest.current;
+      const result = finishedRuns(
+        repo,
+        seen.get(repo),
+        found,
+        (run) => keys(run.pulls).some((key) => failing.current.has(key)),
+        (run) =>
+          (run.conclusion === 'success' ? kinds.successes : kinds.failures) &&
+          !isMuted(mutedWorkflows(), { repo, workflow: run.name }),
       );
       seen.set(repo, result.seen);
       for (const run of result.failed) for (const key of keys(run.pulls)) failing.current.add(key);

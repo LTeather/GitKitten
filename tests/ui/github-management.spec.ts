@@ -249,6 +249,63 @@ test('notifies when an action succeeds or fails, soon after it finishes', async 
   await expect.poll(asked).toBe(before + 1);
 });
 
+test('mutes a workflow and one kind of result', async ({ page }) => {
+  await page.clock.install();
+  await page.addInitScript(() => (document.hasFocus = () => false));
+  const run = (id: number, name: string, conclusion: string | null) => ({
+    id,
+    attempt: 1,
+    name,
+    title: 'Open the gates',
+    branch: 'main',
+    event: 'push',
+    status: conclusion ? 'completed' : 'in_progress',
+    conclusion,
+    pulls: [],
+  });
+  await openWorkspace(page, { startedRuns: [run(1, 'CI', null)] });
+  await page.getByRole('tab', { name: 'Repository', exact: true }).click();
+  await page.getByRole('button', { name: 'Pull requests', exact: true }).click();
+  await page.locator('.github-panel').getByRole('button', { name: 'Actions', exact: true }).click();
+  await page.getByRole('button', { name: 'Open gate B7' }).click();
+  const detail = page.getByLabel('Workflow run 41');
+  await detail.getByRole('button', { name: 'Mute workflow', exact: true }).click();
+  await expect(detail.getByRole('button', { name: 'Unmute workflow' })).toBeVisible();
+  await page.clock.runFor(1_000);
+  await page.screenshot({ path: 'test-results/mute-workflow.png' });
+
+  await page.getByRole('button', { name: 'Account menu', exact: true }).click();
+  await page.getByRole('menuitem', { name: 'Settings', exact: true }).click();
+  await page.getByRole('heading', { name: 'Notifications' }).click();
+  const successes = page.getByRole('switch', { name: 'Successful actions' });
+  await successes.click();
+  await expect(successes).not.toBeChecked();
+  await page.clock.runFor(16_000);
+  const unmute = page.getByRole('button', { name: 'Unmute CI in kitten/cat' });
+  await unmute.scrollIntoViewIfNeeded();
+  await page.screenshot({ path: 'test-results/muted-workflows.png' });
+
+  const finish = (runs: unknown[]) =>
+    page.evaluate((runs) => ((window as any).__gitkittenTest.startedRuns = runs), runs);
+  const titles = async () =>
+    (await state(page, 'notices')).map((notice: { title: string }) => notice.title);
+  const first = [run(1, 'CI', 'failure'), run(2, 'Release', 'failure'), run(3, 'Docs', 'success')];
+  await finish(first);
+  await page.clock.runFor(61_000);
+  await expect.poll(titles).toEqual(['Release failed']);
+
+  // Unmuted, only later runs are announced.
+  await unmute.click();
+  await expect(unmute).toBeHidden();
+  await finish([...first, run(4, 'CI', 'failure')]);
+  await page.clock.runFor(61_000);
+  await expect.poll(titles).toEqual(['Release failed', 'CI failed']);
+
+  const actions = page.getByRole('switch', { name: 'Finished actions' });
+  await actions.click();
+  await expect(page.getByRole('switch', { name: 'Failed actions' })).toBeDisabled();
+});
+
 test('notification settings sit below appearance and turn each kind off', async ({ page }) => {
   await page.clock.install();
   await page.addInitScript(() => (document.hasFocus = () => false));

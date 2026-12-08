@@ -443,6 +443,13 @@ when it is in front and on your desktop otherwise. GitKitten asks GitHub about o
 minute, every 15 seconds while one of your runs is under way, and every five minutes
 for recent projects that are not open. It must be running to notify you.
 
+Under **Finished actions**, **Successful actions** and **Failed actions** choose which
+results you hear about. To silence one workflow in one repository, open any of its runs
+in the **Actions** tab and choose **Mute workflow**. Settings lists muted workflows, and
+**Unmute** brings them back. Mutes are kept on this device and change nothing on GitHub.
+**Failed checks** covers a pull request's checks as a whole, so it can still report one
+whose muted workflow failed.
+
 The master **Show notifications** switch disables all three kinds. The first check
 records existing items without notifying you about old activity; bursts may be
 grouped, and a failed PR check is not repeated as another failed-run alert. Workflow

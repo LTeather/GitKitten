@@ -106,3 +106,7 @@ deduplicated, and bursts are grouped. Notices appear in-app while focused and us
 the native notification bridge otherwise. Native title/body text is capped at 200
 characters each. Notifications require the app to be running and obey the Settings
 switches; they are separate from the open Actions tab's ten-second refresh loop.
+Muted workflows (`src/mutes.ts`) are matched by repository and workflow name. Their
+runs, and results that are turned off, are still recorded as seen, so unmuting does not
+announce old runs. They are left out of the pull-request deduplication, because search
+results do not say which workflow failed.

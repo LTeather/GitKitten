@@ -3320,6 +3320,18 @@ span.line-toggle {
 .pr-actions button:last-child:nth-child(odd) {
   grid-column: 1 / -1;
 }
+/* A workflow run's two rows: a button alone in its row fills it. */
+.run-actions {
+  grid-template-columns: minmax(0, 1fr);
+}
+.run-actions > div {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.run-actions button {
+  flex: 1 1 130px;
+}
 
 .app-tooltip {
   position: fixed;
@@ -4803,6 +4815,39 @@ button.blame-commit:hover {
   margin-top: 3px;
   font-size: 11px;
   color: var(--tone-8f9fb8);
+}
+.settings-body label.notification-row.nested {
+  padding-left: 16px;
+}
+.muted-workflows {
+  padding: 7px 0;
+  color: var(--tone-d4ddeb);
+}
+.muted-workflows small {
+  font-size: 11px;
+  color: var(--tone-8f9fb8);
+}
+.muted-workflows ul {
+  max-height: 220px;
+  margin: 0;
+  padding: 0;
+  overflow-y: auto;
+  list-style: none;
+}
+.muted-workflows li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 20px;
+  padding: 4px 0;
+  font-size: 12px;
+}
+.muted-workflows li > span {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.muted-workflows li button {
+  flex-shrink: 0;
 }
 .settings-body input.switch {
   position: relative;

@@ -97,6 +97,7 @@ branch exploration; preserve that direction and GitKitten's own branding.
 | `src/components/FolderDrop.tsx`                                                      | Opening a folder dropped on the window                                 |
 | `src/markdown.ts`, `src/components/Markdown.tsx`                                     | GitHub Markdown as React elements, and its link rules                  |
 | `src/alerts.ts`, `src/hooks/useAlerts.ts`                                            | Review, check and workflow-run notifications                           |
+| `src/mutes.ts`                                                                       | Workflows whose notifications are muted, stored on this device         |
 | `src/components/ToggleList.tsx`, `src/hooks/useRepositoryNames.ts`                   | Reviewer, label and assignee editing                                   |
 | `src/workflowInputs.ts`, `src/components/RunWorkflow.tsx`                            | Starting workflows with `workflow_dispatch` inputs                     |
 | `src-tauri/src/open_requests.rs`, `src/openRequests.ts`                              | Folders and links opened from outside, single running copy             |

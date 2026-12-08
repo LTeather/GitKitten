@@ -24,6 +24,9 @@ export interface Settings extends Appearance {
   notifyReviews?: boolean;
   notifyChecks?: boolean;
   notifyActions?: boolean;
+  /** Which results of finished actions are announced. */
+  notifyActionSuccesses?: boolean;
+  notifyActionFailures?: boolean;
 }
 
 export interface GitHubAccount {
