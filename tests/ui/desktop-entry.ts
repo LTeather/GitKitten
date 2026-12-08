@@ -442,7 +442,9 @@ mockIPC(
           }));
         return state.mode === 'unborn-head' ? [] : demoCommits;
       case 'commit_github':
+        if (state.mode === 'unpublished-commit') throw { message: 'Not found' };
         return {
+          login: state.profileAvatar ? null : 'kitten-developer',
           avatarUrl: state.profileAvatar ? null : 'https://avatars.githubusercontent.com/u/123?v=4',
           verified: state.mode === 'verified-commit',
         };

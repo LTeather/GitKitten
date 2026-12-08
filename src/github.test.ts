@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  accountLogin,
   branchPlaces,
   checkRuns,
   commentThreads,
@@ -193,4 +194,20 @@ describe('branches left by a merged pull request', () => {
     );
     expect(branchPlaces(['refs/heads/a', 'refs/heads/pr/7'])).toBe('a and pr/7 here');
   });
+});
+
+it('recognises an author without asking GitHub', () => {
+  const own = { login: 'cat', avatarUrl: 'https://avatars.githubusercontent.com/u/1?v=4' };
+  const enterprise = {
+    owner: 'a',
+    repo: 'b',
+    remote: 'origin',
+    webUrl: 'https://git.example.com/a/b',
+  };
+  const picture = 'https://avatars.githubusercontent.com/u/1?s=64&v=4';
+  expect(accountLogin('7+ada-l@users.noreply.github.com', null, own, null)).toBe('ada-l');
+  expect(accountLogin('7+ada-l@users.noreply.github.com', null, own, enterprise)).toBeNull();
+  expect(accountLogin('ada@users.noreply.git.example.com', null, own, enterprise)).toBe('ada');
+  expect(accountLogin('me@example.com', picture, own, null)).toBe('cat');
+  expect(accountLogin('me@example.com', null, { login: 'cat', avatarUrl: null }, null)).toBeNull();
 });

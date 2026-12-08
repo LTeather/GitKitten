@@ -1097,12 +1097,18 @@ fn created_repository(value: &Value) -> Result<CreatedRepository> {
 #[derive(Debug, Serialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct CommitGitHub {
+    /// The author's account, when GitHub links the commit to one.
+    login: Option<String>,
     avatar_url: Option<String>,
     verified: bool,
 }
 
 fn commit_github_info(commit: &Value) -> CommitGitHub {
     CommitGitHub {
+        login: commit["author"]["login"]
+            .as_str()
+            .filter(|login| valid_component(login))
+            .map(str::to_owned),
         avatar_url: commit["author"]["avatar_url"]
             .as_str()
             .filter(|url| is_avatar_url(url))
@@ -1995,23 +2001,25 @@ mod tests {
     #[test]
     fn commit_info_reads_avatar_and_verification() {
         let verified = serde_json::json!({
-            "author": {"avatar_url": "https://avatars.githubusercontent.com/u/1?v=4"},
+            "author": {"login": "cat", "avatar_url": "https://avatars.githubusercontent.com/u/1?v=4"},
             "commit": {"verification": {"verified": true, "reason": "valid"}}
         });
         assert_eq!(
             commit_github_info(&verified),
             CommitGitHub {
+                login: Some("cat".into()),
                 avatar_url: Some("https://avatars.githubusercontent.com/u/1?v=4".into()),
                 verified: true
             }
         );
         let unsigned = serde_json::json!({
-            "author": {"avatar_url": "https://evil.example/a.png"},
+            "author": {"login": "../evil", "avatar_url": "https://evil.example/a.png"},
             "commit": {"verification": {"verified": false, "reason": "unsigned"}}
         });
         assert_eq!(
             commit_github_info(&unsigned),
             CommitGitHub {
+                login: None,
                 avatar_url: None,
                 verified: false
             }

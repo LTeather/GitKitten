@@ -47,6 +47,7 @@ interface Props {
   synced?: number;
   onOpen: () => Promise<void>;
   onClone: () => void;
+  onNew: () => void;
   /** Open the dialog that groups repositories into workspaces. */
   onWorkspaces?: () => void;
   /** Named groups of repositories, listed as sections of the repository menu. */
@@ -97,6 +98,7 @@ export function RepositoryToolbar({
   path,
   onOpen,
   onClone,
+  onNew,
   onWorkspaces,
   workspaces = [],
   onRecent,
@@ -333,6 +335,7 @@ export function RepositoryToolbar({
         <div className="menu-popover" ref={list}>
           <button onClick={() => void onOpen()}>Open repository…</button>
           <button onClick={onClone}>Clone repository…</button>
+          <button onClick={onNew}>New repository…</button>
           {onWorkspaces && <button onClick={onWorkspaces}>Workspaces…</button>}
           {groups.map((group) => (
             <div key={group.key} className="repository-group" role="group" aria-label={group.label}>

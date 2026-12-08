@@ -1495,6 +1495,7 @@ export default function App() {
                 path={repo.path}
                 onOpen={chooseRepository}
                 onClone={() => clone()}
+                onNew={initializeRepository}
                 workspaces={workspaceLayout.workspaces}
                 onWorkspaces={() => setWorkspacesOpen(true)}
                 onRecent={openRepository}
@@ -1654,6 +1655,7 @@ export default function App() {
                           path={repo.path}
                           commit={selectedCommit}
                           authorAvatar={avatarFor(selectedCommit)}
+                          account={auth.account}
                           details={details}
                           onFile={setFile}
                           onClose={() => setSelected(null)}

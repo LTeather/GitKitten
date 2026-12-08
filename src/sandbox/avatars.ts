@@ -11,6 +11,10 @@ export function sampleAvatar(identity: string): string | null {
   return person ? `/sandbox/avatars/${person.login}.webp` : null;
 }
 
+/** The account that uses this commit email. */
+export const sampleLogin = (email: string) =>
+  people.find((person) => person.email === email.toLowerCase())?.login ?? null;
+
 export function sampleUser(login: string) {
   return { login, avatar_url: sampleAvatar(login) };
 }

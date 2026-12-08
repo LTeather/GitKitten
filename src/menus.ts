@@ -1,6 +1,8 @@
 // Right-click menus for branches, tags and commits. Items are plain data so
 // the rules (what is offered, and why something is unavailable) are testable.
 import type { MenuItem } from './components/ContextMenu';
+import type { GitHubRemote } from './github';
+import { repositoryUrl } from './markdown';
 import {
   isConflicted,
   shortRef,
@@ -589,5 +591,36 @@ export function pickedMenu(
     },
     'separator',
     { label: 'Clear selection', onSelect: clear },
+  ];
+}
+
+/** Right-clicking a commit's author. `login` is their GitHub account, when known. */
+export function authorMenu(
+  commit: Commit,
+  remote: GitHubRemote | null,
+  login: string | null,
+  actions: { copy: (text: string, what: string) => void; openUrl: (url: string) => void },
+): MenuItem[] {
+  const repository = remote ? repositoryUrl(remote) : '';
+  const unknown = !remote
+    ? 'This repository is not on GitHub.'
+    : !login && 'No GitHub account was found for this author.';
+  return [
+    {
+      label: 'View profile on GitHub',
+      disabled: unknown,
+      onSelect: () => actions.openUrl(`${new URL(repository).origin}/${login}`),
+    },
+    {
+      label: 'View their commits on GitHub',
+      disabled: unknown,
+      onSelect: () => actions.openUrl(`${repository}/commits?author=${encodeURIComponent(login!)}`),
+    },
+    'separator',
+    { label: 'Copy name', onSelect: () => actions.copy(commit.author, 'name') },
+    { label: 'Copy email', onSelect: () => actions.copy(commit.email, 'email') },
+    ...(login
+      ? [{ label: 'Copy GitHub username', onSelect: () => actions.copy(login, 'username') }]
+      : []),
   ];
 }

@@ -99,3 +99,14 @@ test('clone list groups owners across pages and filters by owner or repository',
   await expect(page.getByRole('tooltip')).toHaveText('Public repository');
   await page.screenshot({ path: 'test-results/clone-owner-groups.png' });
 });
+
+test('the repository menu starts a new repository', async ({ page }) => {
+  await openWorkspace(page);
+  await page.locator('.repo-picker > summary').click();
+  await page.locator('.repo-picker .menu-popover').screenshot({
+    path: 'test-results/repository-menu.png',
+  });
+  await page.getByRole('button', { name: 'New repository…', exact: true }).click();
+  await expect(page.getByRole('dialog', { name: 'New repository' })).toBeVisible();
+  await expect(page.locator('.repo-picker')).not.toHaveAttribute('open');
+});

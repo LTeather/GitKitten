@@ -89,6 +89,10 @@ const formatSize = (bytes: number) => `${(bytes / 1024 / 1024).toFixed(0)} MB`;
 const SUMMARY_HINT = 50;
 const SUMMARY_LIMIT = 72;
 
+/** Whether a click in a file's row was on a control with its own action. */
+const onRowControl = (target: EventTarget) =>
+  target instanceof Element && !!target.closest('input, button:not(.change-file)');
+
 export function ChangesPanel({
   snapshot,
   selection,
@@ -265,6 +269,18 @@ ${description.trimEnd()}`
           <div
             className={`change-item ${selectedPath === file.path ? 'active' : ''} ${highlighted.has(file.path) ? 'row-selected' : ''}`}
             key={file.path}
+            // The whole row opens the file, apart from its checkbox and conflict buttons.
+            onClick={(event) => {
+              if (onRowControl(event.target)) return;
+              clickRow(file, event.shiftKey, event.ctrlKey || event.metaKey);
+              // The arrow keys carry on from the file, wherever its row was clicked.
+              event.currentTarget
+                .querySelector<HTMLElement>('.change-file')
+                ?.focus({ preventScroll: true });
+            }}
+            onDoubleClick={(event) => {
+              if (!onRowControl(event.target)) openRow(file);
+            }}
             onContextMenu={(event) => {
               const chosen = highlighted.has(file.path)
                 ? snapshot.files.filter((change) => highlighted.has(change.path))
@@ -444,8 +460,6 @@ ${description.trimEnd()}`
                 file.originalPath ? `${file.originalPath} → ${file.path}` : file.path,
               )}
               aria-pressed={highlighted.has(file.path)}
-              onClick={(event) => clickRow(file, event.shiftKey, event.ctrlKey || event.metaKey)}
-              onDoubleClick={() => openRow(file)}
               onKeyDown={(event) => {
                 // Alt with the arrows steps through changes and files.
                 if (event.altKey) return;

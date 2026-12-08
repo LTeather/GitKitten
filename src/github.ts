@@ -317,6 +317,23 @@ export function mergeBlocker(pr: PullRequest): string | null {
   return null;
 }
 
+/**
+ * A commit author's account without asking GitHub, as for unpublished commits: from
+ * GitHub's private email, or the user's own when the picture is theirs.
+ */
+export function accountLogin(
+  email: string,
+  avatar: string | null | undefined,
+  own: { login: string; avatarUrl: string | null } | null | undefined,
+  remote: GitHubRemote | null,
+): string | null {
+  const host = new URL(remote?.webUrl ?? 'https://github.com').hostname;
+  const [, login, server] = /^(?:\d+\+)?([\w-]+)@users\.noreply\.(.+)$/i.exec(email) ?? [];
+  if (login && server.toLowerCase() === host) return login;
+  const picture = (url?: string | null) => url?.split('?')[0];
+  return own && avatar && picture(avatar) === picture(own.avatarUrl) ? own.login : null;
+}
+
 /** Pictures by login, of the people GitHub sent one for. */
 export const avatarsOf = (people?: { login?: string; avatar_url?: string | null }[] | null) =>
   Object.fromEntries(

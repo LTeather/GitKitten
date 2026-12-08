@@ -1062,6 +1062,13 @@ summary::-webkit-details-marker {
   background: var(--tone-324959);
   color: var(--tone-a9c3d4);
 }
+.author-person {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  border-radius: 6px;
+}
 .author-card strong {
   font-size: 11px;
 }
@@ -2240,6 +2247,13 @@ input[type='checkbox']:disabled {
   content-visibility: auto;
   contain-intrinsic-height: auto 33px;
 }
+/* The whole row opens the file, so it lights up as one. */
+.change-item:hover:not(.active, .row-selected) {
+  background: var(--hover-0c);
+}
+.change-file:hover:not(:disabled) {
+  background: none;
+}
 .change-item.active {
   background: color-mix(in srgb, var(--accent) 18%, var(--surface));
   border-left-color: var(--accent);
@@ -2887,6 +2901,7 @@ input[type='checkbox']:disabled {
 }
 .change-item {
   position: relative;
+  cursor: pointer;
   padding-right: 14px;
 }
 .change-status {

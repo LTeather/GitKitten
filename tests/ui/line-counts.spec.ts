@@ -32,3 +32,30 @@ test('changed files, commit details and the diff header show lines changed', asy
     clip: { x: 240, y: 550, width: 300, height: 50 },
   });
 });
+
+test('the whole row of a changed file opens it, apart from its checkbox', async ({ page }) => {
+  await openWorkspace(page);
+  const row = (name: string) => page.locator('.change-item', { hasText: name });
+  const board = row('FlightBoard.tsx');
+  const readme = row('README.md');
+  // The row lights up as one, wherever the pointer is on it.
+  const clear = 'rgba(0, 0, 0, 0)';
+  for (const part of ['.line-counts', '.change-file']) {
+    await board.locator(part).hover();
+    await expect(board).not.toHaveCSS('background-color', clear);
+    await expect(board.locator('.change-file')).toHaveCSS('background-color', clear);
+  }
+  await page.locator('.changes-files').screenshot({ path: 'test-results/change-row-hover.png' });
+  await board.getByRole('checkbox').click();
+  await expect(board).not.toHaveClass(/active/);
+  await board.locator('.line-counts').click();
+  await expect(board).toHaveClass(/active/);
+  await expect(page.locator('.diff-heading')).toContainText('FlightBoard.tsx');
+  await readme.locator('.change-status').click();
+  await expect(readme).toHaveClass(/active/);
+  await expect(page.locator('.diff-heading')).toContainText('README.md');
+  await expect(readme.locator('.change-file')).toBeFocused();
+  // Ctrl-click adds to the selection from here too.
+  await board.locator('.line-counts').click({ modifiers: ['Control'] });
+  await expect(page.locator('.change-item.row-selected')).toHaveCount(2);
+});

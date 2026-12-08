@@ -2,7 +2,8 @@ import { DateText } from './DateText';
 import { CommitChecks } from './ChecksBadge';
 import { useEffect, useState, type MouseEvent } from 'react';
 import { api, type CommitGitHub } from '../api';
-import type { GitHubRemote } from '../github';
+import { accountLogin, type GitHubRemote } from '../github';
+import { authorMenu } from '../menus';
 import { GitCommitHorizontal, ShieldCheck, X } from 'lucide-react';
 import { FileStatusIcon } from './FileStatusIcon';
 import { LineCounts, totalLines } from './LineCounts';
@@ -12,6 +13,7 @@ import {
   type CommitDetails,
   type FileChange,
   type FileSelection,
+  type GitHubAccount,
 } from '../types';
 import { ContextMenu, useContextMenu } from './ContextMenu';
 import { inSandbox } from '../sandbox/flag';
@@ -25,6 +27,8 @@ interface Props {
   path: string;
   commit: Commit;
   authorAvatar?: string | null;
+  /** The signed-in account, to recognise the user's own unpublished commits. */
+  account?: GitHubAccount | null;
   details: CommitDetails | null;
   onFile: (file: FileSelection) => void;
   onClose: () => void;
@@ -44,6 +48,7 @@ export function CommitInspector({
   path,
   commit,
   authorAvatar,
+  account,
   details,
   onFile,
   onClose,
@@ -100,6 +105,7 @@ export function CommitInspector({
     if (inSandbox()) return onError?.('Opening files is available in the desktop app.');
     void api.fileAction(path, file, 'open').catch((error) => onError?.(errorMessage(error)));
   };
+  const [login, setLogin] = useState<string | null>(null);
   const [avatar, setAvatar] = useState<string | null>(null);
   const [remote, setRemote] = useState<GitHubRemote | null>(null);
   useEffect(() => {
@@ -116,6 +122,7 @@ export function CommitInspector({
   const [failed, setFailed] = useState(false);
   useEffect(() => {
     let current = true;
+    setLogin(null);
     setAvatar(null);
     setVerified(false);
     setFailed(false);
@@ -134,6 +141,7 @@ export function CommitInspector({
     void lookup
       .then((info) => {
         if (!current) return;
+        setLogin(info?.login ?? null);
         setAvatar(info?.avatarUrl ?? null);
         setVerified(!!info?.verified);
       })
@@ -146,6 +154,20 @@ export function CommitInspector({
   }, [path, commit.oid]);
   const description = details?.message.split('\n').slice(1).join('\n').trim();
   const shownAvatar = avatar ?? authorAvatar;
+  const openAuthorMenu = (event: MouseEvent<HTMLElement>) =>
+    menus.open(
+      event,
+      `Actions for ${commit.author}`,
+      authorMenu(
+        commit,
+        remote,
+        login ?? accountLogin(commit.email, authorAvatar, account, remote),
+        {
+          copy: onCopy,
+          openUrl: (url) => void api.openUrl(url).catch((error) => onError?.(errorMessage(error))),
+        },
+      ),
+    );
   return (
     <div className="commit-inspector">
       <div className="inspector-title">
@@ -170,33 +192,41 @@ export function CommitInspector({
       <div className="commit-info">
         <h2>{commit.subject}</h2>
         <CommitChecks remote={remote} sha={commit.oid} onError={onError}>
-          {shownAvatar && !failed ? (
-            <img
-              className="avatar"
-              src={shownAvatar}
-              alt={`${commit.author}'s GitHub avatar`}
-              referrerPolicy="no-referrer"
-              onError={() => setFailed(true)}
-            />
-          ) : (
-            <span className="avatar">{commit.author.slice(0, 1)}</span>
-          )}
-          <div>
-            <strong>
-              {commit.author}
-              {verified && (
-                <span
-                  className="verified-badge"
-                  data-tooltip="GitHub verified this commit's signature"
-                >
-                  <ShieldCheck size={11} aria-hidden="true" />
-                  Verified
-                </span>
-              )}
-            </strong>
-            <small>
-              <DateText value={commit.date} format={{ dateStyle: 'medium' }} />
-            </small>
+          <div
+            className="author-person"
+            role="group"
+            aria-label={`Author ${commit.author}`}
+            tabIndex={0}
+            onContextMenu={openAuthorMenu}
+          >
+            {shownAvatar && !failed ? (
+              <img
+                className="avatar"
+                src={shownAvatar}
+                alt={`${commit.author}'s GitHub avatar`}
+                referrerPolicy="no-referrer"
+                onError={() => setFailed(true)}
+              />
+            ) : (
+              <span className="avatar">{commit.author.slice(0, 1)}</span>
+            )}
+            <div>
+              <strong>
+                {commit.author}
+                {verified && (
+                  <span
+                    className="verified-badge"
+                    data-tooltip="GitHub verified this commit's signature"
+                  >
+                    <ShieldCheck size={11} aria-hidden="true" />
+                    Verified
+                  </span>
+                )}
+              </strong>
+              <small>
+                <DateText value={commit.date} format={{ dateStyle: 'medium' }} />
+              </small>
+            </div>
           </div>
         </CommitChecks>
         {description && <CommitDescription text={description} />}

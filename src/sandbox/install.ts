@@ -10,7 +10,7 @@ import type { Identity, Mutation, Settings, Signing, StarterFiles } from '../typ
 import { createSandbox, SAMPLE_PATH, TOOLS_PATH, viewer } from './seed';
 import { fail, SandboxRepo } from './repo';
 import { starterFiles } from './templates';
-import { sampleAvatar } from './avatars';
+import { sampleAvatar, sampleLogin } from './avatars';
 
 type Args = Record<string, unknown>;
 
@@ -343,10 +343,12 @@ export function installSandbox() {
           repo.checkoutPr(Number(args.number), head!);
           return;
         }
-        case 'commit_github':
+        case 'commit_github': {
           requireSignIn();
           github.repo(String(args.owner), String(args.repo));
-          return { avatarUrl: sampleAvatar(store.get(String(args.oid)).email), verified: false };
+          const { email } = store.get(String(args.oid));
+          return { login: sampleLogin(email), avatarUrl: sampleAvatar(email), verified: false };
+        }
         case 'author_avatars':
           requireSignIn();
           return github.authorAvatars(

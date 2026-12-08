@@ -48,10 +48,10 @@ For native prerequisites or a package built on your machine, use the
 
 ## Review and commit
 
-Open a repository after signing in, or choose **New repository** to start one. Pick a
-name and folder, and add a README, one of GitHub's `.gitignore` templates and a
-licence if you want them. Files already in the folder are kept, and the new ones wait
-in Changes for your first commit.
+Open a repository after signing in, or choose **New repository**, also in the
+repository menu, to start one. Pick a name and folder, and add a README, one of
+GitHub's `.gitignore` templates and a licence if you want them. Files already in the
+folder are kept, and the new ones wait in Changes for your first commit.
 
 The **Changes** tab lists modified files with status icons and line counts.
 Its header totals additions and deletions across all changed files, including
@@ -111,6 +111,9 @@ Files in a past commit have a menu too. **Restore this version…** puts the fil
 it was then, and **Restore deleted file…** brings back one the commit deleted. The
 version you have now goes to the Recycle Bin or Trash, and the result appears in
 **Changes** for you to commit.
+
+Right-click the author in the commit details to open their GitHub profile or their
+commits in this repository, or to copy their name, email or username.
 
 In **Blame**, right-click a line and choose **Blame before this change** to see who
 changed it earlier; the arrow goes back.

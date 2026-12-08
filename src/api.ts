@@ -44,6 +44,8 @@ const sortFiles = <T extends { files: { path: string }[] }>(value: T): T => ({
 });
 
 export interface CommitGitHub {
+  /** The author's account, when GitHub links the commit to one. */
+  login?: string | null;
   avatarUrl: string | null;
   verified: boolean;
 }
