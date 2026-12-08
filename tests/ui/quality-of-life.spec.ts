@@ -345,6 +345,7 @@ test('moves pinned repositories and branches', async ({ page }) => {
   await expect(repositories).toContainText('idle-airways');
   await rows.first().click({ button: 'right' });
   await page.getByRole('menuitem', { name: 'Move pin down' }).click();
+  await repositories.click();
   await expect(rows).toHaveText(['runway-tools', 'idle-airways']);
   await page.keyboard.press('Escape');
 
