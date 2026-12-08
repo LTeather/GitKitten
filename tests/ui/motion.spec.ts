@@ -107,7 +107,7 @@ test('filtering history does not highlight the commits it shows', async ({ page 
   });
   const rows = page.locator('.commit-row');
   const all = await rows.count();
-  await page.getByRole('tab', { name: 'Branches', exact: true }).click();
+  await page.getByRole('tab', { name: 'Repository', exact: true }).click();
   const branch = page.locator('.branch-row', { hasText: 'feature/flight-board' }).first();
   await branch.click();
   await expect.poll(() => rows.count()).not.toBe(all);
@@ -118,7 +118,7 @@ test('filtering history does not highlight the commits it shows', async ({ page 
 
 test('the tab highlight follows the active GitHub tab', async ({ page }) => {
   await openSample(page);
-  await page.getByRole('tab', { name: 'Branches', exact: true }).click();
+  await page.getByRole('tab', { name: 'Repository', exact: true }).click();
   await page.getByRole('button', { name: 'Pull requests', exact: true }).click();
   const bar = page.locator('.tab-bar');
   for (const name of ['Issues', 'Pull requests', 'Actions']) {
@@ -277,7 +277,7 @@ for (const [name, open] of Object.entries<(page: Page) => Promise<void>>({
     await expect(page.locator('.stash-dialog .loading-message')).toHaveCount(0);
   },
   'job log': async (page) => {
-    await page.getByRole('tab', { name: 'Branches', exact: true }).click();
+    await page.getByRole('tab', { name: 'Repository', exact: true }).click();
     await page.getByRole('button', { name: 'Pull requests', exact: true }).click();
     await page.locator('.tab-bar').getByRole('button', { name: 'Actions', exact: true }).click();
     await page.locator('.item-card', { hasText: 'Failed' }).locator('.pr-title').click();
@@ -317,7 +317,7 @@ for (const [name, open] of Object.entries<(page: Page) => Promise<void>>({
 test('sections unfold and fold away, and can be reversed part-way', async ({ page }) => {
   await page.emulateMedia({ reducedMotion: 'no-preference' });
   await openSample(page);
-  await page.getByRole('tab', { name: 'Branches', exact: true }).click();
+  await page.getByRole('tab', { name: 'Repository', exact: true }).click();
   const toggle = page.getByRole('button', { name: /^LOCAL/ });
   const body = page.locator('#sidebar-section-local');
   const full = (await body.boundingBox())!.height;

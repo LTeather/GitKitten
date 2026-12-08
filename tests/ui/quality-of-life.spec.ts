@@ -106,7 +106,7 @@ test('steps through changes and files from the keyboard, and between panels', as
 
   const tab = (name: string) => page.getByRole('tab', { name, exact: true });
   await page.keyboard.press('Control+3');
-  await expect(tab('Branches')).toHaveAttribute('aria-selected', 'true');
+  await expect(tab('Repository')).toHaveAttribute('aria-selected', 'true');
   await page.keyboard.press('Control+5');
   await expect(page.getByRole('heading', { name: 'GitHub', exact: true })).toBeVisible();
   await page.keyboard.press('Control+1');
@@ -132,7 +132,7 @@ test('cleans up merged branches, leaving risky ones unticked, and undoes it', as
   await page.getByLabel('Current branch', { exact: true }).click();
   await page.getByRole('option', { name: /^main/ }).click();
   await expect(page.locator('.branch-picker > summary')).toContainText('main');
-  await page.getByRole('tab', { name: 'Branches', exact: true }).click();
+  await page.getByRole('tab', { name: 'Repository', exact: true }).click();
   await page.getByRole('button', { name: 'Clean up branches' }).click();
   const dialog = page.getByRole('dialog', { name: 'Clean up branches' });
   const merged = dialog.getByRole('checkbox', { name: 'Delete old-idea' });
@@ -391,7 +391,7 @@ test('finishes up after merging a pull request', async ({ page }) => {
   await page.getByRole('dialog').getByRole('textbox').fill('Later');
   await page.getByRole('button', { name: 'Continue' }).click();
   await expect(page.getByRole('dialog')).toHaveCount(0);
-  await page.getByRole('tab', { name: 'Branches', exact: true }).click();
+  await page.getByRole('tab', { name: 'Repository', exact: true }).click();
   await page.getByRole('button', { name: 'Pull requests', exact: true }).click();
   await page.getByRole('button', { name: 'Light up the gates', exact: true }).click();
   const detail = page.getByLabel('Pull request #14');

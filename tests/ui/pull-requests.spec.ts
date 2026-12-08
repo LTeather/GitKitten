@@ -8,7 +8,7 @@ const writes = (page: Page) => page.evaluate(() => (window as any).__gitkittenTe
 
 async function openPulls(page: Page, options: Record<string, unknown> = {}) {
   await openWorkspace(page, options);
-  await page.getByRole('tab', { name: 'Branches', exact: true }).click();
+  await page.getByRole('tab', { name: 'Repository', exact: true }).click();
   await page.getByRole('button', { name: 'Pull requests', exact: true }).click();
   await expect(page.getByRole('button', { name: 'A better flight board' })).toBeVisible();
 }

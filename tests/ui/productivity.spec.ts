@@ -85,7 +85,7 @@ test('groups repositories into a workspace, opens tabs and fetches the group', a
 
 test('adds and removes a submodule and manages LFS patterns', async ({ page }) => {
   await openSample(page);
-  await page.getByRole('tab', { name: 'Branches', exact: true }).click();
+  await page.getByRole('tab', { name: 'Repository', exact: true }).click();
   await page.getByRole('button', { name: 'Worktrees & submodules' }).click();
   const dialog = page.getByRole('dialog', { name: 'Worktrees and submodules' });
   await dialog
@@ -109,7 +109,7 @@ test('adds and removes a submodule and manages LFS patterns', async ({ page }) =
 
 test('edits a three-way merge result and records the operation', async ({ page }) => {
   await openSample(page);
-  await page.getByRole('tab', { name: 'Branches', exact: true }).click();
+  await page.getByRole('tab', { name: 'Repository', exact: true }).click();
   await page
     .getByRole('button', { name: 'Stash changes including untracked files', exact: true })
     .click();
@@ -191,7 +191,7 @@ for (const theme of ['light', 'dark'] as const) {
     );
     await page.screenshot({ path: `test-results/productivity-workspace-${theme}.png` });
     await dialog.getByRole('button', { name: 'Close dialog' }).click();
-    await page.getByRole('tab', { name: 'Branches', exact: true }).click();
+    await page.getByRole('tab', { name: 'Repository', exact: true }).click();
     await page.getByRole('button', { name: 'Worktrees & submodules' }).click();
     const linked = page.getByRole('dialog', { name: 'Worktrees and submodules' });
     await linked

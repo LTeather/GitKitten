@@ -1563,7 +1563,7 @@ export default function App() {
                         aria-controls="branches-panel"
                         onClick={() => setSidebarTab('branches')}
                       >
-                        Branches
+                        Repository
                       </button>
                     </div>
                     <div
@@ -2011,7 +2011,7 @@ export default function App() {
                     <span>
                       <strong>Leave my changes on {snapshot.branch}</strong>
                       <small>
-                        Your work will be saved in a named stash. Apply it from Branches when you
+                        Your work will be saved in a named stash. Apply it from Repository when you
                         return.
                       </small>
                     </span>

@@ -25,7 +25,11 @@ export const paletteActions: Partial<Record<MenuAction, PaletteAction>> = {
   undo: { label: 'Undo last operation…', shortcut: 'undo', words: 'revert back' },
   changes: { label: 'Show changes', shortcut: 'changes', words: 'working files commit' },
   history: { label: 'Show history', shortcut: 'history', words: 'graph commits log' },
-  branches: { label: 'Show branches', shortcut: 'branches', words: 'tags stashes remotes' },
+  branches: {
+    label: 'Show repository',
+    shortcut: 'branches',
+    words: 'branches tags stashes remotes',
+  },
   pulls: { label: 'Show pull requests', shortcut: 'pulls', words: 'pr github' },
   issues: { label: 'Show issues', shortcut: 'issues', words: 'github' },
   actions: { label: 'Show workflow runs', shortcut: 'actions', words: 'github actions ci' },

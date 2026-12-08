@@ -168,7 +168,7 @@ test('the macOS menu bar runs actions, follows availability and owns its keys', 
   await expect(page.getByRole('dialog')).toHaveCount(1);
   await page.keyboard.press('Escape');
   await choose('branches');
-  await expect(page.getByRole('tab', { name: 'Branches' })).toHaveAttribute(
+  await expect(page.getByRole('tab', { name: 'Repository' })).toHaveAttribute(
     'aria-selected',
     'true',
   );

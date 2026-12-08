@@ -23,7 +23,7 @@ export const shortcuts = {
   undo: { key: 'z', label: 'Undo last operation', keys: 'Z' },
   changes: { key: '1', label: 'Show changes', keys: '1' },
   history: { key: '2', label: 'Show history', keys: '2' },
-  branches: { key: '3', label: 'Show branches', keys: '3' },
+  branches: { key: '3', label: 'Show repository', keys: '3' },
   pulls: { key: '4', label: 'Show pull requests', keys: '4' },
   issues: { key: '5', label: 'Show issues', keys: '5' },
   actions: { key: '6', label: 'Show workflow runs', keys: '6' },

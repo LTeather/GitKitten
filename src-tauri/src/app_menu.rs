@@ -32,7 +32,7 @@ const VIEW: &[Item] = &[
     LINE,
     ("changes", "Changes", "Cmd+1"),
     ("history", "History", "Cmd+2"),
-    ("branches", "Branches", "Cmd+3"),
+    ("branches", "Repository", "Cmd+3"),
     LINE,
     ("pulls", "Pull Requests", "Cmd+4"),
     ("issues", "Issues", "Cmd+5"),

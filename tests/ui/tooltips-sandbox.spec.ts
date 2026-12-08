@@ -20,7 +20,7 @@ test('tooltips across the app have no native title source', async ({ page }) => 
   await checkTooltip(page, page.locator('.commit-row time').first(), /\d{4}/);
   await checkTooltip(page, page.locator('.status-bar .demo-badge'), /simulated/);
   await checkTooltip(page, page.locator('.status-bar .status-item').first(), /Current branch/);
-  await page.getByRole('tab', { name: 'Branches', exact: true }).click();
+  await page.getByRole('tab', { name: 'Repository', exact: true }).click();
   await checkTooltip(
     page,
     page.getByRole('button', { name: 'New branch', exact: true }),

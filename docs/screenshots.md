@@ -30,12 +30,12 @@ The bundled kitten avatars should load from local sandbox assets.
 
 Capture workspace, diff and pull-request views before creating the merge conflict.
 
-| File in `docs/images/` | View                                                                                                                       | Viewport    |
-| ---------------------- | -------------------------------------------------------------------------------------------------------------------------- | ----------- |
-| `workspace.png`        | Changes, aggregate line counts, compact commit form, last-commit actions and labelled graph                                | 1600 × 1100 |
-| `split-diff.png`       | Select `src/components/FlightBoard.tsx`, then **Split diff**, showing hunk and line checkboxes                             | 1600 × 1100 |
-| `pull-request.png`     | Branches → Pull requests → **Light up the gates** (#14), with checks, reviewers, conversation and all review/merge actions | 1600 × 1450 |
-| `merge-editor.png`     | Three-way conflict editor with Base, Current, Incoming and editable resolved result                                        | 1920 × 1100 |
+| File in `docs/images/` | View                                                                                                                         | Viewport    |
+| ---------------------- | ---------------------------------------------------------------------------------------------------------------------------- | ----------- |
+| `workspace.png`        | Changes, aggregate line counts, compact commit form, last-commit actions and labelled graph                                  | 1600 × 1100 |
+| `split-diff.png`       | Select `src/components/FlightBoard.tsx`, then **Split diff**, showing hunk and line checkboxes                               | 1600 × 1100 |
+| `pull-request.png`     | Repository → Pull requests → **Light up the gates** (#14), with checks, reviewers, conversation and all review/merge actions | 1600 × 1450 |
+| `merge-editor.png`     | Three-way conflict editor with Base, Current, Incoming and editable resolved result                                          | 1920 × 1100 |
 
 For the pull request, widen the sidebar from its default 340 pixels to 560 pixels
 by dragging **Resize sidebar**. Keep Pull requests, Issues and Actions tabs and the
@@ -43,7 +43,7 @@ Open/Closed filter visible. Wait for checks, reviewer decisions and both convers
 items. Do not edit the PR or request reviewers to prepare it. Restore the sidebar
 to its default width before capturing the merge editor.
 
-For the merge editor, close GitHub, open **Branches**, stash all working changes
+For the merge editor, close GitHub, open **Repository**, stash all working changes
 with the message `Before merging`, then use the context menu to merge
 `feature/flight-board` into `main`. Open the conflicted
 `src/components/FlightBoard.tsx` and choose **Three-way view**. Leave the conflict

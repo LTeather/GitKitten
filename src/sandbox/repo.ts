@@ -1613,7 +1613,7 @@ ${commit.message.trimEnd()}
           if (!pulling) throw error;
           if (this.operation)
             fail(
-              `The pull stopped on conflicts. Resolve them in Changes and continue. Your changes are safe in the stash “${note}”; apply it from Branches afterwards.`,
+              `The pull stopped on conflicts. Resolve them in Changes and continue. Your changes are safe in the stash “${note}”; apply it from Repository afterwards.`,
               'changes_stashed',
             );
           // Nothing happened, so everything goes back as it was.

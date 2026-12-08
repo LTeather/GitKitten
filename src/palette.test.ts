@@ -19,7 +19,7 @@ it('describes every menu action except opening the palette itself', () => {
 it('matches every word, the best first, then initials and other words', () => {
   const items = [
     item('Undo last operation…'),
-    item('Show branches'),
+    item('Show repository', { words: 'branches' }),
     item('New branch…', { words: 'create' }),
     item('feature/new-menu', { kind: 'branch' }),
   ];

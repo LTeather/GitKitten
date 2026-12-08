@@ -35,7 +35,7 @@ test('bundled kitten avatars load for the sandbox account, commit authors and re
   await expect(
     page.locator('.graph-avatar[href="/sandbox/avatars/tabby-reviewer.webp"]').first(),
   ).toBeVisible();
-  await page.getByRole('tab', { name: 'Branches', exact: true }).click();
+  await page.getByRole('tab', { name: 'Repository', exact: true }).click();
   await page.getByRole('button', { name: 'Pull requests', exact: true }).click();
   await page.getByRole('button', { name: 'Light up the gates' }).click();
   const detail = page.getByLabel('Pull request #14');
@@ -70,7 +70,7 @@ test('commits one hunk of a file and keeps the other pending', async ({ page }) 
 
 test('stashes work, then resolves a merge conflict in the editor', async ({ page }) => {
   await openSample(page);
-  await page.getByRole('tab', { name: 'Branches', exact: true }).click();
+  await page.getByRole('tab', { name: 'Repository', exact: true }).click();
   await page
     .getByRole('button', { name: 'Stash changes including untracked files', exact: true })
     .click();
@@ -124,7 +124,7 @@ test('stashes or discards every change from the changed files header', async ({ 
 
 test('merges a branch chosen from the branch picker', async ({ page }) => {
   await openSample(page);
-  await page.getByRole('tab', { name: 'Branches', exact: true }).click();
+  await page.getByRole('tab', { name: 'Repository', exact: true }).click();
   await page
     .getByRole('button', { name: 'Stash changes including untracked files', exact: true })
     .click();
@@ -148,7 +148,7 @@ test('merges a branch chosen from the branch picker', async ({ page }) => {
 
 test('squash-merges a branch chosen with the merge method arrow', async ({ page }) => {
   await openSample(page);
-  await page.getByRole('tab', { name: 'Branches', exact: true }).click();
+  await page.getByRole('tab', { name: 'Repository', exact: true }).click();
   await page
     .getByRole('button', { name: 'Stash changes including untracked files', exact: true })
     .click();
@@ -180,7 +180,7 @@ test('squash-merges a branch chosen with the merge method arrow', async ({ page 
 
 test('a branch the current one already contains cannot be merged', async ({ page }) => {
   await openSample(page);
-  await page.getByRole('tab', { name: 'Branches', exact: true }).click();
+  await page.getByRole('tab', { name: 'Repository', exact: true }).click();
   await page
     .getByRole('button', { name: 'Stash changes including untracked files', exact: true })
     .click();
@@ -208,7 +208,7 @@ test('a branch the current one already contains cannot be merged', async ({ page
 
 test('reviews and squash-merges a pull request, then fetches it', async ({ page }) => {
   await openSample(page);
-  await page.getByRole('tab', { name: 'Branches', exact: true }).click();
+  await page.getByRole('tab', { name: 'Repository', exact: true }).click();
   await page.getByRole('button', { name: 'Pull requests', exact: true }).click();
   await page.getByRole('button', { name: 'Light up the gates' }).click();
   const detail = page.getByLabel('Pull request #14');
@@ -248,7 +248,7 @@ test('search preserves topology and keyboard selection', async ({ page }) => {
 
 test('commit menu actions change the simulated repository', async ({ page }) => {
   await openSample(page);
-  await page.getByRole('tab', { name: 'Branches', exact: true }).click();
+  await page.getByRole('tab', { name: 'Repository', exact: true }).click();
   await page
     .getByRole('button', { name: 'Stash changes including untracked files', exact: true })
     .click();
@@ -363,7 +363,7 @@ test('clones one of your repositories from the list into a chosen folder', async
 
 test('renaming a branch keeps it in the lists under its new name', async ({ page }) => {
   await openSample(page);
-  await page.getByRole('tab', { name: 'Branches', exact: true }).click();
+  await page.getByRole('tab', { name: 'Repository', exact: true }).click();
   await page
     .locator('.branch-row', { hasText: 'fix/passenger-routing' })
     .first()
@@ -412,7 +412,7 @@ test('amends the last commit message, then resets back to the pushed commit', as
 
 test('pushes a tag to origin and deletes it there', async ({ page }) => {
   await openSample(page);
-  await page.getByRole('tab', { name: 'Branches', exact: true }).click();
+  await page.getByRole('tab', { name: 'Repository', exact: true }).click();
   const tag = page.locator('.branch-row', { hasText: 'v0.8.0' }).first();
   await tag.click({ button: 'right' });
   await page.getByRole('menuitem', { name: 'Push tag to origin' }).click();
@@ -432,7 +432,7 @@ test('pushes a tag to origin and deletes it there', async ({ page }) => {
 
 test('adds, renames and removes a remote', async ({ page }) => {
   await openSample(page);
-  await page.getByRole('tab', { name: 'Branches', exact: true }).click();
+  await page.getByRole('tab', { name: 'Repository', exact: true }).click();
   await page.getByRole('button', { name: 'Manage remotes' }).click();
   const dialog = page.getByRole('dialog', { name: 'Remotes' });
   const list = dialog.getByRole('list', { name: 'Remotes' });

@@ -9,7 +9,7 @@ const pullRequests = async (page: Page) =>
 
 async function open(page: Page, item: 'Pull requests' | 'View issues', options = {}) {
   await openWorkspace(page, options);
-  await page.getByRole('tab', { name: 'Branches', exact: true }).click();
+  await page.getByRole('tab', { name: 'Repository', exact: true }).click();
   await page.locator('.sidebar').getByRole('button', { name: item, exact: true }).click();
 }
 async function openPull(page: Page, pull: Record<string, unknown> = {}) {

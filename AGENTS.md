@@ -292,7 +292,9 @@ branch exploration; preserve that direction and GitKitten's own branding.
   explicit validated tag refspecs; never turn a pending-tag push into a broad
   `--tags` push. Submodule actions must validate paths against listed submodules.
 - Preserve the GitHub sign-in gate across repository entry points and shortcuts.
-  Signing out must close the active repository view.
+  Signing out must close the active repository view. When GitHub cannot be reached at
+  launch, the profile remembered in `src/account.ts` keeps local work available; only a
+  missing or expired session locks the app. Never store the token with it.
 - Keep OAuth API tokens separate from Git transport credentials. Store tokens in
   the OS vault, never in frontend storage, logs, fixtures or committed files.
   Device OAuth uses a public client ID and no embedded client secret.

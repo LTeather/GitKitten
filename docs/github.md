@@ -48,6 +48,13 @@ slow-down responses. Cancelling stops polling. Tokens are stored in the OS vault
 Secret Service/keyring is required for GitHub sign-in on Linux. Sign-out removes the
 local token; revoke server-side access in GitHub's authorized-app settings if needed.
 
+At launch GitKitten asks GitHub to confirm the saved session. If GitHub cannot be
+reached, or takes longer than five seconds, it goes on with the public profile (name,
+login and avatar) from the last confirmation, so local work stays available. It asks
+again every minute and when the connection returns. An expired or revoked session
+still has to sign in again. The profile is kept in local storage, never the token,
+and is removed when you sign out.
+
 GitHub API tokens and Git transport credentials are separate. For cloning/pushing,
 use an existing SSH setup or Git credential helper. OAuth requests `repo read:user read:org`
 to support private repositories and pull request writes (create, review, merge).

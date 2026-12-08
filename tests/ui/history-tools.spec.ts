@@ -64,7 +64,7 @@ test('searches all history and selects a match', async ({ page }) => {
 
 test('shows CI status in the pull request list', async ({ page }) => {
   await openSample(page);
-  await page.getByRole('tab', { name: 'Branches', exact: true }).click();
+  await page.getByRole('tab', { name: 'Repository', exact: true }).click();
   await page.getByRole('button', { name: 'Pull requests', exact: true }).click();
   await expect(
     page.getByRole('img', { name: 'Checks in progress: 2 of 3 passed' }).first(),
@@ -75,7 +75,7 @@ test('offers to push tags that origin does not have yet', async ({ page }) => {
   await openSample(page);
   await expect(sync(page)).not.toContainText('tag');
   // v0.8.0 is on the current branch's history; once origin loses it, it waits to be pushed.
-  await page.getByRole('tab', { name: 'Branches', exact: true }).click();
+  await page.getByRole('tab', { name: 'Repository', exact: true }).click();
   const tag = page.locator('.branch-row', { hasText: 'v0.8.0' }).first();
   await tag.click({ button: 'right' });
   await page.getByRole('menuitem', { name: 'Delete tag on origin…' }).click();
@@ -89,7 +89,7 @@ test('offers to push tags that origin does not have yet', async ({ page }) => {
 
 test('opens a linked worktree as its own repository', async ({ page }) => {
   const errors = await openSample(page);
-  await page.getByRole('tab', { name: 'Branches', exact: true }).click();
+  await page.getByRole('tab', { name: 'Repository', exact: true }).click();
   await page.getByRole('button', { name: 'Worktrees & submodules' }).click();
   const dialog = page.getByRole('dialog', { name: 'Worktrees and submodules' });
   await dialog.getByRole('textbox', { name: 'Branch', exact: true }).fill('feature/night-mode');

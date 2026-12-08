@@ -94,7 +94,7 @@ test('suggests issues and people while typing a message', async ({ page }) => {
 
 test('comments on a closed pull request', async ({ page }) => {
   await openSample(page);
-  await page.getByRole('tab', { name: 'Branches', exact: true }).click();
+  await page.getByRole('tab', { name: 'Repository', exact: true }).click();
   await page.getByRole('button', { name: 'Pull requests', exact: true }).click();
   await page.getByRole('button', { name: 'Try a night-time terminal', exact: true }).click();
   const detail = page.getByLabel('Pull request #13');
@@ -138,7 +138,7 @@ test('shows checks beside the author of a commit', async ({ page }) => {
 
 test('the GitHub refresh button turns while it loads', async ({ page }) => {
   await openSample(page);
-  await page.getByRole('tab', { name: 'Branches', exact: true }).click();
+  await page.getByRole('tab', { name: 'Repository', exact: true }).click();
   await page.getByRole('button', { name: 'Pull requests', exact: true }).click();
   const refresh = page.getByRole('button', { name: 'Refresh GitHub' });
   for (const name of ['Pull requests', 'Issues', 'Actions']) {

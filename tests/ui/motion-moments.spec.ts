@@ -62,7 +62,7 @@ test('a transfer that succeeds fills its bar, and a cancelled one does not', asy
 
 test('merging a pull request celebrates it once', async ({ page }) => {
   await openSample(page);
-  await page.getByRole('tab', { name: 'Branches', exact: true }).click();
+  await page.getByRole('tab', { name: 'Repository', exact: true }).click();
   await page.getByRole('button', { name: 'Pull requests', exact: true }).click();
   await page.getByRole('button', { name: 'Light up the gates', exact: true }).click();
   const detail = page.getByLabel('Pull request #14');
@@ -97,7 +97,7 @@ test('toasts close the gap that a dismissed one leaves', async ({ page }) => {
 test('the sidebar line glides to the chosen tab and follows a resize at once', async ({ page }) => {
   await openSample(page);
   const line = page.locator('.sidebar-tabs > .tab-highlight');
-  for (const name of [/^Branches/, /^Changes/]) {
+  for (const name of [/^Repository/, /^Changes/]) {
     const tab = page.locator('.sidebar-tabs').getByRole('tab', { name });
     await tab.click();
     const box = (await tab.boundingBox())!;
@@ -141,7 +141,7 @@ test('pinned repositories and branches slide to their new places', async ({ page
 test('settling the last conflict lights up the save button', async ({ page }) => {
   await openSample(page);
   await commitAll(page, 'Out of the way');
-  await page.getByRole('tab', { name: 'Branches', exact: true }).click();
+  await page.getByRole('tab', { name: 'Repository', exact: true }).click();
   await page
     .locator('.branch-row', { hasText: 'feature/flight-board' })
     .first()

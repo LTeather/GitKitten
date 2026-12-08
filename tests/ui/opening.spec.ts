@@ -67,7 +67,7 @@ test('takes over GitHub Desktop links only when asked', async ({ page }) => {
 
 test('starts a workflow with its inputs', async ({ page }) => {
   await openWorkspace(page);
-  await page.getByRole('tab', { name: 'Branches', exact: true }).click();
+  await page.getByRole('tab', { name: 'Repository', exact: true }).click();
   await page.getByRole('button', { name: 'Pull requests', exact: true }).click();
   await page.locator('.github-panel').getByRole('button', { name: 'Actions', exact: true }).click();
   await page.getByRole('button', { name: 'Run workflow' }).click();

@@ -69,7 +69,7 @@ test('cherry-picks several commits, then undoes it', async ({ page }) => {
 
 test('undoes deleting a tag from the history toolbar', async ({ page }) => {
   await openSample(page);
-  await page.getByRole('tab', { name: 'Branches', exact: true }).click();
+  await page.getByRole('tab', { name: 'Repository', exact: true }).click();
   const tag = page.locator('.branch-row', { hasText: 'v0.8.0' }).first();
   await tag.click({ button: 'right' });
   await page.getByRole('menuitem', { name: 'Delete tag…', exact: true }).click();
@@ -101,7 +101,7 @@ test('copies a commit as a patch and applies it to the working files', async ({
   const patch = await page.evaluate(() => navigator.clipboard.readText());
   expect(patch).toContain('Subject: [PATCH] Add a flight status badge');
 
-  await page.getByRole('tab', { name: 'Branches', exact: true }).click();
+  await page.getByRole('tab', { name: 'Repository', exact: true }).click();
   await page.getByRole('button', { name: 'Apply patch…' }).click();
   const dialog = page.getByRole('dialog', { name: 'Apply patch' });
   await dialog.getByRole('textbox', { name: 'Patch' }).fill('not a patch');
@@ -150,7 +150,7 @@ test('discarding explains that files go to the Trash', async ({ page }) => {
 
 test('applies a patch chosen from a file', async ({ page }) => {
   const errors = await openSample(page);
-  await page.getByRole('tab', { name: 'Branches', exact: true }).click();
+  await page.getByRole('tab', { name: 'Repository', exact: true }).click();
   await page.getByRole('button', { name: 'Apply patch…' }).click();
   const dialog = page.getByRole('dialog', { name: 'Apply patch' });
   await expect(dialog.getByRole('textbox', { name: 'Patch' })).toBeFocused();
@@ -176,7 +176,7 @@ test('applies a patch chosen from a file', async ({ page }) => {
   await expect(page.getByRole('button', { name: 'NOTES.md', exact: true })).toBeVisible();
 
   // An oversized file is refused before it is read.
-  await page.getByRole('tab', { name: 'Branches', exact: true }).click();
+  await page.getByRole('tab', { name: 'Repository', exact: true }).click();
   await page.getByRole('button', { name: 'Apply patch…' }).click();
   await dialog.getByLabel('Patch file').setInputFiles({
     name: 'huge.patch',
@@ -211,7 +211,7 @@ test('picks several commits and opens their menu from the keyboard', async ({ pa
 
 test('offers to undo the last commit while history shows another branch', async ({ page }) => {
   const errors = await openSample(page);
-  await page.getByRole('tab', { name: 'Branches', exact: true }).click();
+  await page.getByRole('tab', { name: 'Repository', exact: true }).click();
   await page.locator('.branch-name', { hasText: 'fix/passenger-routing' }).first().click();
   await expect(row(page, 'Add an arrivals board')).toHaveCount(0);
   await commitAll(page, 'Board tweaks');

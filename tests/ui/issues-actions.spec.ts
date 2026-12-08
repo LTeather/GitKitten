@@ -7,7 +7,7 @@ const state = (page: Page, key: string) =>
 
 async function openTab(page: Page, tab: 'Issues' | 'Actions', options = {}) {
   await openWorkspace(page, options);
-  await page.getByRole('tab', { name: 'Branches', exact: true }).click();
+  await page.getByRole('tab', { name: 'Repository', exact: true }).click();
   await page.getByRole('button', { name: 'Pull requests', exact: true }).click();
   await page.locator('.github-panel').getByRole('button', { name: tab, exact: true }).click();
 }
@@ -144,7 +144,7 @@ test('the sandbox simulates issues and workflow runs', async ({ page }) => {
   await page.goto('/');
   await page.getByRole('button', { name: 'Sign in with GitHub', exact: true }).click();
   await page.getByRole('button', { name: /Open a repository/ }).click();
-  await page.getByRole('tab', { name: 'Branches', exact: true }).click();
+  await page.getByRole('tab', { name: 'Repository', exact: true }).click();
   await page.getByRole('button', { name: 'Pull requests', exact: true }).click();
   const panel = page.locator('.github-panel');
   await panel.getByRole('button', { name: 'Issues', exact: true }).click();
@@ -162,9 +162,9 @@ test('the sandbox simulates issues and workflow runs', async ({ page }) => {
   await expect(run.getByRole('button', { name: 'Cancel run' })).toBeVisible();
 });
 
-test('the Branches sidebar opens issues and actions directly', async ({ page }) => {
+test('the Repository sidebar opens issues and actions directly', async ({ page }) => {
   await openWorkspace(page);
-  const branches = page.getByRole('tab', { name: 'Branches', exact: true });
+  const branches = page.getByRole('tab', { name: 'Repository', exact: true });
   const active = page.locator('.github-panel .tab-bar .active');
   await branches.click();
   const items = page.locator('.sidebar > .nav-item');
@@ -175,7 +175,7 @@ test('the Branches sidebar opens issues and actions directly', async ({ page }) 
   await page.getByRole('button', { name: 'View issues', exact: true }).click();
   await expect(active).toHaveText('Issues');
   await expect(page.getByRole('button', { name: 'Gate B7 is stuck' })).toBeVisible();
-  // The panel is still open behind the Branches tab, and switches.
+  // The panel is still open behind the Repository tab, and switches.
   await branches.click();
   await page.getByRole('button', { name: 'View actions', exact: true }).click();
   await expect(active).toHaveText('Actions');
@@ -193,7 +193,7 @@ test('a commit message being written survives other panels', async ({ page }) =>
   await description.fill('The latch was stuck.');
   await page.getByRole('button', { name: /Add live departure status/ }).click();
   await expect(summary).toBeHidden();
-  await page.getByRole('tab', { name: 'Branches', exact: true }).click();
+  await page.getByRole('tab', { name: 'Repository', exact: true }).click();
   await page.getByRole('button', { name: 'View issues', exact: true }).click();
   await page.getByRole('button', { name: 'Gate B7 is stuck' }).click();
   await page.getByRole('button', { name: 'Close with commit' }).click();

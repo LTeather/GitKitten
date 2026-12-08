@@ -2,6 +2,7 @@
 name = "gitkitten"
 version = "0.2.0"
 description = "A friendly visual Git client"
+license = "MIT"
 edition = "2021"
 
 [lib]

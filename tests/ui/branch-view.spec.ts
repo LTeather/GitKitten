@@ -106,7 +106,7 @@ test('older commits load by scrolling, and another view starts at the top', asyn
   await expect(page.getByText('Commit number 600', { exact: true })).toBeVisible();
   await expect(page.locator('.load-more')).toHaveCount(0);
 
-  await page.getByRole('tab', { name: 'Branches', exact: true }).click();
+  await page.getByRole('tab', { name: 'Repository', exact: true }).click();
   await page.locator('.branch-name', { hasText: 'feature/flight-board' }).first().click();
   await expect(page.getByText('250 commits loaded')).toBeVisible();
   expect(await scroll.evaluate((node) => node.scrollTop)).toBe(0);
@@ -180,7 +180,7 @@ test('long workflow names never make the sidebar scroll sideways', async ({ page
       [`.github/workflows/${name}.yml`]: `on:\n  workflow_dispatch:\n    inputs:\n      gate: { description: ${name} }\n`,
     };
   }, name);
-  await page.getByRole('tab', { name: 'Branches', exact: true }).click();
+  await page.getByRole('tab', { name: 'Repository', exact: true }).click();
   await page.getByRole('button', { name: 'View actions' }).click();
   await page.getByRole('button', { name, exact: true }).click();
   await expect(page.getByRole('list', { name: 'Jobs' })).toBeVisible();

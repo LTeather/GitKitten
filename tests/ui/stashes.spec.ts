@@ -5,7 +5,7 @@ test('a branch stash opens a file preview and restores through one clear action'
   page,
 }) => {
   await openWorkspace(page);
-  await page.getByRole('tab', { name: 'Branches', exact: true }).click();
+  await page.getByRole('tab', { name: 'Repository', exact: true }).click();
   await page.getByRole('button', { name: 'WIP: a quieter terminal', exact: true }).click();
   const dialog = page.getByRole('dialog', { name: 'Stashed changes' });
   await expect(dialog).toContainText('2 changed files');

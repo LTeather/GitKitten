@@ -59,7 +59,7 @@ test('a conflicting cherry-pick opens the resolution panel and can continue', as
 
 test('rebases the current branch onto another branch after a history warning', async ({ page }) => {
   await openWorkspace(page);
-  await page.getByRole('tab', { name: 'Branches', exact: true }).click();
+  await page.getByRole('tab', { name: 'Repository', exact: true }).click();
   await page.getByLabel('Actions for feature/flight-board').click();
   await page.getByRole('menuitem', { name: 'Rebase main onto feature/flight-board…' }).click();
   await expect(page.getByRole('dialog')).toContainText('Force push (with lease)');

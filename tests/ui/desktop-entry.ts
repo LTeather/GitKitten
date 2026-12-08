@@ -162,6 +162,8 @@ const state = {
   stashRemoved: false,
   stashDiffDelay: 0,
   connected: sessionStorage.getItem('fixtureSignedIn') === 'true',
+  /** GitHub cannot be reached ('true') or never answers ('hang'). */
+  offline: sessionStorage.getItem('fixtureOffline'),
   pending: false,
   cancelled: 0,
   polls: 0,
@@ -577,6 +579,9 @@ mockIPC(
         if (args.resource === 'user') {
           if (state.mode === 'expired-session')
             throw { code: 'github_expired', message: 'GitHub session expired.' };
+          if (state.connected && state.offline === 'hang') await new Promise(() => {});
+          if (state.connected && state.offline)
+            throw { code: 'network', message: 'error sending request' };
           if (!state.connected) throw { code: 'github_signed_out', message: 'Sign in to GitHub.' };
           return {
             login: 'kitten-developer',

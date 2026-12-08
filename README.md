@@ -54,7 +54,8 @@ notifications, editor integration and customizable appearance keep everyday work
 2. Install Git, launch GitKitten and sign in with GitHub.
 3. Open, clone or create a repository.
 
-GitHub sign-in is currently required, including for local repositories. GitKitten
+GitHub sign-in is currently required, including for local repositories. Once signed in,
+you can start and work offline. GitKitten
 is in active development; see the [user guide](docs/workflows.md) for workflows and
 [current limits](docs/development.md#current-boundaries).
 
@@ -66,3 +67,7 @@ GitHub or filesystem access. Built with React, TypeScript, Rust and Tauri 2.
 
 Bug reports and focused contributions are welcome. See the
 [developer guide](docs/development.md) and [repository guidance](AGENTS.md).
+
+## Licence
+
+GitKitten is available under the [MIT licence](LICENSE).

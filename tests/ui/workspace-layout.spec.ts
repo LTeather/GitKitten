@@ -14,7 +14,7 @@ test('two-column layout has tabs, a compact header and a clickable stash row', a
   await page.screenshot({ path: 'test-results/workspace-layout.png' });
   await page.getByRole('tab', { name: /^Changes/ }).focus();
   await page.keyboard.press('ArrowRight');
-  await expect(page.getByRole('tab', { name: 'Branches', exact: true })).toBeFocused();
+  await expect(page.getByRole('tab', { name: 'Repository', exact: true })).toBeFocused();
   await expect(page.getByRole('button', { name: /^LOCAL BRANCHES/ })).toBeVisible();
   await page.screenshot({ path: 'test-results/branches-layout.png' });
   await page.getByRole('tab', { name: /^Changes/ }).click();
@@ -192,7 +192,7 @@ test('status stays beneath the history footer in the content column and remains 
 
 test('the default branch leads the branch lists and the branch dropdown', async ({ page }) => {
   await openWorkspace(page);
-  await page.getByRole('tab', { name: 'Branches', exact: true }).click();
+  await page.getByRole('tab', { name: 'Repository', exact: true }).click();
   const rows = page.locator('.branch-row .branch-name');
   // All history, then local branches, then remotes; main leads both groups.
   const names = (await rows.allInnerTexts()).map((name) => name.trim());

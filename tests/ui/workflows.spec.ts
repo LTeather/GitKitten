@@ -79,7 +79,7 @@ test('opens the pull request form from the branch menu and shows CI checks', asy
   await expect(page.getByLabel('Current branch', { exact: true })).toContainText(
     'fix/passenger-routing',
   );
-  await page.getByRole('tab', { name: 'Branches', exact: true }).click();
+  await page.getByRole('tab', { name: 'Repository', exact: true }).click();
   await page
     .locator('.branch-row', { hasText: 'fix/passenger-routing' })
     .first()
@@ -142,7 +142,7 @@ test('drags a commit or a branch onto the current branch', async ({ page }) => {
   await expect(dialog).toContainText('Show live departure status');
   await dialog.getByRole('button', { name: 'Cancel' }).click();
 
-  await page.getByRole('tab', { name: 'Branches', exact: true }).click();
+  await page.getByRole('tab', { name: 'Repository', exact: true }).click();
   await page.locator('.branch-row', { hasText: 'fix/passenger-routing' }).first().dragTo(target);
   await expect(page.getByRole('dialog', { name: 'Merge branch?' })).toContainText(
     'Merge fix/passenger-routing into main?',

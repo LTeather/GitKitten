@@ -48,7 +48,7 @@ test('edits the message of an unpushed commit; a pushed one needs confirmation',
 
 test('compares a branch with the current one and opens a changed file', async ({ page }) => {
   await openSample(page);
-  await page.getByRole('tab', { name: 'Branches', exact: true }).click();
+  await page.getByRole('tab', { name: 'Repository', exact: true }).click();
   await page
     .locator('.branch-row', { hasText: 'feature/flight-board' })
     .first()
@@ -71,7 +71,7 @@ test('compares a branch with the current one and opens a changed file', async ({
 
 test('adds a worktree for a new branch and removes it', async ({ page }) => {
   await openSample(page);
-  await page.getByRole('tab', { name: 'Branches', exact: true }).click();
+  await page.getByRole('tab', { name: 'Repository', exact: true }).click();
   await page.getByRole('button', { name: 'Worktrees & submodules' }).click();
   const dialog = page.getByRole('dialog', { name: 'Worktrees and submodules' });
   const list = dialog.getByRole('list', { name: 'Worktrees' });
@@ -113,7 +113,7 @@ test('turns on SSH commit signing in settings', async ({ page }) => {
 
 test('comments on a pull request line and replies to a thread', async ({ page }) => {
   await openSample(page);
-  await page.getByRole('tab', { name: 'Branches', exact: true }).click();
+  await page.getByRole('tab', { name: 'Repository', exact: true }).click();
   await page.getByRole('button', { name: 'Pull requests', exact: true }).click();
   await page.getByRole('button', { name: 'Light up the gates' }).click();
   const detail = page.getByLabel('Pull request #14');
@@ -151,7 +151,7 @@ test('chooses a GitHub Enterprise server while signed out', async ({ page }) => 
 
 test('deletes a branch from one dialog, on the remote too only when asked', async ({ page }) => {
   const errors = await openSample(page);
-  await page.getByRole('tab', { name: 'Branches', exact: true }).click();
+  await page.getByRole('tab', { name: 'Repository', exact: true }).click();
   const rows = (name: string) => page.locator('.branch-row', { hasText: name });
   const dialog = page.getByRole('dialog', { name: 'Delete branch' });
   const open = async (name: string) => {

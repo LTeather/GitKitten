@@ -40,7 +40,7 @@ test('Escape dismisses the merge method before its dialog and restores focus', a
 
 test('Escape dismisses the remotes dialog', async ({ page }) => {
   await openWorkspace(page);
-  await page.getByRole('tab', { name: 'Branches', exact: true }).click();
+  await page.getByRole('tab', { name: 'Repository', exact: true }).click();
   await page.getByRole('button', { name: 'Manage remotes', exact: true }).click();
   const dialog = page.getByRole('dialog', { name: 'Remotes' });
   await expect(dialog).toBeVisible();

@@ -42,7 +42,7 @@ for (const colorScheme of ['dark', 'light'] as const) {
     });
     await page.screenshot({ path: `test-results/labels-${colorScheme}-commit.png` });
     await page.getByRole('button', { name: 'Show working changes' }).click();
-    await page.getByRole('tab', { name: 'Branches', exact: true }).click();
+    await page.getByRole('tab', { name: 'Repository', exact: true }).click();
     await expectCentered(page.locator('.section-heading b:visible, .badge:visible'));
     await page.getByRole('button', { name: 'Pull requests', exact: true }).click();
     await page.getByRole('button', { name: 'A better flight board' }).click();

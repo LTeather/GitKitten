@@ -2002,7 +2002,7 @@ impl GitService {
             };
             if let Some(saved) = saved.as_deref() {
                 let switched = self.text(&root, &args).map_err(|error| AppError::new(
-                    "switch_failed", format!("{} Your changes are safe in the stash: {}. Apply it from Branches to restore your work.", error.message, note),
+                    "switch_failed", format!("{} Your changes are safe in the stash: {}. Apply it from Repository to restore your work.", error.message, note),
                 ))?;
                 if mode == "move" {
                     self.run(&root, &["stash", "apply", "--index", saved]).map_err(|error| AppError::new(
@@ -2154,7 +2154,7 @@ impl GitService {
                         if conflicts {
                             format!("Pulled, but some of your changes conflict with the new commits. Resolve the marked files in Changes. {kept} until you drop it.")
                         } else {
-                            format!("Pulled, but your changes could not be put back. {kept}; apply it from Branches. {}", error.message)
+                            format!("Pulled, but your changes could not be put back. {kept}; apply it from Repository. {}", error.message)
                         },
                     ))
                 }
@@ -2164,14 +2164,14 @@ impl GitService {
                 if operation_state(&git_dir).is_some() {
                     return Err(AppError::new(
                         "changes_stashed",
-                        format!("The pull stopped on conflicts. Resolve them in Changes and continue. {kept}; apply it from Branches afterwards."),
+                        format!("The pull stopped on conflicts. Resolve them in Changes and continue. {kept}; apply it from Repository afterwards."),
                     ));
                 }
                 match restore() {
                     Ok(()) => Err(error),
                     Err(_) => Err(AppError::new(
                         &error.code,
-                        format!("{} {kept}; apply it from Branches.", error.message),
+                        format!("{} {kept}; apply it from Repository.", error.message),
                     )),
                 }
             }

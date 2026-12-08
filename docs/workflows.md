@@ -123,7 +123,7 @@ that line or hunk. In an older commit's diff, the line may have moved since. Dis
 moves their current versions, untracked files included, to the Recycle Bin or
 Trash so they can be recovered; discarding lines or hunks is permanent. Preview
 stashes before applying, popping or dropping them. **Apply patch…** under
-**Branches** applies a pasted patch, or a `.patch`/`.diff` file you choose (up to
+**Repository** applies a pasted patch, or a `.patch`/`.diff` file you choose (up to
 5 MB), to your working files, all or nothing.
 
 ## History, branches and sync
@@ -133,7 +133,7 @@ Search highlights loaded history; use **Search all history** to find older commi
 by message, author or ID, or **Search changes** to find commits that added or
 removed some text in a file (`git log -S`).
 Select a commit for details and changed files. Its GitHub checks are summed up beside
-the author; click the summary to list them. Switch to **Branches** for local branches,
+the author; click the summary to list them. Switch to **Repository** for local branches,
 remotes, tags and stashes, or use the toolbar's searchable branch picker.
 
 The branch picker groups the default branch, recent branches and other branches,
@@ -280,7 +280,7 @@ fall back to line highlights.
 
 ## GitHub pull requests, issues and Actions
 
-Open **Pull requests**, **View issues** or **View actions** from **Branches**.
+Open **Pull requests**, **View issues** or **View actions** from **Repository**.
 Switch between the three tabs in the GitHub panel. Find repositories in the
 repository picker or clone dialog.
 
@@ -462,7 +462,7 @@ Use **Ctrl** on Windows/Linux or **⌘** on macOS with these keys:
 | P       | Push/publish branch                     |
 | Shift+P | Pull                                    |
 | Z       | Undo last operation outside text fields |
-| 1, 2, 3 | Show changes, history or branches       |
+| 1, 2, 3 | Show changes, history or repository     |
 | 4, 5, 6 | Show pull requests, issues or actions   |
 | /       | Show keyboard shortcuts                 |
 
