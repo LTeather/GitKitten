@@ -163,8 +163,8 @@ for (const theme of ['light', 'dark'] as const) {
     await openSample(page);
     await expect(page.locator('html')).toHaveAttribute('data-theme', theme);
     await page.locator('.repo-picker summary').click();
-    await expect(page.locator('.repo-picker .menu-group-label')).toHaveText('kitten');
-    const repositoryRow = page.locator('.repo-picker .recent-menu-item').first();
+    await expect(page.locator('.repo-picker .menu-group-label')).toHaveText(['Recent', 'kitten']);
+    const repositoryRow = page.locator('.repo-picker .recent-menu-item.current');
     const groupBox = await page.locator('.repo-picker .repository-group').first().boundingBox();
     const rowBox = await repositoryRow.boundingBox();
     expect(rowBox!.width).toBeCloseTo(groupBox!.width, 0);

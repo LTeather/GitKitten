@@ -266,7 +266,8 @@ branch exploration; preserve that direction and GitKitten's own branding.
 - `skipHooks` applies to one commit and is never stored. Starter files never replace
   existing ones. Use `SuggestField` for fields whose text GitHub reads, and never let it
   take Ctrl/⌘+Enter.
-- Repository and clone lists group by GitHub owner. Preserve pinned/workspace
+- Repository and clone lists group by GitHub owner, after the repository menu's three
+  recent ones. Preserve pinned/workspace
   ordering, filtering and keyboard selection. Change totals cover all working-tree
   files, independently of filtering and commit selection. Keep the last-commit and
   amend subject above timing/actions in the compact composer.

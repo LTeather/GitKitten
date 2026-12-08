@@ -356,7 +356,7 @@ the Git LFS executable.
 ## Projects and activity
 
 Switch repositories from the **Current repository** menu, where a pin keeps one at
-the top. Repositories are grouped by the organisation or personal account in their
+the top and the three you last used are listed under **Recent**. The others are grouped by the organisation or personal account in their
 GitHub remote; those without a recognised GitHub remote appear under **Other repositories**.
 The clone dialog also groups available GitHub repositories by owner, and its filter
 matches both owner and repository names. Right-click a local repository to copy its path, open its folder or choose **Remove from

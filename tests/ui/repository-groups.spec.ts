@@ -10,6 +10,9 @@ test('local repository menu groups clones by remote owner and keeps local reposi
       JSON.stringify({
         recentRepositories: [
           '/projects/cat',
+          '/projects/tower',
+          '/projects/hangar',
+          '/projects/gates',
           '/projects/boarding',
           '/projects/runway',
           '/projects/local',
@@ -26,6 +29,14 @@ test('local repository menu groups clones by remote owner and keeps local reposi
     },
   });
   await page.locator('.repo-picker summary').click();
+  // The last ones opened come first, without the current one, and are listed only once.
+  const recent = page.getByRole('group', { name: 'Recent repositories', exact: true });
+  await expect(recent.locator('.recent-menu-item > span:first-child')).toHaveText([
+    'tower',
+    'hangar',
+    'gates',
+  ]);
+  await expect(page.locator('.repo-picker .recent-menu-item')).toHaveCount(7);
   const airways = page.getByRole('group', { name: 'airways repositories', exact: true });
   await expect(airways.locator('.recent-menu-item > span:first-child')).toHaveText([
     'boarding',

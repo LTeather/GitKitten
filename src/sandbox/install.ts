@@ -13,6 +13,9 @@ import { sampleAvatar } from './avatars';
 
 type Args = Record<string, unknown>;
 
+/** How long the sandbox takes to switch between projects, in milliseconds. */
+const SWITCH_TIME = 750;
+
 export function installSandbox() {
   const { store, github, repos } = createSandbox();
   let signedIn = false;
@@ -88,6 +91,15 @@ export function installSandbox() {
 
   /** Clones in progress, by folder, and whether they were cancelled. */
   const clones = new Map<string, { cancelled: boolean }>();
+  let shownPath = '';
+  /** Switching to another project takes a moment, as reading a real one does. */
+  async function openRepository(path: string) {
+    const repo = repoAt(path);
+    const switching = !!shownPath && shownPath !== path;
+    shownPath = path;
+    if (switching) await new Promise((resolve) => setTimeout(resolve, SWITCH_TIME));
+    return repo.snapshot();
+  }
   async function clone(destination: string, remote: string) {
     const transfer = { cancelled: false };
     clones.set(destination, transfer);
@@ -123,7 +135,7 @@ export function installSandbox() {
           return false;
         case 'repository':
           requireSignIn();
-          return repoAt(args.path).snapshot();
+          return openRepository(String(args.path));
         case 'remote_status': {
           requireSignIn();
           const repo = repoAt(args.path);

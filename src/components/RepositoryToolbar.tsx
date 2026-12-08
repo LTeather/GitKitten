@@ -34,6 +34,8 @@ interface Props {
   /** Background-fetched counts for the other recent projects, by path. */
   remoteStatus?: Record<string, RemoteStatus>;
   busy: boolean;
+  /** Another repository that is being opened. */
+  openingPath?: string | null;
   /** The folder the repository was opened by, which its transfers are known by. */
   path: string;
   /** The repository's running action (for example "push"), shown on the sync button. */
@@ -76,12 +78,16 @@ interface Props {
 const BRAND_FULL = 190;
 const BRAND_ICON = 76;
 
+/** How many repositories are listed as recent; more would empty the owners' groups. */
+const RECENT = 3;
+
 export function RepositoryToolbar({
   snapshot,
   tagsToPush = 0,
   recentRepositories,
   remoteStatus = {},
   busy,
+  openingPath = null,
   syncing,
   path,
   onOpen,
@@ -115,7 +121,7 @@ export function RepositoryToolbar({
   const state = syncAction(snapshot, preferredRemote, tagsToPush);
   // Like the commit counts, tags are only counted once the branch is published.
   const countedTags = snapshot.upstream ? tagsToPush : 0;
-  const blocked = busy || !!snapshot.operation;
+  const blocked = busy || !!openingPath || !!snapshot.operation;
   const SyncIcon =
     state.action === 'push'
       ? ArrowUp
@@ -233,7 +239,7 @@ export function RepositoryToolbar({
   }, [hasBrand, hasActions]);
 
   // Like GitHub Desktop's grouped list: pinned repositories, the active one's
-  // workspaces, then the remaining repositories grouped by their remote owner.
+  // workspaces, recently opened ones, then the remaining repositories grouped by their remote owner.
   const pinned = usePins().repositories;
   const [pickerOpen, setPickerOpen] = useState(false);
   const [owners, setOwners] = useState<Record<string, string>>({});
@@ -258,6 +264,11 @@ export function RepositoryToolbar({
   }, [pickerOpen, repositoryPaths]);
   const active = workspaces.filter((item) => item.paths.includes(snapshot.root));
   const grouped = new Set([...pinned, ...active.flatMap((item) => item.paths)]);
+  // The last ones opened before this one, newest first.
+  const recent = recentRepositories
+    .filter((path) => path !== snapshot.root && !grouped.has(path))
+    .slice(0, RECENT);
+  recent.forEach((path) => grouped.add(path));
   const byOwner = new Map<string, { owner: string; paths: string[] }>();
   const otherPaths: string[] = [];
   for (const path of recentRepositories) {
@@ -279,6 +290,7 @@ export function RepositoryToolbar({
       name: item.name as string | null,
       paths: item.paths.filter((path) => !pinned.includes(path)),
     })),
+    { key: 'recent', label: 'Recent repositories', name: 'Recent', paths: recent },
     ...[...byOwner.values()]
       .sort((a, b) => a.owner.localeCompare(b.owner))
       .map(({ owner, paths }) => ({
@@ -302,10 +314,10 @@ export function RepositoryToolbar({
         onToggle={(event) => setPickerOpen(event.currentTarget.open)}
       >
         <summary>
-          <FolderOpen size={18} />
+          {openingPath ? <Spinner size={18} /> : <FolderOpen size={18} />}
           <div>
-            <small>Current repository</small>
-            <strong>{repositoryName(snapshot.root)}</strong>
+            <small>{openingPath ? 'Opening repository' : 'Current repository'}</small>
+            <strong>{repositoryName(openingPath ?? snapshot.root)}</strong>
           </div>
           <ChevronDown size={12} />
         </summary>

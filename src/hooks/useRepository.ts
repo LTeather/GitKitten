@@ -39,6 +39,8 @@ export function useRepository(
   // The limit the commits on screen were read with.
   const [loaded, setLoaded] = useState(PAGE);
   const [loading, setLoading] = useState(false);
+  // The repository being opened, while the previous one is still on screen.
+  const [openingPath, setOpeningPath] = useState<string | null>(null);
   // The mutation being run, until the view shows its result.
   const [running, setRunning] = useState<Mutation | null>(null);
   // Counts completed refreshes: working-tree contents can change while the snapshot does not.
@@ -173,6 +175,7 @@ export function useRepository(
       const request = ++navigation.current;
       ++generation.current;
       opening.current = true;
+      setOpeningPath(nextPath);
       setLoading(true);
       try {
         const next = await api.repository(nextPath);
@@ -196,6 +199,7 @@ export function useRepository(
       } finally {
         if (request === navigation.current) {
           opening.current = false;
+          setOpeningPath(null);
           setLoading(false);
         }
       }
@@ -205,7 +209,8 @@ export function useRepository(
 
   const mutate = useCallback(
     async (request: Mutation): Promise<boolean> => {
-      if (mutationRunning.current || !active.current.path) return false;
+      // While another repository opens, the one on screen is on its way out.
+      if (mutationRunning.current || opening.current || !active.current.path) return false;
       mutationRunning.current = request;
       setRunning(request);
       let failure: { error: unknown } | null = null;
@@ -233,6 +238,7 @@ export function useRepository(
     ++generation.current;
     ++navigation.current;
     opening.current = false;
+    setOpeningPath(null);
     active.current = { path: '', reference: '', limit: PAGE, historyFile: '' };
     following.current = false;
     setPath('');
@@ -271,6 +277,7 @@ export function useRepository(
     show,
     showCurrent,
     loading,
+    openingPath,
     running,
     busy: running?.action.replaceAll('_', ' ') ?? '',
     open,

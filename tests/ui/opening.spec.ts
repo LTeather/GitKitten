@@ -155,3 +155,45 @@ test('a folder asked for while signed out opens after signing in', async ({ page
   await page.getByRole('button', { name: 'Sign in with GitHub', exact: true }).click();
   await expect(page.getByRole('heading', { name: 'Commit history' })).toBeVisible();
 });
+
+test('switching repository says which one is opening until it is on screen', async ({ page }) => {
+  await openWorkspace(page);
+  const hold = () =>
+    page.evaluate(() => {
+      const state = (window as any).__gitkittenTest;
+      state.refreshHold = new Promise((resolve) => (state.releaseRefresh = resolve));
+    });
+  const release = () =>
+    page.evaluate(() => {
+      const state = (window as any).__gitkittenTest;
+      state.refreshHold = null;
+      state.releaseRefresh();
+    });
+  const cover = page.locator('.opening-cover');
+  const picker = page.locator('.repo-picker summary');
+
+  await hold();
+  await ask(page, { kind: 'folder', path: '/projects/kennel' });
+  await expect(cover).toHaveText('Opening kennel…');
+  await expect(picker).toContainText('Opening repository');
+  await expect(picker).toContainText('kennel');
+  // The previous repository cannot be changed by mistake meanwhile.
+  await expect(page.locator('.opening-content')).toHaveAttribute('inert', '');
+  await expect(page.locator('.sync-primary')).toBeDisabled();
+  await expect(cover).toHaveCSS('opacity', '1');
+  await page.screenshot({ path: 'test-results/opening-repository.png' });
+  await release();
+  await expect(cover).toHaveCount(0);
+  await expect(picker).toContainText('Current repository');
+  await expect(picker).toContainText('kennel');
+
+  // One that cannot be opened leaves the current one usable.
+  await page.evaluate(() => ((window as any).__gitkittenTest.missing = ['/projects/gone']));
+  await hold();
+  await ask(page, { kind: 'folder', path: '/projects/gone' });
+  await expect(cover).toHaveText('Opening gone…');
+  await release();
+  await expect(cover).toHaveCount(0);
+  await expect(picker).toContainText('kennel');
+  await expect(page.locator('.sync-primary')).toBeEnabled();
+});

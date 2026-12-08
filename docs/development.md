@@ -38,7 +38,8 @@ DevTools during development. Keep the `devtools` Cargo feature disabled for rele
 `npm run dev` serves the browser sandbox: outside Tauri, `src/main.tsx` installs
 `src/sandbox/` before the app loads, answering every desktop command from an
 in-memory Git repository and GitHub server seeded with a sample project
-(`src/sandbox/seed.ts`). Sign-in completes instantly, "Open a repository" opens the
+(`src/sandbox/seed.ts`). Sign-in completes instantly, switching
+projects takes 0.75 seconds so its loading state can be seen, "Open a repository" opens the
 sample, and supported commands run against the simulation; reload to reset its
 repositories, sign-in and settings. This is not a substitute for native integration
 tests: external file opening, real credentials, watchers and updates need desktop

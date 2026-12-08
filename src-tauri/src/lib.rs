@@ -21,7 +21,10 @@ use serde_json::{json, Value};
 use std::{
     collections::HashMap,
     path::Path,
-    sync::{Arc, Mutex},
+    sync::{
+        atomic::{AtomicU64, Ordering},
+        Arc, Mutex,
+    },
 };
 use tauri::{Emitter, Manager, State};
 
@@ -103,6 +106,8 @@ struct AppState {
     github: github::GitHub,
     settings: Mutex<Settings>,
     watcher: Mutex<Option<notify::RecommendedWatcher>>,
+    /// Counts requests to watch, so a slow earlier one cannot replace a later one.
+    watch_request: AtomicU64,
     prompts: Arc<credentials::CredentialPrompts>,
 }
 
@@ -484,7 +489,17 @@ async fn create_repository(
 }
 
 #[tauri::command]
-fn watch_repository(app: tauri::AppHandle, state: State<'_, AppState>, path: String) -> Result<()> {
+async fn watch_repository(
+    app: tauri::AppHandle,
+    state: State<'_, AppState>,
+    path: String,
+) -> Result<()> {
+    let request = state.watch_request.fetch_add(1, Ordering::SeqCst) + 1;
+    // Git and large folders take a while, which must not hold up the window.
+    blocking(move || start_watching(app, path, request)).await
+}
+fn start_watching(app: tauri::AppHandle, path: String, request: u64) -> Result<()> {
+    let state = app.state::<AppState>();
     let root = state.git.root(&path)?;
     let git_dirs = ["--absolute-git-dir", "--git-common-dir"]
         .iter()
@@ -495,10 +510,14 @@ fn watch_repository(app: tauri::AppHandle, state: State<'_, AppState>, path: Str
             std::fs::canonicalize(dir).map_err(git::io_error)
         })
         .collect::<Result<Vec<_>>>()?;
+    let emitter = app.clone();
     let watcher = repository_watch::watch(state.git.clone(), root, git_dirs, move || {
-        let _ = app.emit("repository-changed", &path);
+        let _ = emitter.emit("repository-changed", &path);
     })?;
-    *state.watcher.lock().map_err(git::io_error)? = Some(watcher);
+    let mut current = state.watcher.lock().map_err(git::io_error)?;
+    if state.watch_request.load(Ordering::SeqCst) == request {
+        *current = Some(watcher);
+    }
     Ok(())
 }
 
@@ -967,6 +986,7 @@ pub fn run() {
                 github: github::GitHub::default(),
                 settings: Mutex::new(settings),
                 watcher: Mutex::new(None),
+                watch_request: AtomicU64::new(0),
                 prompts,
             });
             // Links are checked against the GitHub server set above.
