@@ -59,7 +59,7 @@ test('menus close after choosing a repository or sync action, on outside clicks 
   await openWorkspace(page, { ahead: 0, behind: 0 });
   const picker = page.locator('.repo-picker');
   await picker.locator('summary').click();
-  await picker.getByRole('button', { name: 'cat', exact: true }).click();
+  await picker.getByRole('button', { name: 'cat Uncommitted changes' }).click();
   await expect(picker).not.toHaveAttribute('open');
   await picker.locator('summary').click();
   await page.keyboard.press('Escape');

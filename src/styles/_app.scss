@@ -4180,6 +4180,17 @@ button.blame-commit:hover {
   line-height: 1;
   height: 18px;
 }
+.changes-dot {
+  flex-shrink: 0;
+  width: 8px;
+  height: 8px;
+  margin-left: auto;
+  border-radius: 50%;
+  background: var(--tone-e3b26e);
+}
+.changes-dot + .sync-counts {
+  margin-left: 0;
+}
 .sync-counts > span {
   display: inline-flex;
   align-items: center;

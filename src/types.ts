@@ -111,6 +111,8 @@ export interface RemoteStatus {
   upstream: string | null;
   ahead: number;
   behind: number;
+  /** Whether there are uncommitted changes, new files included. */
+  dirty: boolean;
   /** Whether this check reached the remote. */
   fetched: boolean;
 }
@@ -137,6 +139,8 @@ export interface Commit {
 }
 /** Who last changed each line of a file; uncommitted lines use the all-zero ID. */
 export interface Blame {
+  /** Whether the commits in the repository's `.git-blame-ignore-revs` were passed over. */
+  ignoring: boolean;
   lines: { oid: string; text: string }[];
   commits: Record<
     string,

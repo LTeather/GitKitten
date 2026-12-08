@@ -689,6 +689,18 @@ impl GitHub {
         self.send(client().get(url)).await
     }
 
+    /// Search one repository's pull requests by words, author and review requests.
+    pub async fn search_pulls(
+        &self,
+        owner: &str,
+        repo: &str,
+        filter: &PullFilter,
+        page: u32,
+    ) -> Result<Value> {
+        let url = search_url(&pull_query(owner, repo, filter)?, page, 50)?;
+        self.send(client().get(url)).await
+    }
+
     /// Open pull requests waiting for the account's review, and its own whose
     /// checks failed, in every repository it can see.
     pub async fn alerts(&self) -> Result<Alerts> {
@@ -1297,22 +1309,62 @@ pub struct IssueFilter {
     closed: bool,
 }
 
-/// A search query whose words and label are literal: quoting them keeps text
-/// such as `repo:other` from becoming a search qualifier.
-fn issue_query(owner: &str, repo: &str, filter: &IssueFilter) -> Result<String> {
+#[derive(Deserialize)]
+pub struct PullFilter {
+    #[serde(default)]
+    text: String,
+    who: PullsOf,
+    closed: bool,
+}
+#[derive(Deserialize)]
+#[serde(rename_all = "snake_case")]
+enum PullsOf {
+    Anyone,
+    /// Opened by the account.
+    Mine,
+    /// Waiting for a review by the account or one of its teams.
+    Review,
+}
+
+/// The start of a search for one repository's issues or pull requests.
+fn search_scope(owner: &str, repo: &str, kind: &str, closed: bool) -> Result<String> {
     repo_path(Some(owner), Some(repo))?;
-    if filter.text.chars().count() > 200 || filter.label.chars().count() > 100 {
+    let state = if closed { "closed" } else { "open" };
+    Ok(format!("repo:{owner}/{repo} is:{kind} state:{state}"))
+}
+/// Text that can be quoted in a search.
+fn search_text(value: &str) -> String {
+    value.replace(['"', '\\'], " ").trim().to_owned()
+}
+/// Words to search for. Quoting keeps text such as `repo:other` from becoming a
+/// search qualifier.
+fn search_words(text: &str) -> Result<String> {
+    if text.chars().count() > 200 {
         return Err(AppError::new(
             "invalid_request",
             "Search for up to 200 characters.",
         ));
     }
-    let clean = |value: &str| value.replace(['"', '\\'], " ").trim().to_owned();
-    let mut query = format!(
-        "repo:{owner}/{repo} is:issue state:{}",
-        if filter.closed { "closed" } else { "open" }
-    );
-    let label = clean(&filter.label);
+    Ok(search_text(text)
+        .split_whitespace()
+        .map(|word| format!(" \"{word}\""))
+        .collect())
+}
+fn pull_query(owner: &str, repo: &str, filter: &PullFilter) -> Result<String> {
+    let who = match filter.who {
+        PullsOf::Anyone => "",
+        PullsOf::Mine => " author:@me",
+        PullsOf::Review => " review-requested:@me",
+    };
+    let scope = search_scope(owner, repo, "pr", filter.closed)?;
+    Ok(scope + who + &search_words(&filter.text)?)
+}
+fn issue_query(owner: &str, repo: &str, filter: &IssueFilter) -> Result<String> {
+    if filter.label.chars().count() > 100 {
+        return Err(AppError::new("invalid_request", "Choose a label."));
+    }
+    let mut query = search_scope(owner, repo, "issue", filter.closed)?;
+    let label = search_text(&filter.label);
     if !label.is_empty() {
         query += &format!(" label:\"{label}\"");
     }
@@ -1322,10 +1374,7 @@ fn issue_query(owner: &str, repo: &str, filter: &IssueFilter) -> Result<String> 
         }
         query += &format!(" assignee:{}", filter.assignee);
     }
-    for word in clean(&filter.text).split_whitespace() {
-        query += &format!(" \"{word}\"");
-    }
-    Ok(query)
+    Ok(query + &search_words(&filter.text)?)
 }
 fn search_url(query: &str, page: u32, count: u32) -> Result<url::Url> {
     // GitHub returns at most 1,000 results.
@@ -2205,6 +2254,31 @@ mod tests {
         let url = search_url("a \"b&c\"", 99, 50).unwrap();
         assert!(url.query_pairs().any(|(k, v)| k == "q" && v == "a \"b&c\""));
         assert!(url.query_pairs().any(|(k, v)| k == "page" && v == "20"));
+    }
+
+    #[test]
+    fn pull_request_searches_stay_literal_and_in_the_repository() {
+        let query = |owner: &str, value: Value| {
+            let filter = serde_json::from_value::<PullFilter>(value).ok()?;
+            pull_query(owner, "kitten", &filter).ok()
+        };
+        assert_eq!(
+            query("cat", json!({"closed":false,"who":"review"})).unwrap(),
+            "repo:cat/kitten is:pr state:open review-requested:@me"
+        );
+        assert_eq!(
+            query(
+                "cat",
+                json!({"closed":true,"who":"mine","text":"gate \" repo:dog/secret"})
+            )
+            .unwrap(),
+            "repo:cat/kitten is:pr state:closed author:@me \"gate\" \"repo:dog/secret\""
+        );
+        let anyone = |text: String| json!({"closed":false,"who":"anyone","text":text});
+        assert!(query("cat", anyone("a".repeat(200))).is_some());
+        assert!(query("cat", anyone("a".repeat(201))).is_none());
+        assert!(query("cat repo:x", anyone("a".into())).is_none());
+        assert!(query("cat", json!({"closed":false,"who":"@someone"})).is_none());
     }
 
     #[test]

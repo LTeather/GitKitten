@@ -58,6 +58,8 @@ import { TRANSFERS, useRepository } from './hooks/useRepository';
 import { sameDiff } from './historyIndex';
 import { useGitHubAuth } from './hooks/useGitHubAuth';
 import { useRemoteStatus } from './hooks/useRemoteStatus';
+import { useVisits } from './hooks/useVisits';
+import type { Place, Reveal } from './visits';
 import { alertKinds, useAlerts } from './hooks/useAlerts';
 import { useDismissMenus } from './hooks/useDismissMenus';
 import { chosenChanges, useCommitSelection } from './hooks/useCommitSelection';
@@ -301,6 +303,9 @@ export default function App() {
   const [sidebarWidth, setSidebarWidth] = useState(() =>
     Math.max(300, Number(localStorage.getItem('gitkitten.sidebar')) || 340),
   );
+  // Going back to a file sets it together with its commit.
+  const returning = useRef(false);
+  const [reveal, setReveal] = useState<Reveal | null>(null);
   const detailRequest = useRef(0);
   const diffRequest = useRef(0);
   const diffTarget = useRef<string | null>(null);
@@ -1081,7 +1086,8 @@ export default function App() {
   useEffect(() => {
     const request = ++detailRequest.current;
     setDetails(null);
-    setFile(null);
+    if (!returning.current) setFile(null);
+    returning.current = false;
     if (!selected) return;
     void api
       .details(repo.path, selected)
@@ -1127,6 +1133,53 @@ export default function App() {
         }
       });
   }, [file, repo.path, diffRevision, reportError, diffOptions]);
+
+  const loadedCommits = useMemo(() => new Set(commits.map((commit) => commit.oid)), [commits]);
+  const inView = (place: Place) =>
+    place.reference === repo.reference && place.historyFile === repo.historyFile;
+  const isWorking = ({ file }: Place) =>
+    !!file && file.source !== 'commit' && file.source !== 'compare';
+  /** A place's working file as it is now, if it can still be shown the same way. */
+  const workingFile = ({ file }: Place) =>
+    snapshot?.files.find(
+      (change) =>
+        change.path === file?.file.path && isConflicted(change) === (file.source === 'conflict'),
+    );
+  const visits = useVisits(
+    repo.path,
+    {
+      reference: repo.reference,
+      historyFile: repo.historyFile,
+      loaded: repo.loaded,
+      commit: selected,
+      comparing,
+      file,
+      blame: blameFile,
+    },
+    // A rewritten commit has left its history, and a committed file has no changes to show.
+    (place) =>
+      (!place.commit || !inView(place) || loadedCommits.has(place.commit)) &&
+      (!isWorking(place) || !!workingFile(place)),
+    (place) => {
+      const moved = !inView(place);
+      if (moved)
+        repo.show({ reference: place.reference, historyFile: place.historyFile }, place.loaded);
+      pendingCommit.current = null;
+      returning.current = place.commit !== selected;
+      setSelected(place.commit);
+      setComparing(place.comparing);
+      const working = isWorking(place) && workingFile(place);
+      setFile(place.file && working ? { ...place.file, file: working } : place.file);
+      setBlameFile(place.blame);
+      setReveal(place.commit ? { oid: place.commit, stale: moved ? commits : undefined } : null);
+      setSidebarTab('changes');
+      setGithubVisible(false);
+    },
+  );
+  // The history is covered while a repository opens or a branch is switched to.
+  const covered = !snapshot || !!repo.openingPath || !!switching;
+  const back = !covered && visits.back;
+  const forward = !covered && visits.forward;
 
   function showChanges() {
     setSidebarTab('changes');
@@ -1230,6 +1283,8 @@ export default function App() {
     website: () => attempt(api.openUrl(PROJECT_URL)),
     report_issue: () => attempt(api.openUrl(`${PROJECT_URL}/issues/new`)),
     ...(snapshot && {
+      back,
+      forward,
       changes: showChanges,
       history: showGraph,
       find: findInHistory,
@@ -1305,7 +1360,12 @@ export default function App() {
         pulls: () => showGitHub('pulls'),
         issues: () => showGitHub('issues'),
         actions: () => showGitHub('actions'),
-        ...(!typing && { nextFile: () => stepFile(1), previousFile: () => stepFile(-1) }),
+        ...(!typing && {
+          nextFile: () => stepFile(1),
+          previousFile: () => stepFile(-1),
+          back: () => back && back(),
+          forward: () => forward && forward(),
+        }),
       };
       for (const [action, show] of Object.entries(panels))
         if (snapshot && matchesShortcut(event, action as keyof typeof shortcuts)) {
@@ -1314,8 +1374,19 @@ export default function App() {
           break;
         }
     };
+    // A mouse's own back and forward buttons.
+    const mouseup = (event: MouseEvent) => {
+      if (event.button !== 3 && event.button !== 4) return;
+      event.preventDefault();
+      const go = event.button === 3 ? back : forward;
+      if (go && !shortcutsBlocked()) go();
+    };
     window.addEventListener('keydown', keydown);
-    return () => window.removeEventListener('keydown', keydown);
+    window.addEventListener('mouseup', mouseup);
+    return () => {
+      window.removeEventListener('keydown', keydown);
+      window.removeEventListener('mouseup', mouseup);
+    };
   });
 
   function resize(event: React.PointerEvent) {
@@ -1530,6 +1601,8 @@ export default function App() {
                       role="tablist"
                       aria-label="Repository panels"
                       onKeyDown={(event) => {
+                        // Alt with the arrows goes back and forward instead.
+                        if (event.altKey) return;
                         if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) return;
                         event.preventDefault();
                         const tab =
@@ -1826,6 +1899,8 @@ export default function App() {
                           arrived={repo.arrived}
                           culprit={culpritFound ? snapshot.bisect?.firstBad : null}
                           selected={selected}
+                          // Scrolling only works while the graph is in view.
+                          reveal={file || blameFile ? null : reveal}
                           onSelect={(oid) => {
                             setSelected(oid);
                             setSidebarTab('changes');

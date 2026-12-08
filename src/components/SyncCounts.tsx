@@ -35,3 +35,15 @@ export function SyncCounts({
     </span>
   );
 }
+
+/** Marks a repository with uncommitted changes, beside its counts. */
+export function ChangesDot() {
+  return (
+    <span
+      className="changes-dot"
+      role="img"
+      aria-label="Uncommitted changes"
+      data-tooltip="Uncommitted changes"
+    />
+  );
+}

@@ -84,6 +84,27 @@ export interface PullRequest {
   updated_at: string;
 }
 
+export interface PullFilter {
+  text: string;
+  /** Opened by the account, or waiting for its review. */
+  who: 'anyone' | 'mine' | 'review';
+  closed: boolean;
+}
+/** A pull request as GitHub's search gives it: an issue, without the branches. */
+export type FoundPull = Omit<PullRequest, 'head' | 'user' | 'draft'> & {
+  draft?: boolean;
+  user: GitHubUser | null;
+  pull_request?: { merged_at?: string | null };
+};
+/** A found pull request for the list; opening it loads the rest. */
+export const fromSearch = ({ pull_request, ...found }: FoundPull): PullRequest => ({
+  ...found,
+  draft: !!found.draft,
+  user: found.user ?? { login: 'ghost' },
+  merged_at: pull_request?.merged_at ?? null,
+  head: { ref: '' },
+});
+
 /**
  * Branches a merged pull request no longer needs: local ones (its own, or the one
  * checked out for review) and its branch on GitHub, as full refs. Only those still at

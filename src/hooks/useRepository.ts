@@ -310,11 +310,11 @@ export function useRepository(
     setLoading(false);
   }, []);
 
-  /** Show another part of history, from its newest commits. */
-  const show = useCallback((view: Partial<HistoryView>) => {
+  /** Show another part of history: its newest commits, as many as `limit`. */
+  const show = useCallback((view: Partial<HistoryView>, limit = PAGE) => {
     if (view.reference !== undefined) setReference(view.reference);
     if (view.historyFile !== undefined) setHistoryFile(view.historyFile);
-    setLimit(PAGE);
+    setLimit(limit);
   }, []);
   /** Refresh and show the history of the branch that is checked out. */
   const showCurrent = useCallback(() => {
@@ -346,6 +346,7 @@ export function useRepository(
     close,
     mutate,
     refresh,
+    loaded,
     hasMore: commits.length >= loaded && loaded < MOST,
     loadMore,
   };

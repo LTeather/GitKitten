@@ -8,7 +8,7 @@ const groups = [
   {
     title: 'Changes & diffs',
     icon: FileDiff,
-    actions: ['nextChange', 'previousChange', 'nextFile', 'previousFile'],
+    actions: ['nextChange', 'previousChange', 'nextFile', 'previousFile', 'back', 'forward'],
   },
   {
     title: 'Panels',

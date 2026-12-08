@@ -290,10 +290,19 @@ impl GitService {
         } else {
             (0, 0)
         };
+        // Whether there is any change is enough, so reading stops at the first one.
+        let dirty = self
+            .run_limited(
+                &root,
+                &["status", "--porcelain=v1", "-z", "--untracked-files=normal"],
+                0,
+            )
+            .is_ok_and(|status| !status.is_empty());
         Ok(RemoteStatus {
             upstream,
             ahead,
             behind,
+            dirty,
             fetched,
         })
     }
@@ -993,11 +1002,24 @@ impl GitService {
                 "This file is too large to blame here. Use git blame in a terminal.",
             ));
         }
-        let mut args = vec!["blame", "--porcelain"];
-        args.extend(oid);
-        args.extend(["--", file]);
-        let bytes = self.run(&root, &args)?;
-        Ok(parse_blame(&String::from_utf8_lossy(&bytes)))
+        let read = |ignore: Option<&str>| {
+            let mut args = vec!["blame", "--porcelain"];
+            args.extend(ignore);
+            args.extend(oid);
+            args.extend(["--", file]);
+            let bytes = self.run(&root, &args)?;
+            Ok::<_, AppError>(parse_blame(&String::from_utf8_lossy(&bytes)))
+        };
+        // The file GitHub reads too. A link could lead out of the repository.
+        let listed = std::fs::symlink_metadata(root.join(IGNORE_REVS))
+            .is_ok_and(|entry| entry.is_file())
+            .then(|| read(Some(&format!("--ignore-revs-file={IGNORE_REVS}"))));
+        if let Some(Ok(mut blame)) = listed {
+            blame.ignoring = true;
+            return Ok(blame);
+        }
+        // Git refuses a list it cannot read. The lines' last commits are still worth showing.
+        read(None)
     }
     pub fn details(&self, path: &str, oid: &str) -> Result<CommitDetails> {
         validate_oid(oid)?;
@@ -3027,6 +3049,8 @@ pub struct RemoteStatus {
     pub upstream: Option<String>,
     pub ahead: u32,
     pub behind: u32,
+    /// Whether there are uncommitted changes, new files included.
+    pub dirty: bool,
     /// Whether this call fetched successfully.
     pub fetched: bool,
 }
@@ -3350,8 +3374,13 @@ pub struct Signing {
 }
 pub const SIGNING_FORMATS: [&str; 3] = ["openpgp", "ssh", "x509"];
 
+/// Commits that only reformatted files, which blame looks past.
+const IGNORE_REVS: &str = ".git-blame-ignore-revs";
+
 #[derive(Debug, Serialize)]
 pub struct Blame {
+    /// Whether the commits in the repository's `.git-blame-ignore-revs` were passed over.
+    ignoring: bool,
     lines: Vec<BlameLine>,
     commits: std::collections::HashMap<String, BlameCommit>,
 }
@@ -3361,6 +3390,7 @@ pub struct Blame {
 fn parse_blame(text: &str) -> Blame {
     const MAX_LINES: usize = 20_000;
     let mut blame = Blame {
+        ignoring: false,
         lines: vec![],
         commits: std::collections::HashMap::new(),
     };
@@ -5466,6 +5496,10 @@ b
         // Without a remote there is nothing to fetch or compare.
         let status = git.remote_status(path, true).unwrap();
         assert_eq!((status.upstream, status.fetched), (None, false));
+        assert!(!status.dirty);
+        std::fs::write(dir.path().join("new"), "untracked").unwrap();
+        assert!(git.remote_status(path, false).unwrap().dirty);
+        std::fs::remove_file(dir.path().join("new")).unwrap();
 
         let remote = tempfile::tempdir().unwrap();
         git.run(remote.path(), &["init", "--bare"]).unwrap();
@@ -5496,6 +5530,7 @@ b
 
         // Counting alone does not fetch, so the teammate's commit is unknown.
         let status = git.remote_status(path, false).unwrap();
+        assert!(status.dirty);
         assert_eq!((status.ahead, status.behind, status.fetched), (1, 0, false));
         let status = git.remote_status(path, true).unwrap();
         assert_eq!(status.upstream.as_deref(), Some("origin/main"));
@@ -6901,6 +6936,31 @@ b
             git.root("/no/such/folder").unwrap_err().code,
             "missing_folder"
         );
+    }
+
+    #[test]
+    fn blame_passes_over_the_listed_formatting_commits() {
+        let (dir, git) = repo();
+        let (root, path) = (dir.path(), dir.path().to_str().unwrap());
+        let commit = |text: &str| {
+            std::fs::write(root.join("cat"), text).unwrap();
+            git.run(root, &["add", "cat"]).unwrap();
+            git.run(root, &["commit", "-m", "cat"]).unwrap();
+            git.text(root, &["rev-parse", "HEAD"]).unwrap()
+        };
+        let written = commit("meow(1)\npurr(2)\n");
+        let formatted = commit("meow( 1 )\npurr( 2 )\n");
+        let owner = || {
+            let blame = git.blame(path, "cat", None).unwrap();
+            (blame.ignoring, blame.lines[0].oid.clone())
+        };
+        assert_eq!(owner(), (false, formatted.clone()));
+        let list = root.join(IGNORE_REVS);
+        std::fs::write(&list, format!("# Formatting\n{formatted}\n")).unwrap();
+        assert_eq!(owner(), (true, written));
+        // A list Git cannot read is left out.
+        std::fs::write(&list, "not a commit\n").unwrap();
+        assert_eq!(owner(), (false, formatted));
     }
 
     #[test]

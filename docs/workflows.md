@@ -28,7 +28,13 @@ top of their menus. Pins are remembered on this device.
 **Ctrl+F / ⌘F** searches the open diff, or history when no diff is open. Diff find
 is literal and case-insensitive, steps through up to 5,000 matches, and reaches
 lines outside the visible viewport. Change/file navigation shortcuts are listed
-in the app's keyboard help. On macOS the native menu bar offers the same commands.
+in the app's keyboard help.
+
+**Alt+← / Alt+→** (⌥ on macOS), or a mouse's back and forward buttons, return to the
+commits, diffs and blame views you looked at in this repository, in the history they
+were shown in. Ones you only passed for a moment are left out, as are commits that were
+rewritten and files with no changes left. The list lasts until you open another
+repository. On macOS the native menu bar offers the same commands.
 
 ## Installation
 
@@ -116,7 +122,9 @@ Right-click the author in the commit details to open their GitHub profile or the
 commits in this repository, or to copy their name, email or username.
 
 In **Blame**, right-click a line and choose **Blame before this change** to see who
-changed it earlier; the arrow goes back.
+changed it earlier; the arrow goes back. If the repository has a
+`.git-blame-ignore-revs` file in its top folder, blame skips the commits listed there,
+such as bulk reformatting, and says so above the file.
 
 Right-click a line in a diff to open your editor there, or a changed line to discard
 that line or hunk. In an older commit's diff, the line may have moved since. Discarding whole files
@@ -190,6 +198,10 @@ files in **Changes**; the stash is kept until you drop it.
 
 Background fetches refresh the open repository every five minutes and other
 recent projects every fifteen minutes without pulling into working files.
+
+In the repository menu and on the start screen, arrows count commits to pull and push,
+and a dot marks repositories with uncommitted changes, new files included. Coming back
+to the window looks for such changes again.
 
 Clones, fetches, pulls and pushes show Git's current step and percentage. The **X**
 beside the sync button, or **Cancel clone** in the clone dialog, stops them. A pull
@@ -297,7 +309,9 @@ After a merge, **Finish up** switches to the branch it went into and pulls it. I
 also delete the merged branch, here and on GitHub, which is ticked for your own pull
 requests. Only a branch still at the merged commit is deleted. Commit or stash your changes first if it has to switch branches.
 
-Switch the list between open and closed pull requests. In an open one, edit the
+Switch the list between open and closed pull requests, search their text, or show only
+**Mine** or those that need your review, yours or your team's. Found pull requests show
+their checks once opened. In an open one, edit the
 title and description, request or remove reviewers, mark a draft as ready or convert
 it back, or close it without merging. A closed pull request that was not merged can
 be reopened. Closed and merged pull requests still take comments.
@@ -467,7 +481,8 @@ Use **Ctrl** on Windows/Linux or **⌘** on macOS with these keys:
 | /       | Show keyboard shortcuts                 |
 
 With **Alt** (⌥ on macOS), ↓ and ↑ move to the next or previous change in a diff, and
-Shift+↓ and Shift+↑ to the next or previous file.
+Shift+↓ and Shift+↑ to the next or previous file. ← and → go back and forward through
+the commits and files you looked at; on macOS, so do ⌘[ and ⌘].
 
 On macOS these actions, and others such as **New Repository…** (⌘N), **Clone
 Repository…** (⇧⌘O), **Fetch** (⇧⌘T) and **Show in Finder** (⇧⌘F), are also in the

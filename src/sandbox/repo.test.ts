@@ -710,6 +710,11 @@ it('restores a file from a commit and blames earlier versions', () => {
   expect(r.blame('cat.txt').commits[second].previous).toEqual({ oid: first, file: 'cat.txt' });
   expect(r.blame('cat.txt', first).lines[0].oid).not.toBe(second);
 
+  r.worktree['.git-blame-ignore-revs'] = `# Formatting\n${second}\n`;
+  expect(r.blame('cat.txt').ignoring).toBe(true);
+  expect(r.blame('cat.txt').lines[0].oid).not.toBe(second);
+  delete r.worktree['.git-blame-ignore-revs'];
+
   const restore = { action: 'file_restore', value: 'cat.txt', base: first };
   r.mutate(restore);
   expect(r.worktree['cat.txt']).toBe(original);

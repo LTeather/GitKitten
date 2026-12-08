@@ -40,5 +40,15 @@ test('background fetches show commits to pull without pulling', async ({ page })
   await page.locator('.repo-picker > summary').click();
   const dog = page.locator('.recent-menu-item', { hasText: 'dog' });
   await expect(dog.getByRole('img', { name: '4 commits to pull' })).toBeVisible();
+
+  // Files edited elsewhere show once the window is used again, without a fetch.
+  const changes = dog.getByRole('img', { name: 'Uncommitted changes' });
+  await expect(changes).toHaveCount(0);
+  await page.evaluate(() => {
+    (window as any).__gitkittenTest.projectCounts['/projects/dog'].dirty = true;
+  });
+  await page.clock.runFor(31_000);
+  await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+  await expect(changes).toBeVisible();
   await page.screenshot({ path: 'test-results/background-fetch.png' });
 });

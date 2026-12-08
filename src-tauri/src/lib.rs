@@ -725,6 +725,19 @@ async fn github_search_issues(
         .await
 }
 #[tauri::command]
+async fn github_search_pulls(
+    state: State<'_, AppState>,
+    owner: String,
+    repo: String,
+    filter: github::PullFilter,
+    page: u32,
+) -> Result<Value> {
+    state
+        .github
+        .search_pulls(&owner, &repo, &filter, page)
+        .await
+}
+#[tauri::command]
 async fn github_alerts(state: State<'_, AppState>) -> Result<github::Alerts> {
     state.github.alerts().await
 }
@@ -1070,6 +1083,7 @@ pub fn run() {
             open_url,
             open_external,
             github_search_issues,
+            github_search_pulls,
             github_alerts,
             github_started_runs,
             notify,

@@ -33,6 +33,8 @@ export const paletteActions: Partial<Record<MenuAction, PaletteAction>> = {
   pulls: { label: 'Show pull requests', shortcut: 'pulls', words: 'pr github' },
   issues: { label: 'Show issues', shortcut: 'issues', words: 'github' },
   actions: { label: 'Show workflow runs', shortcut: 'actions', words: 'github actions ci' },
+  back: { label: 'Back', shortcut: 'back', words: 'previous commit file last' },
+  forward: { label: 'Forward', shortcut: 'forward', words: 'next commit file' },
   find: { label: 'Find in diff or history', shortcut: 'find', words: 'search' },
   refresh: { label: 'Refresh', shortcut: 'refresh', words: 'reload' },
   open: { label: 'Open repository…', shortcut: 'open', words: 'add local folder' },

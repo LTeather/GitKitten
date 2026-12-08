@@ -109,6 +109,7 @@ export function BlameView({ path, file, oid, onSelectCommit, onCopy, editor, onC
             {shown.oid
               ? `Blame as of ${shown.oid.slice(0, 7)}`
               : 'Blame · who last changed each line'}
+            {blame?.ignoring && ' · skips commits in .git-blame-ignore-revs'}
             {' · right-click a line to look further back'}
           </span>
         </div>

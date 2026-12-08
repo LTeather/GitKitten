@@ -24,6 +24,7 @@ import { DateText } from './DateText';
 import { SleepingKitten } from './SleepingKitten';
 import { Spinner } from './Spinner';
 import { ChoicePicker } from './ChoicePicker';
+import type { Reveal } from '../visits';
 
 const ROW_HEIGHT = 46;
 const MID = ROW_HEIGHT / 2;
@@ -227,6 +228,8 @@ interface Props {
   /** The first bad commit that bisect just found, highlighted for a moment. */
   culprit?: string | null;
   selected: string | null;
+  /** Scrolled to once for each object. */
+  reveal?: Reveal | null;
   onSelect: (oid: string) => void;
   hasMore: boolean;
   onLoadMore: () => void;
@@ -280,6 +283,7 @@ const Graph = memo(function Graph({
   arrived,
   culprit,
   selected,
+  reveal,
   onSelect,
   hasMore,
   onLoadMore,
@@ -365,6 +369,15 @@ const Graph = memo(function Graph({
     // The scroll event comes later, perhaps after the new commits.
     setTopRow(0);
   }, [view]);
+  const revealed = useRef<Reveal | null>(null);
+  useEffect(() => {
+    const node = scroll.current;
+    if (!node || !reveal || revealed.current === reveal || commits === reveal.stale) return;
+    revealed.current = reveal;
+    const top = commits.findIndex((commit) => commit.oid === reveal.oid) * ROW_HEIGHT;
+    const visible = top >= node.scrollTop && top + ROW_HEIGHT <= node.scrollTop + node.clientHeight;
+    if (top >= 0 && !visible) node.scrollTo({ top: Math.max(0, top - 100) });
+  }, [reveal, commits]);
   // Older commits load before the end comes into view. Each list asks only once, so a
   // failure leaves the button to try again.
   const nearEnd = start + count >= commits.length;
@@ -504,7 +517,7 @@ const Graph = memo(function Graph({
       onDoubleClick={() => saveColumns({ ...columns, [column]: DEFAULT_COLUMNS[column] })}
       onKeyDown={(event) => {
         const step = { ArrowLeft: -10, ArrowRight: 10 }[event.key];
-        if (!step) return;
+        if (!step || event.altKey) return;
         event.preventDefault();
         const current = column === 'graph' ? graphWidth : columns[column];
         const flip = column === 'author' || column === 'date' ? -1 : 1;

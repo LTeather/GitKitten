@@ -85,6 +85,7 @@ const state = {
     },
   ],
   issueSearches: [] as Record<string, unknown>[],
+  pullSearches: [] as Record<string, unknown>[],
   alerts: { reviews: [], failing: [] } as Record<'reviews' | 'failing', unknown[]>,
   startedRuns: [] as unknown[],
   notices: [] as { title: unknown; body: unknown }[],
@@ -187,7 +188,7 @@ const state = {
   /** Commits the next background fetch of the open repository finds upstream. */
   incoming: 0,
   /** Counts other recent projects report, by path. */
-  projectCounts: { '/projects/dog': { ahead: 0, behind: 4 } } as Record<
+  projectCounts: { '/projects/dog': { ahead: 0, behind: 4, dirty: false } } as Record<
     string,
     { ahead: number; behind: number }
   >,
@@ -726,6 +727,25 @@ mockIPC(
       case 'github_search_issues':
         state.issueSearches.push({ ...(args.filter as object), page: args.page });
         return { total_count: 1, items: [{ ...state.issues[0], title: 'A found issue' }] };
+      case 'github_search_pulls':
+        state.pullSearches.push({ ...(args.filter as object), page: args.page });
+        // Like GitHub's search: an issue, without the branches.
+        return {
+          total_count: 1,
+          items: [
+            {
+              number: 8,
+              title: 'A found pull request',
+              html_url: 'https://github.com/kitten/cat/pull/8',
+              body: '',
+              draft: false,
+              state: 'open',
+              user: null,
+              updated_at: '2026-12-04T12:00:00Z',
+              pull_request: { merged_at: null },
+            },
+          ],
+        };
       case 'github_alerts':
         return structuredClone(state.alerts);
       case 'github_started_runs':

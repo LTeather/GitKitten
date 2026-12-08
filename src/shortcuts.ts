@@ -37,6 +37,8 @@ export const shortcuts = {
     label: 'Previous file',
     keys: 'Shift+↑',
   },
+  back: { key: 'ArrowLeft', alt: true, label: 'Back to the last commit or file', keys: '←' },
+  forward: { key: 'ArrowRight', alt: true, label: 'Forward again', keys: '→' },
   help: { key: '/', label: 'Keyboard shortcuts', keys: '/' },
 } as const satisfies Record<string, Shortcut>;
 

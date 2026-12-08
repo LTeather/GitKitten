@@ -6,7 +6,7 @@ import { displayPath, repositoryName } from '../paths';
 import { usePins } from '../pins';
 import { inSandbox } from '../sandbox/flag';
 import { GitHubConnection } from './GitHubConnection';
-import { SyncCounts } from './SyncCounts';
+import { ChangesDot, SyncCounts } from './SyncCounts';
 import type { RemoteStatus } from '../types';
 
 interface Props {
@@ -92,6 +92,7 @@ export function Welcome({
                       <span>{displayPath(path)}</span>
                     </div>
                     {pinned.includes(path) && <Pin size={13} aria-label="Pinned" />}
+                    {remoteStatus[path]?.dirty && <ChangesDot />}
                     {remoteStatus[path] && (
                       <SyncCounts
                         ahead={remoteStatus[path].ahead}

@@ -22,7 +22,15 @@ import type {
   StarterFiles,
   StashDetails,
 } from './types';
-import type { Check, CreatedRepository, GitHubRemote, PullAction, PullRequest } from './github';
+import type {
+  Check,
+  CreatedRepository,
+  FoundPull,
+  GitHubRemote,
+  PullAction,
+  PullFilter,
+  PullRequest,
+} from './github';
 import type { OpenRequest } from './openRequests';
 import type { Alerts, StartedRun } from './alerts';
 import type { Issue, IssueAction, IssueFilter, JobLog, RunAction } from './issues';
@@ -141,6 +149,13 @@ export const api = {
     invoke<T>('github_issue', { owner, repo, request }),
   githubSearchIssues: (owner: string, repo: string, filter: IssueFilter, page: number) =>
     invoke<{ total_count: number; items: Issue[] }>('github_search_issues', {
+      owner,
+      repo,
+      filter,
+      page,
+    }),
+  githubSearchPulls: (owner: string, repo: string, filter: PullFilter, page: number) =>
+    invoke<{ total_count: number; items: FoundPull[] }>('github_search_pulls', {
       owner,
       repo,
       filter,

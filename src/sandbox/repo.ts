@@ -609,16 +609,28 @@ export class SandboxRepo {
     for (let oid = tip; oid; oid = this.store.get(oid).parents[0] ?? null) chain.unshift(oid);
     let text = '';
     let owners: string[] = [];
+    const list = this.worktree['.git-blame-ignore-revs'];
+    const ignored = new Set(list?.split('\n').map((line) => line.replace(/#.*/, '').trim()));
     const advance = (next: string, owner: string) => {
       const kept: string[] = [];
       let index = 0;
+      // Lines an ignored commit replaced keep their owners.
+      let added = 0;
+      let removed: string[] = [];
+      const settle = () => {
+        for (let i = 0; i < added; i++)
+          kept.push((ignored.has(owner) ? removed[i] : undefined) ?? owner);
+        added = 0;
+        removed = [];
+      };
       for (const op of lineOps(text, next)) {
-        if (op.kind === '+') kept.push(owner);
-        else {
-          if (op.kind === ' ') kept.push(owners[index]);
-          index++;
-        }
+        if (op.kind === '+') added++;
+        else if (op.kind === ' ') {
+          settle();
+          kept.push(owners[index++]);
+        } else removed.push(owners[index++]);
       }
+      settle();
       text = next;
       owners = kept;
     };
@@ -648,6 +660,7 @@ export class SandboxRepo {
       };
     }
     return {
+      ignoring: list !== undefined,
       lines: lines(current).map((line, index) => ({
         oid: owners[index],
         text: line.replace(/\n$/, ''),

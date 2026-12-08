@@ -13,6 +13,8 @@ export const menuActions = [
   'clone',
   'find',
   'palette',
+  'back',
+  'forward',
   'changes',
   'history',
   'branches',

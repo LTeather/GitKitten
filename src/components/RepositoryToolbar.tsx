@@ -18,7 +18,7 @@ import { useBranchPull } from '../hooks/useBranchPull';
 import type { HistoryView } from '../hooks/useRepository';
 import { displayPath, repositoryName } from '../paths';
 import { lastFetched, recordFetch, syncAction } from '../sync';
-import { SyncCounts } from './SyncCounts';
+import { ChangesDot, SyncCounts } from './SyncCounts';
 import { useMenuActions } from '../appMenu';
 import { matchesShortcut, shortcutsBlocked } from '../shortcuts';
 import { toggleRepositoryPin, usePins } from '../pins';
@@ -353,6 +353,9 @@ export function RepositoryToolbar({
                     onContextMenu={onRepositoryMenu && ((event) => onRepositoryMenu(path, event))}
                   >
                     <span>{repositoryName(path)}</span>
+                    {(path === snapshot.root
+                      ? snapshot.files.length > 0
+                      : remoteStatus[path]?.dirty) && <ChangesDot />}
                     {path === snapshot.root ? (
                       <SyncCounts
                         ahead={snapshot.ahead}

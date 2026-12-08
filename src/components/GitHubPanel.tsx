@@ -11,7 +11,14 @@ import {
 } from 'lucide-react';
 import { useChanged } from '../hooks/useChanged';
 import { api } from '../api';
-import { pullState, type GitHubRemote, type GitHubRepository, type PullRequest } from '../github';
+import {
+  fromSearch,
+  pullState,
+  type GitHubRemote,
+  type GitHubRepository,
+  type PullFilter,
+  type PullRequest,
+} from '../github';
 import type { Issue } from '../issues';
 import { errorMessage, type Snapshot } from '../types';
 import { ActionsPanel } from './ActionsPanel';
@@ -90,6 +97,13 @@ export function GitHubPanel({
   const [tab, setTab] = useState<GitHubTab>(openTab?.tab ?? 'pulls');
   const [pulls, setPulls] = useState<PullRequest[]>([]);
   const [pullFilter, setPullFilter] = useState<'pulls' | 'pulls_closed'>('pulls');
+  // What is typed, and what is searched for once typing pauses.
+  const [text, setText] = useState('');
+  const [search, setSearch] = useState('');
+  const [who, setWho] = useState<PullFilter['who']>('anyone');
+  const filtering = !!search || who !== 'anyone';
+  // What the list on screen answers.
+  const shownQuery = useRef('');
   const [remote, setRemote] = useState<GitHubRemote | null>(null);
   const [repository, setRepository] = useState<GitHubRepository | null>(null);
   const [page, setPage] = useState(1);
@@ -129,7 +143,17 @@ export function GitHubPanel({
   }, [createRequest]);
 
   useEffect(() => {
+    if (text.trim() === search) return;
+    const timer = setTimeout(() => {
+      setSearch(text.trim());
+      setPage(1);
+    }, 400);
+    return () => clearTimeout(timer);
+  }, [text, search]);
+
+  useEffect(() => {
     const request = ++requestId.current;
+    const query = JSON.stringify([path, pullFilter, search, who, page]);
     setLoading(true);
     setError('');
     void (async () => {
@@ -141,12 +165,22 @@ export function GitHubPanel({
         if (tab !== 'pulls') return;
         if (nextRemote) {
           const [result, details] = await Promise.all([
-            api.github<PullRequest[]>(pullFilter, page, nextRemote.owner, nextRemote.repo),
+            filtering
+              ? api
+                  .githubSearchPulls(
+                    nextRemote.owner,
+                    nextRemote.repo,
+                    { text: search, who, closed: pullFilter === 'pulls_closed' },
+                    page,
+                  )
+                  .then((found) => found.items.map(fromSearch))
+              : api.github<PullRequest[]>(pullFilter, page, nextRemote.owner, nextRemote.repo),
             api
               .github<GitHubRepository>('repo', 1, nextRemote.owner, nextRemote.repo)
               .catch(() => null),
           ]);
           if (request !== requestId.current) return;
+          shownQuery.current = query;
           lastCount.current = result.length;
           setPulls(result);
           setRepository(details);
@@ -156,7 +190,13 @@ export function GitHubPanel({
           lastCount.current = 0;
         }
       } catch (error) {
-        if (request === requestId.current) setError(errorMessage(error));
+        if (request !== requestId.current) return;
+        setError(errorMessage(error));
+        // A failed refresh keeps the list, but another search's results would mislead.
+        if (tab === 'pulls' && shownQuery.current !== query) {
+          setPulls([]);
+          lastCount.current = 0;
+        }
       } finally {
         if (request === requestId.current) setLoading(false);
       }
@@ -164,7 +204,7 @@ export function GitHubPanel({
     return () => {
       requestId.current++;
     };
-  }, [path, tab, page, pullFilter, generation]);
+  }, [path, tab, page, pullFilter, search, who, generation]);
 
   const changeTab = (tab: GitHubTab) => {
     setTab(tab);
@@ -177,6 +217,11 @@ export function GitHubPanel({
     setPullFilter(filter);
     setPage(1);
     setSelected(null);
+  };
+  const clearFilters = () => {
+    setText('');
+    setSearch('');
+    setWho('anyone');
   };
   const reloadList = () => {
     setGeneration((value) => value + 1);
@@ -227,7 +272,7 @@ export function GitHubPanel({
           <button onClick={onSettings}>GitHub settings</button>
         </div>
       )}
-      {loading && !(tab === 'pulls' ? pulls.length : remote) ? (
+      {loading && !remote ? (
         <p className="subtle-empty loading-message">Loading from GitHub…</p>
       ) : !remote ? (
         !error && <div className="notice">This repository has no supported GitHub remote.</div>
@@ -271,6 +316,31 @@ export function GitHubPanel({
               </button>
             )}
           </div>
+          <div className="issue-filters" role="search" aria-label="Filter pull requests">
+            <input
+              type="search"
+              aria-label="Search pull requests"
+              placeholder="Search pull requests"
+              maxLength={200}
+              value={text}
+              onChange={(event) => setText(event.target.value)}
+            />
+            <div>
+              <ChoicePicker
+                label="Whose pull requests"
+                value={who}
+                choices={[
+                  { value: 'anyone', label: 'Everyone’s' },
+                  { value: 'mine', label: 'Mine' },
+                  { value: 'review', label: 'Needs my review' },
+                ]}
+                onChange={(value) => {
+                  setWho(value as typeof who);
+                  setPage(1);
+                }}
+              />
+            </div>
+          </div>
           {snapshot && creating && (
             <PullRequestCreate
               remote={remote}
@@ -279,11 +349,15 @@ export function GitHubPanel({
               onCancel={() => setCreating(false)}
               onCreated={(pr) => {
                 setCreating(false);
+                clearFilters();
                 showPulls('pulls');
                 setSelected(pr.number);
                 reloadList();
               }}
             />
+          )}
+          {loading && !listed.length && (
+            <p className="subtle-empty loading-message">Loading from GitHub…</p>
           )}
           {listed.map((pr) => (
             <ItemCard
@@ -317,7 +391,11 @@ export function GitHubPanel({
           ))}
           {!listed.length && !error && !loading && (
             <p className="subtle-empty">
-              {pullFilter === 'pulls' ? 'No open pull requests.' : 'No closed pull requests.'}
+              {filtering
+                ? 'No pull requests match.'
+                : pullFilter === 'pulls'
+                  ? 'No open pull requests.'
+                  : 'No closed pull requests.'}
             </p>
           )}
         </>

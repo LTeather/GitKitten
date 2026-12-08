@@ -90,6 +90,7 @@ branch exploration; preserve that direction and GitKitten's own branding.
 | `src/commitDraft.ts`                                                                 | Per-repository commit messages, kept across restarts                   |
 | `src/palette.ts`, `src/components/CommandPalette.tsx`                                | Command palette search over menu actions, branches and repositories    |
 | `src/diffFind.ts`, `src/codeDisplay.ts`                                              | Find in diff, change stepping, diff text size and wrapping             |
+| `src/visits.ts`, `src/hooks/useVisits.ts`                                            | Back and forward through viewed commits and files                      |
 | `src/pins.ts`                                                                        | Pinned repositories and branches, stored on this device                |
 | `src-tauri/src/branch_cleanup.rs`, `src/components/CleanupDialog.tsx`                | Finding and deleting merged or abandoned local branches                |
 | `src/branchDeletion.ts`, `src/components/DeleteBranchDialog.tsx`                     | Deleting one branch, its remote copy and the lost-commit warning       |
@@ -256,6 +257,8 @@ branch exploration; preserve that direction and GitKitten's own branding.
   with `branch_delete` and `remote_branch_delete`, so a branch that moved on is kept.
 - Find in diff searches the parsed lines, never the rendered rows. Wrapped diffs are not
   virtualized, so keep `WRAP_LIMIT`.
+- Back and forward (`src/visits.ts`) restore a place's history view, commit and file
+  together, and skip places that no longer exist. They never change refs or files.
 - Keep find literal and case-insensitive with `FIND_LIMIT`; changing text size,
   wrapping or find state must not change original hunk/line selection identities.
   Display preferences are saved through the settings queue, independently of

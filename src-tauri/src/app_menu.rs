@@ -30,6 +30,9 @@ const EDIT: &[Item] = &[("find", "Find…", "Cmd+F")];
 const VIEW: &[Item] = &[
     ("palette", "Command Palette…", "Cmd+K"),
     LINE,
+    ("back", "Back", "Cmd+["),
+    ("forward", "Forward", "Cmd+]"),
+    LINE,
     ("changes", "Changes", "Cmd+1"),
     ("history", "History", "Cmd+2"),
     ("branches", "Repository", "Cmd+3"),

@@ -532,7 +532,7 @@ test('background fetches show a project with commits to pull', async ({ page }) 
   const menu = page.locator('.repo-picker .menu-popover');
   // The sample has a commit to push; runway-tools already knew of one to pull.
   await expect(
-    menu.locator('.recent-menu-item', { hasText: 'idle-airways' }).getByRole('img'),
+    menu.locator('.recent-menu-item', { hasText: 'idle-airways' }).locator('.sync-counts'),
   ).toHaveAccessibleName('1 commit to push');
   const tools = menu.locator('.recent-menu-item', { hasText: 'runway-tools' });
   await expect(tools.getByRole('img')).toHaveAccessibleName('1 commit to pull');

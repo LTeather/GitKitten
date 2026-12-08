@@ -134,6 +134,18 @@ describe('sandbox pull request and issue management', () => {
     github.write(owner, name, { action: 'reopen', number: 13 });
     expect(pull()).toMatchObject({ state: 'open' });
   });
+  it('finds pull requests by text, author and review request', () => {
+    const { github } = open();
+    const find = (filter: object) =>
+      github
+        .searchPulls(owner, name, { text: '', who: 'anyone', closed: false, ...filter }, 1)
+        .items.map((pull) => pull.number);
+    expect(find({ text: 'TEAL gates' })).toEqual([14]);
+    expect(find({ who: 'review' })).toEqual([14]);
+    expect(find({ who: 'mine' })).toEqual([15]);
+    github.write(owner, name, { action: 'close', number: 13 });
+    expect(find({ closed: true, text: 'night' })).toEqual([13]);
+  });
   it('labels, assigns and finds issues', () => {
     const { github } = open();
     const find = (filter: object) =>

@@ -8,6 +8,8 @@ import type {
   PullAction,
   PullRequestComment,
   PullRequestReview,
+  FoundPull,
+  PullFilter,
 } from '../github';
 import { progressState } from '../issues';
 import type { Alerts, StartedRun } from '../alerts';
@@ -522,6 +524,25 @@ export class GitHubServer {
       )
       .sort((a, b) => b.updated - a.updated)
       .map((issue) => this.issue(repo, issue));
+    return { total_count: items.length, items: page > 1 ? [] : items };
+  }
+  searchPulls(owner: string, name: string, filter: PullFilter, page: number) {
+    const repo = this.repo(owner, name);
+    const me = this.viewer.login;
+    const words = filter.text.toLowerCase().split(/\s+/).filter(Boolean);
+    const items = repo.pulls
+      .filter(
+        (pull) =>
+          pull.state === (filter.closed ? 'closed' : 'open') &&
+          (filter.who !== 'mine' || pull.user === me) &&
+          (filter.who !== 'review' || pull.reviewers?.includes(me)) &&
+          words.every((word) => `${pull.title}\n${pull.body}`.toLowerCase().includes(word)),
+      )
+      .sort((a, b) => b.updated - a.updated)
+      .map((pull): FoundPull => {
+        const { head: _head, merged_at, ...found } = this.summary(repo, pull);
+        return { ...found, pull_request: { merged_at } };
+      });
     return { total_count: items.length, items: page > 1 ? [] : items };
   }
   /** Every sandbox run counts as started by the signed-in account. */

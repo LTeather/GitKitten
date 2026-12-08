@@ -4,7 +4,7 @@
 import { emit } from '@tauri-apps/api/event';
 import { mockIPC } from '@tauri-apps/api/mocks';
 import { SWITCHES } from '../branches';
-import type { PullAction } from '../github';
+import type { PullAction, PullFilter } from '../github';
 import type { IssueAction, IssueFilter, RunAction } from '../issues';
 import type { Identity, Mutation, Settings, Signing, StarterFiles } from '../types';
 import { createSandbox, SAMPLE_PATH, TOOLS_PATH, viewer } from './seed';
@@ -143,8 +143,8 @@ export function installSandbox() {
           const repo = repoAt(args.path);
           const fetched = !!args.fetch && !!repo.remote;
           if (fetched) repo.fetch();
-          const { upstream, ahead, behind } = repo.snapshot();
-          return { upstream, ahead, behind, fetched };
+          const { upstream, ahead, behind, files } = repo.snapshot();
+          return { upstream, ahead, behind, dirty: files.length > 0, fetched };
         }
         case 'history':
           return repoAt(args.path).history(
@@ -302,6 +302,14 @@ export function installSandbox() {
             String(args.owner),
             String(args.repo),
             args.filter as IssueFilter,
+            Number(args.page ?? 1),
+          );
+        case 'github_search_pulls':
+          requireSignIn();
+          return github.searchPulls(
+            String(args.owner),
+            String(args.repo),
+            args.filter as PullFilter,
             Number(args.page ?? 1),
           );
         case 'github_alerts':
