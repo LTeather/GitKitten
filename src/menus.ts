@@ -39,25 +39,47 @@ export interface MenuActions {
   /** Add the changes ticked for the next commit to an earlier one. */
   addChanges?: { files: number; start: (commit: Commit) => void };
   /** Keep a branch at the top of its lists, or stop doing so. */
-  pins?: { names: string[]; toggle: (name: string) => void };
+  pins?: {
+    names: string[];
+    toggle: (name: string) => void;
+    /** Put a pin in the place of another. */
+    move: (name: string, target: string) => void;
+  };
 }
 
 export interface RepositoryMenu {
-  pinned: boolean;
+  /** The pinned repositories in order, with this one if it is pinned. */
+  pins: string[];
+  path: string;
   editorName: string;
   /** Why its folder cannot be opened, or the repository removed, right now. */
   openDisabled: string | false;
   removeDisabled: string | false;
   togglePin: () => void;
+  movePin: (target: string) => void;
   copyPath: () => void;
   open: (action: 'reveal' | 'editor') => void;
   remove: () => void;
 }
 
+/** Moves a pinned item past its neighbours in `names`. */
+function movePinItems(names: string[], name: string, move: (target: string) => void): MenuItem[] {
+  const index = names.indexOf(name);
+  if (index < 0) return [];
+  return [
+    { label: 'Move pin up', target: names[index - 1] },
+    { label: 'Move pin down', target: names[index + 1] },
+  ].flatMap(({ label, target }) => (target ? [{ label, onSelect: () => move(target) }] : []));
+}
+
 /** The menu of a repository in the app's lists. */
 export function repositoryMenu(menu: RepositoryMenu): MenuItem[] {
   return [
-    { label: menu.pinned ? 'Unpin' : 'Pin to the top', onSelect: menu.togglePin },
+    {
+      label: menu.pins.includes(menu.path) ? 'Unpin' : 'Pin to the top',
+      onSelect: menu.togglePin,
+    },
+    ...movePinItems(menu.pins, menu.path, menu.movePin),
     { label: 'Copy path', onSelect: menu.copyPath },
     {
       label: 'Show in file manager',
@@ -182,6 +204,16 @@ export function refMenu(
             label: actions.pins.names.includes(ref.name) ? 'Unpin branch' : 'Pin branch',
             onSelect: () => actions.pins!.toggle(ref.name),
           },
+          // Past the next one of its kind: the sidebar lists local and remote apart.
+          ...movePinItems(
+            actions.pins.names.filter(
+              (name) =>
+                name.startsWith(kind === 'local' ? 'refs/heads/' : 'refs/remotes/') &&
+                snapshot.references.some((other) => other.name === name),
+            ),
+            ref.name,
+            (target) => actions.pins!.move(ref.name, target),
+          ),
         ]
       : []),
     {

@@ -23,7 +23,9 @@ _Screenshots use invented sandbox data in Dark mode with the Default accent._
 Press **Ctrl+K** (**⌘K** on macOS) to search commands, branches and repositories.
 Only available commands are offered; their usual confirmations and permissions
 still apply. Pin frequently used repositories or branches to keep them near the
-top of their menus. Pins are remembered on this device.
+top of their menus. Drag pinned rows in those menus to reorder them, press
+**Alt+Up/Down** (**⌥↑/↓**) on a focused one, or right-click and choose **Move pin up**
+or **Move pin down**. Pins and their order are remembered on this device.
 
 **Ctrl+F / ⌘F** searches the open diff, or history when no diff is open. Diff find
 is literal and case-insensitive, steps through up to 5,000 matches, and reaches
@@ -293,7 +295,7 @@ fall back to line highlights.
 ## GitHub pull requests, issues and Actions
 
 Open **Pull requests**, **View issues** or **View actions** from **Repository**.
-Switch between the three tabs in the GitHub panel. Find repositories in the
+Switch between the four tabs in the GitHub panel. Find repositories in the
 repository picker or clone dialog.
 
 ### Pull requests
@@ -323,6 +325,15 @@ kind load automatically. If a page fails, loaded messages remain visible and the
 list is marked incomplete. Files load 100 at a time with **Load more files**. Open
 the PR on GitHub for content beyond these limits.
 
+On a diff line, **Comment** posts straight away and **Add to review** keeps the comment
+until you approve, comment or request changes, then sends them all together. Pending
+comments stay on this device until sent, removed or you sign out. **Resolve** folds a
+finished thread; open it to read it or choose **Unresolve**.
+
+Edit or delete your own comments with the buttons in their heading. Review summaries can
+be edited but not deleted. Add an emoji reaction to descriptions and comments, and click
+yours again to take it back. Both also work in issues.
+
 Descriptions and comments show their Markdown formatting. `#12` and `@name` link to
 GitHub. Links to other sites show their address and ask before opening your browser.
 Images appear as links and are not downloaded.
@@ -335,10 +346,18 @@ control that updates GitHub. HTML and remote images are not embedded.
 
 The **Issues** tab lists open or closed issues. Search their text, or filter by label
 or assignee. Open an issue to set its labels and assign people. Create one, comment, close it as
-completed or not planned, or reopen it. **Create branch…** suggests a name from the
+completed or not planned, or reopen it. Its title and description can be edited. **Create branch…** suggests a name from the
 issue, such as `12-gate-b7-is-stuck`. **Close with commit** adds `Closes #12` to the
 next commit's description; GitHub closes the issue when that commit reaches the
 default branch.
+
+### Releases
+
+The **Releases** tab lists releases with their notes and files. **New release** takes a tag
+GitHub already has, or creates one from a branch you choose when you publish. A tag that is
+only on your computer must be pushed first. **Generate notes** lists the merged pull
+requests. Save a draft to finish later; only drafts can be deleted here, and files are
+added on GitHub.
 
 ### Actions
 
@@ -471,21 +490,21 @@ that server's public OAuth client ID with device flow enabled, then sign in agai
 
 Use **Ctrl** on Windows/Linux or **⌘** on macOS with these keys:
 
-| Keys    | Action                                  |
-| ------- | --------------------------------------- |
-| O       | Open repository                         |
-| R       | Refresh repository                      |
-| K       | Command palette                         |
-| F       | Find in the open diff, or in history    |
-| Enter   | Submit commit or dialog form            |
-| B       | Switch branch                           |
-| Shift+N | New branch                              |
-| P       | Push/publish branch                     |
-| Shift+P | Pull                                    |
-| Z       | Undo last operation outside text fields |
-| 1, 2, 3 | Show changes, history or repository     |
-| 4, 5, 6 | Show pull requests, issues or actions   |
-| /       | Show keyboard shortcuts                 |
+| Keys       | Action                                          |
+| ---------- | ----------------------------------------------- |
+| O          | Open repository                                 |
+| R          | Refresh repository                              |
+| K          | Command palette                                 |
+| F          | Find in the open diff, or in history            |
+| Enter      | Submit commit or dialog form                    |
+| B          | Switch branch                                   |
+| Shift+N    | New branch                                      |
+| P          | Push/publish branch                             |
+| Shift+P    | Pull                                            |
+| Z          | Undo last operation outside text fields         |
+| 1, 2, 3    | Show changes, history or repository             |
+| 4, 5, 6, 7 | Show pull requests, issues, actions or releases |
+| /          | Show keyboard shortcuts                         |
 
 With **Alt** (⌥ on macOS), ↓ and ↑ move to the next or previous change in a diff, and
 Shift+↓ and Shift+↑ to the next or previous file. ← and → go back and forward through

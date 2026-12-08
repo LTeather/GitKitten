@@ -8,6 +8,7 @@ import {
   GitBranchPlus,
   GitCommitHorizontal,
   MessageSquare,
+  Pencil,
 } from 'lucide-react';
 import { useGrowth } from '../hooks/useFold';
 import { api } from '../api';
@@ -33,11 +34,16 @@ import { Markdown } from './Markdown';
 import { Pagination } from './Pagination';
 import { ToggleList } from './ToggleList';
 import { useRepositoryNames } from '../hooks/useRepositoryNames';
+import { ConversationContext, useTalk } from '../hooks/useTalk';
+import { EditForm } from './PullRequestDetail';
+import { Reactions } from './Reactions';
 import { Spinner } from './Spinner';
 import { useToast } from './Toasts';
 
 interface Props {
   remote: GitHubRemote;
+  /** Signed-in GitHub login, whose comments can be changed. */
+  viewer: string | null;
   /** Changes when the panel's refresh button is used. */
   generation: number;
   onLoading: (loading: boolean) => void;
@@ -53,6 +59,7 @@ const author = (item: { user: { login: string } | null }) => item.user?.login ??
 
 export function IssuesPanel({
   remote,
+  viewer,
   generation,
   onLoading,
   onError,
@@ -256,6 +263,7 @@ export function IssuesPanel({
           >
             <IssueDetail
               remote={remote}
+              viewer={viewer}
               issue={issue}
               generation={generation}
               labels={labels}
@@ -288,6 +296,7 @@ export function IssuesPanel({
 
 function IssueDetail({
   remote,
+  viewer,
   issue,
   generation,
   labels,
@@ -298,6 +307,7 @@ function IssueDetail({
   onChanged,
 }: {
   remote: GitHubRemote;
+  viewer: string | null;
   issue: Issue;
   generation: number;
   labels: ReturnType<typeof useRepositoryNames>;
@@ -309,6 +319,8 @@ function IssueDetail({
 }) {
   const [comments, setComments] = useState<IssueComment[] | null>(null);
   const [complete, setComplete] = useState(true);
+  const [editing, setEditing] = useState(false);
+  const { conversation } = useTalk(remote, issue.number, viewer, onError);
   const [commentError, setCommentError] = useState('');
   useGrowth(`${!!comments || !!commentError}`);
   const [body, setBody] = useState('');
@@ -319,6 +331,7 @@ function IssueDetail({
   useEffect(() => {
     let current = true;
     setCommentError('');
+    conversation.reload(true);
     void loadPages((page) =>
       api.github<IssueComment[]>('issue_comments', page, owner, repo, issue.number),
     )
@@ -375,158 +388,208 @@ function IssueDetail({
     void send<Issue>(request, onChanged, message);
 
   return (
-    <div className="pr-detail" aria-label={`Issue #${issue.number}`}>
-      <div className="pr-meta">
-        <span className={`pr-state ${open ? 'open' : 'closed'}`}>
-          {open ? 'Open' : issue.state_reason === 'not_planned' ? 'Not planned' : 'Closed'}
-        </span>
-      </div>
-      <div className="pr-body">
-        {issue.body ? (
-          <Markdown text={issue.body} remote={remote} onError={onError} />
-        ) : (
-          <p>No description provided.</p>
-        )}
-      </div>
-      <ToggleList
-        title="Labels"
-        empty="None"
-        chosen={labelNames(issue)}
-        colors={labelColors(issue)}
-        choices={labels.names}
-        disabled={!!busy}
-        onOpen={labels.load}
-        onToggle={toggleLabel}
-      />
-      <ToggleList
-        title="Assignees"
-        empty="No one"
-        chosen={assigneeNames(issue)}
-        choices={people.names}
-        avatars={{ ...people.avatars, ...avatarsOf(issue.assignees) }}
-        disabled={!!busy}
-        onOpen={people.load}
-        onToggle={toggleAssignee}
-      />
-      <div className="section-heading">
-        Comments <b>{issue.comments}</b>
-      </div>
-      {commentError && <div className="notice error">{commentError}</div>}
-      {!comments && !commentError && issue.comments > 0 && (
-        <p className="subtle-empty loading-message">Loading comments…</p>
-      )}
-      {comments?.map((comment) => (
-        <Comment
-          key={comment.id}
-          author={author(comment)}
-          avatarUrl={comment.user?.avatar_url}
-          at={comment.created_at}
-          body={comment.body}
-          remote={remote}
-          onError={onError}
-        />
-      ))}
-      {comments && !complete && (
-        <p className="subtle-empty">
-          Showing the first {comments.length} comments. Open the issue on GitHub for the rest.
-        </p>
-      )}
-      <div className="pr-section">
-        <SuggestField
-          aria-label="Issue comment"
-          rows={3}
-          placeholder="Leave a comment"
-          value={body}
-          disabled={!!busy}
-          onValue={setBody}
-        />
-        <div className="button-row">
+    <ConversationContext.Provider value={conversation}>
+      <div className="pr-detail" aria-label={`Issue #${issue.number}`}>
+        <div className="pr-meta">
+          <span className={`pr-state ${open ? 'open' : 'closed'}`}>
+            {open ? 'Open' : issue.state_reason === 'not_planned' ? 'Not planned' : 'Closed'}
+          </span>
           <button
-            className="tint-accent"
-            disabled={!!busy || !body.trim()}
-            onClick={() =>
-              void send<IssueComment>(
-                { action: 'comment', number: issue.number, body: body.trim() },
-                (comment) => {
-                  setBody('');
-                  setComments((list) => [...(list ?? []), comment]);
-                  onChanged({ ...issue, comments: issue.comments + 1 });
+            className="issue-edit"
+            data-tooltip="Edit title and description"
+            aria-label="Edit title and description"
+            disabled={!!busy || editing}
+            onClick={() => setEditing(true)}
+          >
+            <Pencil size={13} />
+          </button>
+        </div>
+        {editing ? (
+          <EditForm
+            item={issue}
+            label="Edit issue"
+            busy={busy === 'edit'}
+            onCancel={() => setEditing(false)}
+            onSave={(title, body) =>
+              void send<Issue>(
+                { action: 'edit', number: issue.number, title, body },
+                (next) => {
+                  onChanged(next);
+                  setEditing(false);
                 },
-                'Comment posted.',
+                'Issue updated.',
               )
             }
-          >
-            {busy === 'comment' && <Spinner />}
-            {busy === 'comment' ? 'Posting…' : 'Comment'}
-          </button>
-          {open ? (
-            <>
+          />
+        ) : (
+          <div className="pr-body">
+            {issue.body ? (
+              <Markdown text={issue.body} remote={remote} onError={onError} />
+            ) : (
+              <p>No description provided.</p>
+            )}
+            <Reactions
+              subject="issue"
+              id={issue.number}
+              counts={issue.reactions}
+              onCounts={(reactions) => onChanged({ ...issue, reactions })}
+            />
+          </div>
+        )}
+        <ToggleList
+          title="Labels"
+          empty="None"
+          chosen={labelNames(issue)}
+          colors={labelColors(issue)}
+          choices={labels.names}
+          disabled={!!busy}
+          onOpen={labels.load}
+          onToggle={toggleLabel}
+        />
+        <ToggleList
+          title="Assignees"
+          empty="No one"
+          chosen={assigneeNames(issue)}
+          choices={people.names}
+          avatars={{ ...people.avatars, ...avatarsOf(issue.assignees) }}
+          disabled={!!busy}
+          onOpen={people.load}
+          onToggle={toggleAssignee}
+        />
+        <div className="section-heading">
+          Comments <b>{issue.comments}</b>
+        </div>
+        {commentError && <div className="notice error">{commentError}</div>}
+        {!comments && !commentError && issue.comments > 0 && (
+          <p className="subtle-empty loading-message">Loading comments…</p>
+        )}
+        {comments?.map((comment) => (
+          <Comment
+            key={comment.id}
+            author={author(comment)}
+            avatarUrl={comment.user?.avatar_url}
+            at={comment.created_at}
+            body={comment.body}
+            remote={remote}
+            onError={onError}
+            source={{
+              subject: 'issue_comment',
+              id: comment.id,
+              counts: comment.reactions,
+              onEdited: (body) =>
+                setComments(
+                  (list) =>
+                    list && list.map((item) => (item.id === comment.id ? { ...item, body } : item)),
+                ),
+              onDeleted: () => {
+                setComments((list) => list && list.filter((item) => item.id !== comment.id));
+                onChanged({ ...issue, comments: Math.max(0, issue.comments - 1) });
+              },
+            }}
+          />
+        ))}
+        {comments && !complete && (
+          <p className="subtle-empty">
+            Showing the first {comments.length} comments. Open the issue on GitHub for the rest.
+          </p>
+        )}
+        <div className="pr-section">
+          <SuggestField
+            aria-label="Issue comment"
+            rows={3}
+            placeholder="Leave a comment"
+            value={body}
+            disabled={!!busy}
+            onValue={setBody}
+          />
+          <div className="button-row">
+            <button
+              className="tint-accent"
+              disabled={!!busy || !body.trim()}
+              onClick={() =>
+                void send<IssueComment>(
+                  { action: 'comment', number: issue.number, body: body.trim() },
+                  (comment) => {
+                    setBody('');
+                    setComments((list) => [...(list ?? []), comment]);
+                    onChanged({ ...issue, comments: issue.comments + 1 });
+                  },
+                  'Comment posted.',
+                )
+              }
+            >
+              {busy === 'comment' && <Spinner />}
+              {busy === 'comment' ? 'Posting…' : 'Comment'}
+            </button>
+            {open ? (
+              <>
+                <button
+                  className="tint-green"
+                  disabled={!!busy}
+                  onClick={() =>
+                    update(
+                      { action: 'close', number: issue.number, reason: 'completed' },
+                      `Closed #${issue.number}.`,
+                    )
+                  }
+                >
+                  {busy === 'close' && <Spinner />}
+                  {busy !== 'close' && <CircleCheck size={13} />}
+                  Close issue
+                </button>
+                <button
+                  className="tint-amber"
+                  disabled={!!busy}
+                  onClick={() =>
+                    update(
+                      { action: 'close', number: issue.number, reason: 'not_planned' },
+                      `Closed #${issue.number} as not planned.`,
+                    )
+                  }
+                >
+                  Not planned
+                </button>
+              </>
+            ) : (
               <button
                 className="tint-green"
                 disabled={!!busy}
                 onClick={() =>
-                  update(
-                    { action: 'close', number: issue.number, reason: 'completed' },
-                    `Closed #${issue.number}.`,
-                  )
+                  update({ action: 'reopen', number: issue.number }, `Reopened #${issue.number}.`)
                 }
               >
-                {busy === 'close' && <Spinner />}
-                {busy !== 'close' && <CircleCheck size={13} />}
-                Close issue
+                {busy === 'reopen' && <Spinner />}
+                Reopen issue
               </button>
-              <button
-                className="tint-amber"
-                disabled={!!busy}
-                onClick={() =>
-                  update(
-                    { action: 'close', number: issue.number, reason: 'not_planned' },
-                    `Closed #${issue.number} as not planned.`,
-                  )
-                }
-              >
-                Not planned
-              </button>
-            </>
-          ) : (
-            <button
-              className="tint-green"
-              disabled={!!busy}
-              onClick={() =>
-                update({ action: 'reopen', number: issue.number }, `Reopened #${issue.number}.`)
-              }
-            >
-              {busy === 'reopen' && <Spinner />}
-              Reopen issue
+            )}
+          </div>
+        </div>
+        <div className="button-row pr-actions">
+          {open && onBranch && (
+            <button className="tint-accent" onClick={() => onBranch(issue)}>
+              <GitBranchPlus size={13} /> Create branch…
             </button>
           )}
+          {open && onCloseWithCommit && (
+            <button
+              className="tint-green"
+              data-tooltip={`Adds “Closes #${issue.number}” to your next commit message. GitHub closes the issue when that commit reaches the default branch.`}
+              onClick={() => onCloseWithCommit(issue)}
+            >
+              <GitCommitHorizontal size={13} /> Close with commit
+            </button>
+          )}
+          <button
+            className="tint-accent"
+            onClick={() =>
+              void api.openUrl(issue.html_url).catch((error) => onError(errorMessage(error)))
+            }
+          >
+            <ExternalLink size={13} /> Open on GitHub
+          </button>
         </div>
       </div>
-      <div className="button-row pr-actions">
-        {open && onBranch && (
-          <button className="tint-accent" onClick={() => onBranch(issue)}>
-            <GitBranchPlus size={13} /> Create branch…
-          </button>
-        )}
-        {open && onCloseWithCommit && (
-          <button
-            className="tint-green"
-            data-tooltip={`Adds “Closes #${issue.number}” to your next commit message. GitHub closes the issue when that commit reaches the default branch.`}
-            onClick={() => onCloseWithCommit(issue)}
-          >
-            <GitCommitHorizontal size={13} /> Close with commit
-          </button>
-        )}
-        <button
-          className="tint-accent"
-          onClick={() =>
-            void api.openUrl(issue.html_url).catch((error) => onError(errorMessage(error)))
-          }
-        >
-          <ExternalLink size={13} /> Open on GitHub
-        </button>
-      </div>
-    </div>
+    </ConversationContext.Provider>
   );
 }
 

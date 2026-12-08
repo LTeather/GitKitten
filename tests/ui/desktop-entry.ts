@@ -91,6 +91,28 @@ const state = {
   notices: [] as { title: unknown; body: unknown }[],
   externalUrls: [] as string[],
   issueWrites: [] as Record<string, unknown>[],
+  /** What comments need beyond their text. */
+  talk: { reactions: [], threads: [] } as Record<'reactions' | 'threads', any[]>,
+  commentWrites: [] as Record<string, unknown>[],
+  commentError: '',
+  releases: [
+    {
+      id: 1,
+      tag_name: 'v0.1.0',
+      target_commitish: 'main',
+      name: 'First flight',
+      body: 'It **flies**.',
+      draft: false,
+      prerelease: false,
+      html_url: 'https://github.com/kitten/cat/releases/tag/v0.1.0',
+      created_at: '2026-12-01T12:00:00Z',
+      published_at: '2026-12-01T12:00:00Z' as string | null,
+      author: { login: 'kitten-developer' },
+      assets: [] as unknown[],
+    },
+  ],
+  releaseWrites: [] as Record<string, unknown>[],
+  remoteTags: ['v0.1.0'],
   run: {
     id: 20_000_000_001,
     name: 'CI',
@@ -645,6 +667,11 @@ mockIPC(
             ),
             { ...state.issues[0], number: 7, title: 'A better flight board', pull_request: {} },
           ];
+        if (args.resource === 'issue')
+          return structuredClone(
+            state.issues.find((issue) => issue.number === args.number) ?? { number: args.number },
+          );
+        if (args.resource === 'releases') return structuredClone(state.releases);
         if (args.resource === 'labels')
           return ['bug', 'gates', 'good first issue'].map((name) => ({ name }));
         if (args.resource === 'assignees')
@@ -784,6 +811,44 @@ mockIPC(
         };
         state.issues = [issue, ...state.issues.filter((item) => item.number !== issue.number)];
         return issue;
+      }
+      case 'github_talk':
+        return structuredClone(state.talk);
+      case 'github_comment': {
+        const request = args.request as Record<string, any>;
+        state.commentWrites.push(request);
+        if (state.commentError) throw { code: 'github_access', message: state.commentError };
+        if (request.action !== 'resolve') return null;
+        const thread = state.talk.threads.find((item) => item.id === request.thread);
+        Object.assign(thread, {
+          resolved: request.resolved,
+          resolvedBy: request.resolved ? 'kitten-developer' : null,
+        });
+        return structuredClone(thread);
+      }
+      case 'github_has_tag':
+        return state.remoteTags.includes(args.tag as string);
+      case 'github_release': {
+        const request = args.request as Record<string, any>;
+        state.releaseWrites.push(request);
+        if (request.action === 'notes') return { name: request.tag, body: '* Generated' };
+        if (request.action === 'delete_draft') {
+          state.releases = state.releases.filter((item) => item.id !== request.id);
+          return null;
+        }
+        const { tag, name, body, draft, prerelease } = request.release;
+        const release = {
+          ...state.releases[0],
+          id: request.id ?? 2,
+          tag_name: tag,
+          name,
+          body,
+          draft,
+          prerelease,
+          published_at: draft ? null : '2026-12-08T12:00:00Z',
+        };
+        state.releases = [release, ...state.releases.filter((item) => item.id !== release.id)];
+        return structuredClone(release);
       }
       case 'github_run':
         state.runWrites.push(args.request as Record<string, unknown>);

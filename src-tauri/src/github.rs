@@ -4,6 +4,11 @@ use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::sync::{Mutex, RwLock};
 
+mod comments;
+mod releases;
+pub use comments::{CommentAction, Talk};
+pub use releases::ReleaseAction;
+
 const DEFAULT_TOKEN_SERVICE: &str = "dev.gitkitten.desktop";
 pub const DEFAULT_HOST: &str = "github.com";
 
@@ -1000,6 +1005,10 @@ fn read_path(
             "{}/actions/runs?per_page=50&page={page}",
             repo_path(owner, repo)?
         ),
+        "releases" => format!(
+            "{}/releases?per_page=50&page={page}",
+            repo_path(owner, repo)?
+        ),
         "workflows" => format!(
             "{}/actions/workflows?per_page=100&page={page}",
             repo_path(owner, repo)?
@@ -1204,6 +1213,15 @@ fn author_avatar_map(commits: &Value) -> std::collections::HashMap<String, Strin
     avatars
 }
 
+/// A comment on one line of a pull request's diff, sent with a review.
+#[derive(Debug, Deserialize, Serialize)]
+pub struct LineComment {
+    path: String,
+    line: u32,
+    side: String,
+    body: String,
+}
+
 #[derive(Debug, Deserialize)]
 #[serde(tag = "action", rename_all = "snake_case")]
 pub enum PullAction {
@@ -1218,6 +1236,11 @@ pub enum PullAction {
         number: u32,
         event: String,
         body: String,
+        /// The head commit its line comments were written for.
+        #[serde(default)]
+        sha: String,
+        #[serde(default)]
+        comments: Vec<LineComment>,
     },
     Merge {
         number: u32,
@@ -1482,6 +1505,27 @@ fn valid_branch(value: &str) -> bool {
             .any(|c| c.is_control() || c.is_whitespace() || "~^:?*[\\".contains(c))
 }
 
+const REVIEW_COMMENTS: usize = 100;
+
+/// Check the commit, file and line that a comment is about.
+fn check_line(sha: &str, path: &str, line: u32, side: &str) -> Result<()> {
+    let invalid = |message: &str| Err(AppError::new("invalid_request", message));
+    if sha.len() != 40 || !sha.bytes().all(|b| b.is_ascii_hexdigit()) {
+        return invalid("Reload the pull request before commenting.");
+    }
+    if path.is_empty()
+        || path.len() > 4096
+        || path.starts_with('/')
+        || path.chars().any(char::is_control)
+    {
+        return invalid("Choose a file in this pull request.");
+    }
+    if line == 0 || !matches!(side, "LEFT" | "RIGHT") {
+        return invalid("Choose a line to comment on.");
+    }
+    Ok(())
+}
+
 fn write_plan(
     owner: &str,
     repo: &str,
@@ -1517,21 +1561,38 @@ fn write_plan(
             number,
             event,
             body,
+            sha,
+            comments,
         } => {
             let number = pull_number(Some(u64::from(*number)))?;
             if !matches!(event.as_str(), "APPROVE" | "COMMENT" | "REQUEST_CHANGES") {
                 return invalid("Choose approve, comment or request changes.");
             }
-            if event != "APPROVE" && body.trim().is_empty() {
+            let wordless = event == "APPROVE" || (event == "COMMENT" && !comments.is_empty());
+            if !wordless && body.trim().is_empty() {
                 return invalid("Write a comment for this review.");
             }
             if body.chars().count() > BODY_LIMIT {
                 return invalid("The review is too long for GitHub.");
             }
+            if comments.len() > REVIEW_COMMENTS {
+                return invalid("Send at most 100 line comments with a review.");
+            }
+            let mut request = json!({"event":event,"body":body});
+            if !comments.is_empty() {
+                for comment in comments {
+                    check_line(sha, &comment.path, comment.line, &comment.side)?;
+                    if comment.body.trim().is_empty() || comment.body.chars().count() > BODY_LIMIT {
+                        return invalid("A line comment is empty or too long for GitHub.");
+                    }
+                }
+                request["commit_id"] = json!(sha);
+                request["comments"] = json!(comments);
+            }
             Ok((
                 reqwest::Method::POST,
                 format!("{base_path}/pulls/{number}/reviews"),
-                json!({"event":event,"body":body}),
+                request,
             ))
         }
         PullAction::Merge {
@@ -1575,19 +1636,7 @@ fn write_plan(
                     json!({"body":body}),
                 ));
             }
-            if sha.len() != 40 || !sha.bytes().all(|b| b.is_ascii_hexdigit()) {
-                return invalid("Reload the pull request before commenting.");
-            }
-            if path.is_empty()
-                || path.len() > 4096
-                || path.starts_with('/')
-                || path.chars().any(char::is_control)
-            {
-                return invalid("Choose a file in this pull request.");
-            }
-            if *line == 0 || !matches!(side.as_str(), "LEFT" | "RIGHT") {
-                return invalid("Choose a line to comment on.");
-            }
+            check_line(sha, path, *line, side)?;
             Ok((
                 reqwest::Method::POST,
                 format!("{base_path}/pulls/{number}/comments"),
@@ -1663,6 +1712,11 @@ pub enum IssueAction {
         number: u64,
         body: String,
     },
+    Edit {
+        number: u64,
+        title: String,
+        body: String,
+    },
     Close {
         number: u64,
         reason: String,
@@ -1704,6 +1758,25 @@ fn issue_plan(
             Ok((
                 reqwest::Method::POST,
                 issues,
+                json!({"title":title,"body":body}),
+            ))
+        }
+        IssueAction::Edit {
+            number,
+            title,
+            body,
+        } => {
+            let number = chosen(number)?;
+            let title = title.trim();
+            if title.is_empty() || title.chars().count() > 256 {
+                return invalid("Enter a title of up to 256 characters.");
+            }
+            if body.chars().count() > BODY_LIMIT {
+                return invalid("The description is too long for GitHub.");
+            }
+            Ok((
+                reqwest::Method::PATCH,
+                format!("{issues}/{number}"),
                 json!({"title":title,"body":body}),
             ))
         }
@@ -2546,10 +2619,31 @@ mod tests {
             number: 7,
             event: "APPROVE".into(),
             body: String::new(),
+            sha: String::new(),
+            comments: vec![],
         };
         let (_, path, body) = write_plan("cat", "kitten", &review).unwrap();
         assert_eq!(path, "/repos/cat/kitten/pulls/7/reviews");
         assert_eq!(body, json!({"event":"APPROVE","body":""}));
+
+        // Line comments go out with the review, on the commit they were written for.
+        let batch = |event: &str, sha: &str, line: u32, text: &str| {
+            let request = serde_json::from_value(json!({
+                "action":"review","number":7,"event":event,"body":"","sha":sha,
+                "comments":[{"path":"a.ts","line":line,"side":"RIGHT","body":text}],
+            }));
+            write_plan("cat", "kitten", &request.unwrap())
+        };
+        let head = "b".repeat(40);
+        assert_eq!(
+            batch("COMMENT", &head, 3, "Why?").unwrap().2,
+            json!({"event":"COMMENT","body":"","commit_id":head,
+                "comments":[{"path":"a.ts","line":3,"side":"RIGHT","body":"Why?"}]})
+        );
+        assert!(batch("REQUEST_CHANGES", &head, 3, "Why?").is_err());
+        assert!(batch("COMMENT", "", 3, "Why?").is_err());
+        assert!(batch("COMMENT", &head, 0, "Why?").is_err());
+        assert!(batch("COMMENT", &head, 3, " ").is_err());
 
         let sha = "a".repeat(40);
         let merge = PullAction::Merge {
@@ -2777,16 +2871,22 @@ mod tests {
                 number: 7,
                 event: "COMMENT".into(),
                 body: "  ".into(),
+                sha: String::new(),
+                comments: vec![],
             },
             PullAction::Review {
                 number: 7,
                 event: "DISMISS".into(),
                 body: "x".into(),
+                sha: String::new(),
+                comments: vec![],
             },
             PullAction::Review {
                 number: 0,
                 event: "APPROVE".into(),
                 body: String::new(),
+                sha: String::new(),
+                comments: vec![],
             },
             PullAction::Merge {
                 number: 7,

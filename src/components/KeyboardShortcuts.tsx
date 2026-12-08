@@ -13,7 +13,7 @@ const groups = [
   {
     title: 'Panels',
     icon: PanelLeft,
-    actions: ['changes', 'history', 'branches', 'pulls', 'issues', 'actions'],
+    actions: ['changes', 'history', 'branches', 'pulls', 'issues', 'actions', 'releases'],
   },
   { title: 'Actions & help', icon: Keyboard, actions: ['commit', 'undo', 'help'] },
 ] as const;

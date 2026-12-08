@@ -10,7 +10,15 @@ import { CommandPalette } from './components/CommandPalette';
 import { CleanupDialog } from './components/CleanupDialog';
 import { FolderDrop } from './components/FolderDrop';
 import { CodeDisplayContext, codeDisplay } from './codeDisplay';
-import { movePins, pinnedFirst, toggleBranchPin, toggleRepositoryPin, usePins } from './pins';
+import {
+  moveBranchPin,
+  movePins,
+  moveRepositoryPin,
+  pinnedFirst,
+  toggleBranchPin,
+  toggleRepositoryPin,
+  usePins,
+} from './pins';
 import { branchPlaces, mergedBranches, type GitHubRemote } from './github';
 import type { FinishPull } from './components/PullRequestDetail';
 import { SWITCHES, switchableBranches, switchRequest as switchTo } from './branches';
@@ -98,6 +106,8 @@ import {
   saveDrafts,
   type CommitDraft,
 } from './commitDraft';
+import { clearReviews } from './reviewDraft';
+import { takePlainStart } from './components/CrashScreen';
 import { inSandbox } from './sandbox/flag';
 import { ContextMenu, useContextMenu } from './components/ContextMenu';
 import {
@@ -194,7 +204,10 @@ export default function App() {
   const repo = useRepository(reportError, reportCancelled, offerCarry);
   // Unfinished commit messages by repository. They outlive a restart, not signing out.
   const [drafts, setDrafts] = useState(() => (inSandbox() ? {} : loadDrafts()));
-  const auth = useGitHubAuth(() => setDrafts({}));
+  const auth = useGitHubAuth(() => {
+    setDrafts({});
+    clearReviews();
+  });
   const remoteStatus = useRemoteStatus({
     enabled: !!auth.account && desktop,
     current: repo.path,
@@ -510,9 +523,10 @@ export default function App() {
     // What the app was started with comes first, then the last repository.
     const request = openRequest;
     setOpenRequest(null);
+    const plain = takePlainStart();
     void (async () => {
       const opened = request && (await followRequest(request));
-      if (!opened && last) await openRepository(last);
+      if (!opened && last && !plain) await openRepository(last);
     })().finally(() => setLaunching(false));
     // openRepository reads current state; this runs once per session.
   }, [environmentLoaded, auth.checking, auth.account, repo.path]);
@@ -982,6 +996,7 @@ export default function App() {
       ? {
           names: pins.branches[snapshot.root] ?? [],
           toggle: (name) => toggleBranchPin(snapshot.root, name),
+          move: (name, target) => moveBranchPin(snapshot.root, name, target),
         }
       : undefined,
     confirm,
@@ -1036,11 +1051,13 @@ export default function App() {
       event,
       `Actions for ${repositoryName(path)}`,
       repositoryMenu({
-        pinned: pins.repositories.includes(path),
+        pins: pins.repositories,
+        path,
         editorName: chosenEditor,
         openDisabled: inSandbox() && 'Available in the desktop app.',
         removeDisabled: (!!repo.busy || repo.loading) && 'Wait for the current action to finish.',
         togglePin: () => toggleRepositoryPin(path),
+        movePin: (target) => moveRepositoryPin(path, target),
         copyPath: () => menuActions.copy(displayPath(path), 'path'),
         open: (action) => attempt(api.openFolder(path, action)),
         remove: () => void removeRepository(path),
@@ -1292,6 +1309,7 @@ export default function App() {
       pulls: () => showGitHub('pulls'),
       issues: () => showGitHub('issues'),
       actions: () => showGitHub('actions'),
+      releases: () => showGitHub('releases'),
       refresh: idle && (() => void repo.refresh()),
       undo: idle && !!snapshot.undo && !snapshot.operation && undoLastOperation,
       rename_branch:
@@ -1360,6 +1378,7 @@ export default function App() {
         pulls: () => showGitHub('pulls'),
         issues: () => showGitHub('issues'),
         actions: () => showGitHub('actions'),
+        releases: () => showGitHub('releases'),
         ...(!typing && {
           nextFile: () => stepFile(1),
           previousFile: () => stepFile(-1),

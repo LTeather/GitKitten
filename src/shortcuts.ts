@@ -27,6 +27,7 @@ export const shortcuts = {
   pulls: { key: '4', label: 'Show pull requests', keys: '4' },
   issues: { key: '5', label: 'Show issues', keys: '5' },
   actions: { key: '6', label: 'Show workflow runs', keys: '6' },
+  releases: { key: '7', label: 'Show releases', keys: '7' },
   nextChange: { key: 'ArrowDown', alt: true, label: 'Next change', keys: '↓' },
   previousChange: { key: 'ArrowUp', alt: true, label: 'Previous change', keys: '↑' },
   nextFile: { key: 'ArrowDown', alt: true, shift: true, label: 'Next file', keys: 'Shift+↓' },

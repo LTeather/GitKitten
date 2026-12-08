@@ -21,7 +21,8 @@ import { lastFetched, recordFetch, syncAction } from '../sync';
 import { ChangesDot, SyncCounts } from './SyncCounts';
 import { useMenuActions } from '../appMenu';
 import { matchesShortcut, shortcutsBlocked } from '../shortcuts';
-import { toggleRepositoryPin, usePins } from '../pins';
+import { pinRow } from '../pinRows';
+import { moveRepositoryPin, toggleRepositoryPin, usePins } from '../pins';
 import { PinToggle } from './PinToggle';
 import { readDrag, type DragPayload } from '../dragging';
 import { Spinner } from './Spinner';
@@ -344,7 +345,12 @@ export function RepositoryToolbar({
                 {group.name ?? (groups.length > 1 ? 'Other repositories' : 'Repositories')}
               </small>
               {group.paths.map((path) => (
-                <div className="recent-menu-row" key={path} data-slide={path}>
+                <div
+                  className="recent-menu-row"
+                  key={path}
+                  data-slide={path}
+                  {...(group.key === 'pinned' ? pinRow(moveRepositoryPin) : undefined)}
+                >
                   <button
                     className={`recent-menu-item${path === snapshot.root ? ' current' : ''}`}
                     aria-current={path === snapshot.root ? 'true' : undefined}

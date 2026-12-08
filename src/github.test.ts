@@ -35,6 +35,12 @@ it('merges reviews and comments into one conversation', () => {
     ['calico', 'APPROVED', ''],
     ['ghost', 'COMMENTED', 'Nice'],
   ]);
+  // Reviews and comments are numbered separately, so changes need to know which it is.
+  expect(items.map((item) => [item.subject, item.id])).toEqual([
+    ['issue_comment', 1],
+    ['review', 1],
+    ['review', 3],
+  ]);
 });
 
 it('knows where each reviewer stands', () => {
@@ -89,25 +95,25 @@ it('explains why a pull request cannot merge', () => {
   expect(mergeBlocker(pr({ mergeable_state: 'blocked' }))).toMatch(/Required/);
 });
 
+const at = (minute: number) => new Date(Date.UTC(2026, 0, 1, 0, minute)).toISOString();
+const comment = (
+  id: number,
+  path: string,
+  line: number | null,
+  side: 'LEFT' | 'RIGHT',
+  minute: number,
+  reply?: number,
+) => ({
+  id,
+  body: `c${id}`,
+  path,
+  line,
+  side,
+  user: { login: 'cat' },
+  created_at: at(minute),
+  ...(reply ? { in_reply_to_id: reply } : {}),
+});
 it('groups review comments into threads by file and line', () => {
-  const at = (minute: number) => new Date(Date.UTC(2026, 0, 1, 0, minute)).toISOString();
-  const comment = (
-    id: number,
-    path: string,
-    line: number | null,
-    side: 'LEFT' | 'RIGHT',
-    minute: number,
-    reply?: number,
-  ) => ({
-    id,
-    body: `c${id}`,
-    path,
-    line,
-    side,
-    user: { login: 'cat' },
-    created_at: at(minute),
-    ...(reply ? { in_reply_to_id: reply } : {}),
-  });
   const files = commentThreads([
     comment(3, 'a.ts', 4, 'RIGHT', 3, 1),
     comment(1, 'a.ts', 4, 'RIGHT', 1),
@@ -121,6 +127,17 @@ it('groups review comments into threads by file and line', () => {
   expect(thread.root.id).toBe(1);
   expect(thread.replies.map((item) => item.id)).toEqual([3, 4]);
   expect(files.get('b.ts')!.get('outdated')![0].root.id).toBe(5);
+});
+
+it('keeps replies together when the first comment was deleted', () => {
+  const threads = commentThreads([
+    comment(2, 'a.ts', 4, 'RIGHT', 2, 1),
+    comment(3, 'a.ts', 4, 'RIGHT', 3, 1),
+  ])
+    .get('a.ts')!
+    .get('RIGHT:4')!;
+  expect(threads).toHaveLength(1);
+  expect([threads[0].root.id, ...threads[0].replies.map((item) => item.id)]).toEqual([2, 3]);
 });
 
 it('finds the workflow runs behind checks, and which can start again', () => {

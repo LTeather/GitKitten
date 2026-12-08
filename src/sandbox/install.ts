@@ -4,7 +4,9 @@
 import { emit } from '@tauri-apps/api/event';
 import { mockIPC } from '@tauri-apps/api/mocks';
 import { SWITCHES } from '../branches';
+import type { CommentAction } from '../comments';
 import type { PullAction, PullFilter } from '../github';
+import type { ReleaseAction } from '../releases';
 import type { IssueAction, IssueFilter, RunAction } from '../issues';
 import type { Identity, Mutation, Settings, Signing, StarterFiles } from '../types';
 import { createSandbox, SAMPLE_PATH, TOOLS_PATH, viewer } from './seed';
@@ -296,6 +298,26 @@ export function installSandbox() {
             String(args.repo),
             args.request as IssueAction,
           );
+        case 'github_comment':
+          requireSignIn();
+          return github.writeComment(
+            String(args.owner),
+            String(args.repo),
+            args.request as CommentAction,
+          );
+        case 'github_talk':
+          requireSignIn();
+          return github.talk(String(args.owner), String(args.repo), Number(args.number));
+        case 'github_release':
+          requireSignIn();
+          return github.writeRelease(
+            String(args.owner),
+            String(args.repo),
+            args.request as ReleaseAction,
+          );
+        case 'github_has_tag':
+          requireSignIn();
+          return github.hasTag(String(args.owner), String(args.repo), String(args.tag));
         case 'github_search_issues':
           requireSignIn();
           return github.searchIssues(

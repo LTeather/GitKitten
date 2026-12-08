@@ -1,5 +1,6 @@
 // GitHub Issues and Actions: the REST shapes GitKitten reads, the writes it can
 // send, and how both are shown.
+import type { ReactionCounts } from './comments';
 import type { Check, GitHubUser } from './github';
 
 export interface Issue {
@@ -14,6 +15,7 @@ export interface Issue {
   assignees?: { login: string; avatar_url?: string | null }[] | null;
   comments: number;
   updated_at: string;
+  reactions?: ReactionCounts;
   /** Present on pull requests, which GitHub lists as issues too. */
   pull_request?: unknown;
 }
@@ -22,10 +24,12 @@ export interface IssueComment {
   body: string;
   user: GitHubUser | null;
   created_at: string;
+  reactions?: ReactionCounts;
 }
 export type IssueAction =
   | { action: 'create'; title: string; body: string }
   | { action: 'comment'; number: number; body: string }
+  | { action: 'edit'; number: number; title: string; body: string }
   | { action: 'close'; number: number; reason: 'completed' | 'not_planned' }
   | { action: 'reopen'; number: number }
   | { action: 'label'; number: number; label: string; remove: boolean }

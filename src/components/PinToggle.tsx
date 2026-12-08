@@ -16,7 +16,7 @@ export function PinToggle({
       className={`pin-toggle${pinned ? ' pinned' : ''}`}
       aria-label={`${pinned ? 'Unpin' : 'Pin'} ${name}`}
       aria-pressed={pinned}
-      data-tooltip={pinned ? 'Unpin' : 'Pin to the top'}
+      data-tooltip={pinned ? 'Unpin · drag the row to move it' : 'Pin to the top'}
       onClick={onToggle}
     >
       {pinned ? <PinOff size={13} /> : <Pin size={13} />}

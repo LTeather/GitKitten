@@ -1,4 +1,6 @@
 // GitHub REST shapes GitKitten reads, and the pull request writes it can send.
+import type { ReactionCounts } from './comments';
+import type { PendingComment } from './reviewDraft';
 import type { Snapshot } from './types';
 
 export interface GitHubRemote {
@@ -177,6 +179,9 @@ export const reviewNotes: Record<string, string> = {
 /** A message in a pull request's conversation, or a review without one. */
 export interface ConversationItem {
   key: string;
+  subject: 'review' | 'issue_comment';
+  id: number;
+  reactions?: ReactionCounts;
   author: string;
   avatarUrl?: string | null;
   at: string;
@@ -192,6 +197,7 @@ export function conversation(
     user: GitHubUser | null;
     body: string;
     created_at: string;
+    reactions?: ReactionCounts;
   }[],
 ): ConversationItem[] {
   return [
@@ -205,6 +211,8 @@ export function conversation(
       )
       .map((review) => ({
         key: `review-${review.id}`,
+        subject: 'review' as const,
+        id: review.id,
         author: review.user?.login ?? 'ghost',
         avatarUrl: review.user?.avatar_url,
         at: review.submitted_at!,
@@ -213,6 +221,9 @@ export function conversation(
       })),
     ...comments.map((comment) => ({
       key: `comment-${comment.id}`,
+      subject: 'issue_comment' as const,
+      id: comment.id,
+      reactions: comment.reactions,
       author: comment.user?.login ?? 'ghost',
       avatarUrl: comment.user?.avatar_url,
       at: comment.created_at,
@@ -244,6 +255,7 @@ export interface PullRequestComment {
   in_reply_to_id?: number;
   user: GitHubUser;
   created_at: string;
+  reactions?: ReactionCounts;
 }
 /** Comments grouped into threads: each root comment followed by its replies. */
 export interface CommentThread {
@@ -254,22 +266,23 @@ export interface CommentThread {
 /** Threads per file, keyed by `side:line` (or `outdated`), oldest first. */
 export function commentThreads(comments: PullRequestComment[]) {
   const byId = new Map(comments.map((comment) => [comment.id, comment]));
+  /** The comment that started the thread, which may since have been deleted. */
   const rootOf = (comment: PullRequestComment) => {
     let current = comment;
     for (let hops = 0; current.in_reply_to_id && hops < 100; hops++) {
       const parent = byId.get(current.in_reply_to_id);
-      if (!parent) break;
+      if (!parent) return current.in_reply_to_id;
       current = parent;
     }
-    return current;
+    return current.id;
   };
   const threads = new Map<number, CommentThread>();
   const sorted = [...comments].sort((a, b) => a.created_at.localeCompare(b.created_at));
   for (const comment of sorted) {
-    const root = rootOf(comment);
-    const thread = threads.get(root.id) ?? { root, replies: [] };
-    if (comment !== root) thread.replies.push(comment);
-    threads.set(root.id, thread);
+    const id = rootOf(comment);
+    const thread = threads.get(id);
+    if (thread) thread.replies.push(comment);
+    else threads.set(id, { root: byId.get(id) ?? comment, replies: [] });
   }
   const files = new Map<string, Map<string, CommentThread[]>>();
   for (const thread of threads.values()) {
@@ -286,7 +299,15 @@ export type ReviewEvent = 'APPROVE' | 'COMMENT' | 'REQUEST_CHANGES';
 
 export type PullAction =
   | { action: 'create'; title: string; body: string; head: string; base: string; draft: boolean }
-  | { action: 'review'; number: number; event: ReviewEvent; body: string }
+  | {
+      action: 'review';
+      number: number;
+      event: ReviewEvent;
+      body: string;
+      /** The commit its line comments are about, and the comments. */
+      sha?: string;
+      comments?: Omit<PendingComment, 'id'>[];
+    }
   | { action: 'merge'; number: number; method: MergeMethod; sha: string }
   | { action: 'edit'; number: number; title: string; body: string }
   | { action: 'close'; number: number }

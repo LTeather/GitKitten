@@ -1,5 +1,8 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import type { CommentAction } from '../comments';
+import type { PullRequest } from '../github';
 import { onlyIssues, type Issue, type WorkflowJob, type WorkflowRun } from '../issues';
+import type { Release, ReleaseAction, ReleaseText } from '../releases';
 import { RERUN_TIME } from './github';
 import { createSandbox } from './seed';
 
@@ -168,5 +171,111 @@ describe('sandbox pull request and issue management', () => {
     });
     expect(find({ assignee: 'calico-ops', text: 'GATE announce' })).toEqual([11]);
     expect(find({ text: 'closed', closed: true })).toEqual([9]);
+  });
+});
+
+describe('sandbox conversations', () => {
+  it('edits issues without changing whether they are open', () => {
+    const { github, issues } = open();
+    const before = issues();
+    github.writeIssue(owner, name, { action: 'edit', number: 12, title: 'Renamed', body: 'New' });
+    expect(issues().sort()).toEqual(before.sort());
+    expect(github.get('issue', 1, owner, name, 12)).toMatchObject({
+      title: 'Renamed',
+      body: 'New',
+    });
+  });
+  it('edits and deletes only your own comments', () => {
+    const { github } = open();
+    const write = (request: CommentAction) => github.writeComment(owner, name, request);
+    const list = () =>
+      github.get('issue_comments', 1, owner, name, 12) as { id: number; body: string }[];
+    const others = list().length;
+    const { id } = github.writeIssue(owner, name, {
+      action: 'comment',
+      number: 12,
+      body: 'Hi',
+    }) as {
+      id: number;
+    };
+    write({ action: 'edit', subject: 'issue_comment', id, body: 'Hello' });
+    expect(list().at(-1)!.body).toBe('Hello');
+    write({ action: 'delete', subject: 'issue_comment', id });
+    expect(list()).toHaveLength(others);
+    expect(() => write({ action: 'delete', subject: 'issue_comment', id: 3 })).toThrow();
+  });
+  it('adds and takes back reactions', () => {
+    const { github } = open();
+    const react = (remove: boolean) =>
+      github.writeComment(owner, name, {
+        action: 'react',
+        subject: 'issue',
+        id: 12,
+        content: 'heart',
+        remove,
+      });
+    const count = () => (github.get('issue', 1, owner, name, 12) as Issue).reactions?.heart;
+    const mine = () =>
+      github.talk(owner, name, 12).reactions.find((item) => item.subject === 'issue');
+    react(false);
+    react(false);
+    expect([count(), mine()?.contents]).toEqual([1, ['heart']]);
+    react(true);
+    expect([count(), mine()]).toEqual([0, undefined]);
+  });
+  it('sends a review with its line comments, and resolves their thread', () => {
+    const { github } = open();
+    const sha = (github.get('pull', 1, owner, name, 14) as PullRequest).head.sha!;
+    const [{ filename }] = github.get('pull_files', 1, owner, name, 14) as { filename: string }[];
+    const review = (path: string, commit = sha) =>
+      github.write(owner, name, {
+        action: 'review',
+        number: 14,
+        event: 'COMMENT',
+        body: '',
+        sha: commit,
+        comments: [
+          { path: filename, line: 1, side: 'RIGHT', body: 'One' },
+          { path, line: 1, side: 'RIGHT', body: 'Two' },
+        ],
+      });
+    const threads = () => github.talk(owner, name, 14).threads;
+    const before = threads().length;
+    // One wrong comment refuses them all.
+    expect(() => review('nowhere.ts')).toThrow();
+    expect(() => review(filename, 'old')).toThrow();
+    expect(threads()).toHaveLength(before);
+    review(filename);
+    expect(threads()).toHaveLength(before + 2);
+    const { id } = threads().at(-1)!;
+    github.writeComment(owner, name, { action: 'resolve', thread: id, resolved: true });
+    expect(threads().at(-1)).toMatchObject({ resolved: true });
+  });
+});
+
+describe('sandbox releases', () => {
+  const text = { name: 'Next', body: '', draft: false, prerelease: false };
+  it('publishes from a pushed tag or a branch, and never makes a tag unasked', () => {
+    const { github } = open();
+    const create = (release: object) =>
+      github.writeRelease(owner, name, {
+        action: 'create',
+        release: { ...text, ...release } as ReleaseText,
+      });
+    expect(() => create({ tag: 'v0.9.0' })).toThrow(/Push it first/);
+    expect(github.hasTag(owner, name, 'v0.9.0')).toBe(false);
+    create({ tag: 'v0.9.0', target: 'main' });
+    expect(github.hasTag(owner, name, 'v0.9.0')).toBe(true);
+    expect(() => create({ tag: 'v0.8.0' })).toThrow(/already_exists/);
+  });
+  it('makes a draft’s tag only when it is published, and deletes only drafts', () => {
+    const { github } = open();
+    const release = { ...text, tag: 'v1.0.0', target: 'main' };
+    const write = (request: ReleaseAction) => github.writeRelease(owner, name, request);
+    const { id } = write({ action: 'create', release: { ...release, draft: true } }) as Release;
+    expect(github.hasTag(owner, name, 'v1.0.0')).toBe(false);
+    write({ action: 'edit', id, release });
+    expect(github.hasTag(owner, name, 'v1.0.0')).toBe(true);
+    expect(() => write({ action: 'delete_draft', id })).toThrow(/published/);
   });
 });

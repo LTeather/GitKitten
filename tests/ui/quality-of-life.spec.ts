@@ -1,4 +1,4 @@
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type Locator, type Page } from '@playwright/test';
 import { chooseChoice } from './choice';
 import { openWorkspace } from './workspace';
 
@@ -316,6 +316,49 @@ test('pins repositories and branches to the top of their lists', async ({ page }
   await page.screenshot({ path: 'test-results/pinned-branch.png' });
   await page.getByRole('button', { name: 'Unpin fix/passenger-routing' }).click();
   await expect(page.getByRole('option').first()).toContainText('main');
+});
+
+test('moves pinned repositories and branches', async ({ page }) => {
+  await openSample(page);
+  const repositories = page.locator('.repo-picker summary');
+  await repositories.click();
+  await page.getByRole('button', { name: 'Pin runway-tools' }).click();
+  await page.getByRole('button', { name: 'Pin idle-airways' }).click();
+  const rows = page
+    .getByRole('group', { name: 'Pinned repositories' })
+    .locator('.recent-menu-item > span:first-child');
+  await expect(rows).toHaveText(['runway-tools', 'idle-airways']);
+  // Dragging moves the row without opening it or closing the menu.
+  const drag = async (from: Locator, to: Locator) => {
+    await page.waitForTimeout(350);
+    const [start, end] = [(await from.boundingBox())!, (await to.boundingBox())!];
+    await page.mouse.move(start.x + 10, start.y + start.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(end.x + 10, end.y + end.height / 2, { steps: 5 });
+  };
+  await drag(rows.first(), rows.last());
+  await expect(rows).toHaveText(['idle-airways', 'runway-tools']);
+  await page.waitForTimeout(350);
+  await page.screenshot({ path: 'test-results/moving-pin.png' });
+  await page.mouse.up();
+  await expect(rows.first()).toBeVisible();
+  await expect(repositories).toContainText('idle-airways');
+  await rows.first().click({ button: 'right' });
+  await page.getByRole('menuitem', { name: 'Move pin down' }).click();
+  await expect(rows).toHaveText(['runway-tools', 'idle-airways']);
+  await page.keyboard.press('Escape');
+
+  await page.getByLabel('Current branch', { exact: true }).click();
+  await page.getByRole('button', { name: 'Pin main', exact: true }).click();
+  await page.getByRole('button', { name: 'Pin fix/passenger-routing' }).click();
+  const options = page.getByRole('group', { name: 'Pinned' }).getByRole('option');
+  await drag(options.last(), options.first());
+  await page.mouse.up();
+  await expect(options.first()).toContainText('fix/passenger-routing');
+  await options.first().focus();
+  await page.keyboard.press('Alt+ArrowDown');
+  await expect(options.first()).toContainText('main');
+  await expect(options.last()).toBeFocused();
 });
 
 test('removes repositories from the lists by right-click', async ({ page }) => {

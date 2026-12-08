@@ -8,6 +8,7 @@ import {
   Pin,
   Brush,
   GitPullRequest,
+  Rocket,
   CircleDot,
   CirclePlay,
   Tag,
@@ -20,6 +21,7 @@ import {
   Github,
   Trash2,
 } from 'lucide-react';
+import type { GitHubTab } from './GitHubPanel';
 import { useState, type MouseEvent, type ReactNode } from 'react';
 import { shortRef, type Mutation, type Reference, type Snapshot } from '../types';
 
@@ -33,7 +35,7 @@ interface Props {
   onStash: (name: string) => void;
   onInput: (action: string, title: string, placeholder: string) => void;
   onConfirm: (title: string, message: string, request: Mutation) => void;
-  onGitHub: (tab: 'pulls' | 'issues' | 'actions') => void;
+  onGitHub: (tab: GitHubTab) => void;
   onRemotes?: () => void;
   onLinked?: () => void;
   onApplyPatch?: () => void;
@@ -186,6 +188,11 @@ export function Sidebar({
       <button className="nav-item" onClick={() => onGitHub('actions')}>
         <CirclePlay size={16} />
         View actions
+        <Github size={13} className="muted" />
+      </button>
+      <button className="nav-item" onClick={() => onGitHub('releases')}>
+        <Rocket size={16} />
+        View releases
         <Github size={13} className="muted" />
       </button>
       {onLinked && (

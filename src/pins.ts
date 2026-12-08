@@ -2,7 +2,7 @@
 import { useSyncExternalStore } from 'react';
 
 interface Pins {
-  /** Repository folders, in the order they were pinned. */
+  /** Repository folders, in the order they are shown. */
   repositories: string[];
   /** Full ref names by repository folder. */
   branches: Record<string, string[]>;
@@ -74,6 +74,24 @@ export function toggleBranchPin(root: string, name: string) {
   write({ ...read(), branches: next.length ? { ...others, [root]: next } : others });
 }
 
+/** `list` with `item` in the place of `target`, which makes room. */
+export function moved(list: string[], item: string, target: string) {
+  const to = list.indexOf(target);
+  if (to < 0 || !list.includes(item)) return list;
+  const next = list.filter((other) => other !== item);
+  next.splice(to, 0, item);
+  return next;
+}
+
+export function moveRepositoryPin(path: string, target: string) {
+  write({ ...read(), repositories: moved(read().repositories, path, target) });
+}
+export function moveBranchPin(root: string, name: string, target: string) {
+  const { branches } = read();
+  if (branches[root])
+    write({ ...read(), branches: { ...branches, [root]: moved(branches[root], name, target) } });
+}
+
 /** Keep a moved repository's pins. */
 export function movePins(from: string, to: string) {
   const { repositories, branches } = read();
@@ -91,7 +109,7 @@ export function usePins(): Pins {
   }, read);
 }
 
-/** `items` with the pinned ones first, in the order they were pinned. */
+/** `items` with the pinned ones first, in the order of `pinned`. */
 export function pinnedFirst<T>(items: T[], pinned: string[], name: (item: T) => string): T[] {
   const first = pinned.flatMap((pin) => items.filter((item) => name(item) === pin));
   return [...first, ...items.filter((item) => !pinned.includes(name(item)))];

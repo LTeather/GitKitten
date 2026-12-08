@@ -9,18 +9,22 @@ import './styles/main.scss';
 async function start() {
   if (import.meta.env.PROD && isTauri()) installProductionWebviewGuards(window);
   if (!isTauri()) (await import('./sandbox/install')).installSandbox();
-  const [{ default: App }, { UpdateProvider }, { ToastProvider }] = await Promise.all([
-    import('./App'),
-    import('./components/AppUpdates'),
-    import('./components/Toasts'),
-  ]);
+  const [{ default: App }, { UpdateProvider }, { ToastProvider }, { CrashGuard }] =
+    await Promise.all([
+      import('./App'),
+      import('./components/AppUpdates'),
+      import('./components/Toasts'),
+      import('./components/CrashScreen'),
+    ]);
   ReactDOM.createRoot(document.getElementById('root')!).render(
     <React.StrictMode>
-      <ToastProvider>
-        <UpdateProvider>
-          <App />
-        </UpdateProvider>
-      </ToastProvider>
+      <CrashGuard>
+        <ToastProvider>
+          <UpdateProvider>
+            <App />
+          </UpdateProvider>
+        </ToastProvider>
+      </CrashGuard>
     </React.StrictMode>,
   );
 }

@@ -271,6 +271,36 @@ export function createSandbox(): Sandbox {
     ]),
     // The released tag is on GitHub too, so the sample starts with no tags to push.
     tags: new Map([['v0.8.0', sync]]),
+    releases: [
+      {
+        id: 1,
+        tag_name: 'v0.8.0',
+        target_commitish: 'main',
+        name: 'Smoother runways',
+        body: '## Highlights\n\n- Planes keep their place in the queue\n- The clock stays in step with the **tower**',
+        draft: false,
+        prerelease: false,
+        html_url: 'https://github.com/kitten/idle-airways/releases/tag/v0.8.0',
+        created_at: new Date(ago(6)).toISOString(),
+        published_at: new Date(ago(6)).toISOString(),
+        author: { login: 'tabby-reviewer' },
+        assets: [
+          {
+            id: 1,
+            name: 'idle-airways-0.8.0.zip',
+            size: 4_812_390,
+            download_count: 128,
+            browser_download_url:
+              'https://github.com/kitten/idle-airways/releases/download/v0.8.0/idle-airways-0.8.0.zip',
+          },
+        ],
+      },
+    ],
+    reactions: new Map([
+      ['issue:14', new Map([['rocket', new Set(['calico-ops'])]])],
+      ['issue_comment:3', new Map([['+1', new Set(['calico-ops', viewer.login])]])],
+      ['issue:12', new Map([['eyes', new Set(['calico-ops'])]])],
+    ]),
     pulls: [
       {
         number: 13,
@@ -307,7 +337,7 @@ export function createSandbox(): Sandbox {
         ],
         discussion: [
           {
-            id: 1,
+            id: 3,
             body: 'Should the arrivals board get the same teal?',
             user: { login: 'tabby-reviewer' },
             created_at: new Date(ago(0, 17)).toISOString(),

@@ -1,23 +1,40 @@
-import { Fragment, useMemo, useState, type FormEvent } from 'react';
-import { MessageSquarePlus } from 'lucide-react';
+import { Fragment, useContext, useMemo, useState } from 'react';
+import { CircleCheck, MessageSquarePlus, Pencil, Trash2 } from 'lucide-react';
 import { parseDiff, type DiffLine } from '../diff';
-import type { CommentThread, GitHubRemote } from '../github';
+import type { CommentThread, GitHubRemote, PullRequestComment } from '../github';
+import { ConversationContext } from '../hooks/useTalk';
+import type { PendingComment } from '../reviewDraft';
+import { CommentForm, useCommentParts } from './Comment';
 import { DateText } from './DateText';
 import { Markdown } from './Markdown';
 import { Spinner } from './Spinner';
-import { SuggestField } from './SuggestField';
 
+export type LineTarget = { line: number; side: 'LEFT' | 'RIGHT' };
 /** Where a new comment goes: a diff line, or an existing thread. */
-export type CommentTarget = { line: number; side: 'LEFT' | 'RIGHT' } | { replyTo: number };
+export type CommentTarget = LineTarget | { replyTo: number };
 
-interface Props {
+/** How the list of line comments follows changes to one of them. */
+export interface CommentChanges {
+  onEdited: (id: number, body: string) => void;
+  onDeleted: (id: number) => void;
+}
+export interface PendingChanges {
+  /** Change a pending comment's text, or remove it with null. */
+  onPending: (id: number, body: string | null) => void;
+}
+
+interface Props extends CommentChanges, PendingChanges {
   patch: string;
   remote: GitHubRemote;
   onError: (message: string) => void;
   /** Review threads for this file, keyed by `side:line` or `outdated`. */
   threads?: Map<string, CommentThread[]>;
+  /** Comments on this file waiting to be sent with the review. */
+  pending: PendingComment[];
   /** Post a comment; resolves true once posted. Without it, comments are read-only. */
   onComment?: (target: CommentTarget, body: string) => Promise<boolean>;
+  /** Keep a comment to send with the review. */
+  onAddToReview?: (target: LineTarget, body: string) => void;
 }
 
 /** Removed lines are commented on the left (old) side, the rest on the right. */
@@ -28,11 +45,22 @@ const lineTarget = (line: DiffLine) =>
       ? null
       : line.newLine && { line: line.newLine, side: 'RIGHT' as const };
 
-const lineLabel = ({ line, side }: { line: number; side: 'LEFT' | 'RIGHT' }) =>
+const lineLabel = ({ line, side }: LineTarget) =>
   side === 'LEFT' ? `Comment on old line ${line}` : `Comment on line ${line}`;
 
 /** Compact rendering of a GitHub file patch (hunks only), with review comments. */
-export function PatchView({ patch, remote, onError, threads, onComment }: Props) {
+export function PatchView({
+  patch,
+  remote,
+  onError,
+  threads,
+  pending,
+  onComment,
+  onAddToReview,
+  onPending,
+  onEdited,
+  onDeleted,
+}: Props) {
   const lines = useMemo(() => {
     const all = parseDiff(patch);
     // A lone @@ line adds nothing: the line numbers already say where the change is.
@@ -42,6 +70,7 @@ export function PatchView({ patch, remote, onError, threads, onComment }: Props)
   // The composer: on a line (`side:line`) or replying to a thread (`reply:id`).
   const [composing, setComposing] = useState<string | null>(null);
   const outdated = threads?.get('outdated') ?? [];
+  const shared = { remote, onError, onEdited, onDeleted };
   return (
     <div className="patch-view">
       {lines.map((line, i) => {
@@ -68,8 +97,7 @@ export function PatchView({ patch, remote, onError, threads, onComment }: Props)
             {here.map((thread) => (
               <Thread
                 key={thread.root.id}
-                remote={remote}
-                onError={onError}
+                {...shared}
                 thread={thread}
                 replying={composing === `reply:${thread.root.id}`}
                 onReply={onComment && (() => setComposing(`reply:${thread.root.id}`))}
@@ -77,15 +105,39 @@ export function PatchView({ patch, remote, onError, threads, onComment }: Props)
                 onSubmit={(body) => onComment!({ replyTo: thread.root.id }, body)}
               />
             ))}
+            {target &&
+              pending
+                .filter((item) => item.line === target.line && item.side === target.side)
+                .map((item) => (
+                  <Pending
+                    key={item.id}
+                    comment={item}
+                    remote={remote}
+                    onError={onError}
+                    onPending={onPending}
+                  />
+                ))}
             {target && onComment && composing === key && (
-              <Composer
+              <CommentForm
                 label={lineLabel(target)}
+                submitLabel="Comment"
+                busyLabel="Posting…"
                 onCancel={() => setComposing(null)}
                 onSubmit={async (body) => {
                   const posted = await onComment(target, body);
                   if (posted) setComposing(null);
                   return posted;
                 }}
+                extra={
+                  onAddToReview && {
+                    label: 'Add to review',
+                    tooltip: 'Sent together with your review, not now',
+                    run: (body) => {
+                      onAddToReview(target, body);
+                      setComposing(null);
+                    },
+                  }
+                }
               />
             )}
           </Fragment>
@@ -95,10 +147,104 @@ export function PatchView({ patch, remote, onError, threads, onComment }: Props)
         <div className="patch-outdated">
           <small>Comments on lines that have since changed</small>
           {outdated.map((thread) => (
-            <Thread key={thread.root.id} thread={thread} remote={remote} onError={onError} />
+            <Thread key={thread.root.id} thread={thread} {...shared} />
           ))}
         </div>
       )}
+    </div>
+  );
+}
+
+/** A comment that only exists here until the review is sent. */
+export function Pending({
+  comment,
+  place,
+  remote,
+  onError,
+  onPending,
+}: PendingChanges & {
+  comment: PendingComment;
+  /** Where it goes, when it is shown away from its line. */
+  place?: string;
+  remote: GitHubRemote;
+  onError: (message: string) => void;
+}) {
+  const [editing, setEditing] = useState(false);
+  return (
+    <div className="patch-thread pending" role="group" aria-label="Pending comment">
+      <div className="patch-comment">
+        <div className="patch-comment-head">
+          <span className="pr-state draft">Pending</span>
+          {place && <code data-tooltip={place}>{place}</code>}
+          {!editing && (
+            <span className="comment-tools">
+              <button
+                aria-label="Edit pending comment"
+                data-tooltip="Edit"
+                onClick={() => setEditing(true)}
+              >
+                <Pencil size={11} />
+              </button>
+              <button
+                aria-label="Remove pending comment"
+                data-tooltip="Remove from review"
+                onClick={() => onPending(comment.id, null)}
+              >
+                <Trash2 size={11} />
+              </button>
+            </span>
+          )}
+        </div>
+        {editing ? (
+          <CommentForm
+            label="Edit pending comment"
+            initial={comment.body}
+            submitLabel="Save"
+            busyLabel="Saving…"
+            onCancel={() => setEditing(false)}
+            onSubmit={async (body) => {
+              onPending(comment.id, body);
+              setEditing(false);
+              return true;
+            }}
+          />
+        ) : (
+          <Markdown text={comment.body} remote={remote} onError={onError} />
+        )}
+      </div>
+    </div>
+  );
+}
+
+function LineComment({
+  comment,
+  remote,
+  onError,
+  onEdited,
+  onDeleted,
+}: CommentChanges & {
+  comment: PullRequestComment;
+  remote: GitHubRemote;
+  onError: (message: string) => void;
+}) {
+  const { login } = comment.user;
+  const { tools, content } = useCommentParts(login, comment.body, remote, onError, {
+    subject: 'pull_comment',
+    id: comment.id,
+    counts: comment.reactions,
+    onEdited: (body) => onEdited(comment.id, body),
+    onDeleted: () => onDeleted(comment.id),
+  });
+  return (
+    <div className="patch-comment">
+      <div className="patch-comment-head">
+        <strong>{login}</strong>
+        <small>
+          <DateText value={comment.created_at} />
+        </small>
+        {tools}
+      </div>
+      {content}
     </div>
   );
 }
@@ -111,7 +257,9 @@ function Thread({
   onReply,
   onCancel,
   onSubmit,
-}: {
+  onEdited,
+  onDeleted,
+}: CommentChanges & {
   thread: CommentThread;
   remote: GitHubRemote;
   onError: (message: string) => void;
@@ -120,20 +268,41 @@ function Thread({
   onCancel?: () => void;
   onSubmit?: (body: string) => Promise<boolean>;
 }) {
+  const conversation = useContext(ConversationContext);
+  const comments = [thread.root, ...thread.replies];
+  const state = conversation?.threadOf(thread.root.id);
+  const [shown, setShown] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const folded = !!state?.resolved && !shown && !replying;
   return (
-    <div className="patch-thread" role="group" aria-label={`Comments by ${thread.root.user.login}`}>
-      {[thread.root, ...thread.replies].map((comment) => (
-        <div className="patch-comment" key={comment.id}>
-          <strong>{comment.user.login}</strong>
-          <small>
-            <DateText value={comment.created_at} />
-          </small>
-          <Markdown text={comment.body} remote={remote} onError={onError} />
-        </div>
-      ))}
+    <div
+      className={`patch-thread${state?.resolved ? ' resolved' : ''}`}
+      role="group"
+      aria-label={`Comments by ${thread.root.user.login}`}
+    >
+      {state?.resolved && (
+        <button className="patch-resolved" aria-expanded={!folded} onClick={() => setShown(folded)}>
+          <CircleCheck size={12} aria-hidden="true" />
+          Resolved{state.resolvedBy ? ` by ${state.resolvedBy}` : ''} · {comments.length}{' '}
+          {comments.length === 1 ? 'comment' : 'comments'}
+        </button>
+      )}
+      {!folded &&
+        comments.map((comment) => (
+          <LineComment
+            key={comment.id}
+            comment={comment}
+            remote={remote}
+            onError={onError}
+            onEdited={onEdited}
+            onDeleted={onDeleted}
+          />
+        ))}
       {replying && onSubmit ? (
-        <Composer
+        <CommentForm
           label="Reply"
+          submitLabel="Comment"
+          busyLabel="Posting…"
           onCancel={() => onCancel?.()}
           onSubmit={async (body) => {
             const posted = await onSubmit(body);
@@ -142,61 +311,31 @@ function Thread({
           }}
         />
       ) : (
-        onReply && (
-          <button className="patch-reply" onClick={onReply}>
-            Reply…
-          </button>
+        !folded &&
+        (onReply || state?.canChange) && (
+          <div className="patch-thread-actions">
+            {onReply && (
+              <button className="patch-reply" onClick={onReply}>
+                Reply…
+              </button>
+            )}
+            {state?.canChange && (
+              <button
+                className="patch-reply"
+                disabled={busy}
+                onClick={() => {
+                  setBusy(true);
+                  setShown(false);
+                  void conversation!.resolve(state).finally(() => setBusy(false));
+                }}
+              >
+                {busy && <Spinner size={11} />}
+                {state.resolved ? 'Unresolve' : 'Resolve'}
+              </button>
+            )}
+          </div>
         )
       )}
     </div>
-  );
-}
-
-function Composer({
-  label,
-  onSubmit,
-  onCancel,
-}: {
-  label: string;
-  onSubmit: (body: string) => Promise<boolean>;
-  onCancel: () => void;
-}) {
-  const [body, setBody] = useState('');
-  const [busy, setBusy] = useState(false);
-  async function submit(event: FormEvent) {
-    event.preventDefault();
-    setBusy(true);
-    const posted = await onSubmit(body.trim());
-    setBusy(false);
-    if (posted) setBody('');
-  }
-  return (
-    <form className="patch-composer" onSubmit={(event) => void submit(event)}>
-      <SuggestField
-        autoFocus
-        rows={3}
-        aria-label={label}
-        placeholder="Leave a comment"
-        value={body}
-        disabled={busy}
-        onValue={setBody}
-        onKeyDown={(event) => {
-          if (event.key === 'Escape') {
-            event.preventDefault();
-            event.stopPropagation();
-            onCancel();
-          }
-        }}
-      />
-      <div className="button-row">
-        <button type="button" disabled={busy} onClick={onCancel}>
-          Cancel
-        </button>
-        <button className="primary" disabled={busy || !body.trim()}>
-          {busy && <Spinner />}
-          {busy ? 'Posting…' : 'Comment'}
-        </button>
-      </div>
-    </form>
   );
 }

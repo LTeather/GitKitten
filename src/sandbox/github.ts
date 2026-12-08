@@ -13,6 +13,14 @@ import type {
 } from '../github';
 import { progressState } from '../issues';
 import type { Alerts, StartedRun } from '../alerts';
+import {
+  reactions,
+  type CommentAction,
+  type ReactionCounts,
+  type Subject,
+  type Talk,
+} from '../comments';
+import { validTag, type Release, type ReleaseAction } from '../releases';
 import type {
   IssueFilter,
   IssueAction,
@@ -91,6 +99,12 @@ export interface ServerRepo extends RemoteServer {
   runs?: SandboxRun[];
   /** Workflows and their files, the same on every branch. */
   workflows?: { id: number; name: string; path: string; text: string }[];
+  /** In GitHub's REST shape, newest first. */
+  releases?: Release[];
+  /** Who reacted, by `subject:id` and then reaction. */
+  reactions?: Map<string, Map<string, Set<string>>>;
+  /** Who resolved a review thread, by its first comment. */
+  resolved?: Map<number, string>;
   /** CI results by commit, as check runs and statuses would report them. */
   checks?: Map<string, Check[]>;
 }
@@ -156,6 +170,8 @@ const labelled = (name: string) => ({ name, color: labelColors[name] ?? 'ededed'
 
 export class GitHubServer {
   repos = new Map<string, ServerRepo>();
+  /** Comment IDs are unique across a repository, as changes name nothing else. */
+  private nextId = 1000;
 
   constructor(
     public store: ObjectStore,
@@ -207,6 +223,24 @@ export class GitHubServer {
         this.store.get(head).tree,
         { ours: pull.base, theirs: pull.head },
       ),
+    };
+  }
+  private reactionCounts(repo: ServerRepo, subject: Subject, id: number): ReactionCounts {
+    const given = repo.reactions?.get(`${subject}:${id}`);
+    return Object.fromEntries(
+      reactions.map(({ content }) => [content, given?.get(content)?.size ?? 0]),
+    );
+  }
+  /** Copies, like a network response: the app must not share the server's comments. */
+  private sendComment<T extends { id: number; user: { login: string } | null }>(
+    repo: ServerRepo,
+    subject: Subject,
+    comment: T,
+  ) {
+    return {
+      ...comment,
+      user: comment.user ? sampleUser(comment.user.login) : null,
+      reactions: this.reactionCounts(repo, subject, comment.id),
     };
   }
   private summary(repo: ServerRepo, pull: SandboxPull) {
@@ -317,13 +351,11 @@ export class GitHubServer {
       case 'pull_files':
         return page > 1 ? [] : this.files(repo, this.pull(repo, number));
       case 'pull_comments':
-        // Copies, like a network response: the app must not share the server's list.
         return page > 1
           ? []
-          : (this.pull(repo, number).comments ?? []).map((item) => ({
-              ...item,
-              user: item.user ? sampleUser(item.user.login) : null,
-            }));
+          : (this.pull(repo, number).comments ?? []).map((item) =>
+              this.sendComment(repo, 'pull_comment', item),
+            );
       case 'pull_reviews':
         return page > 1
           ? []
@@ -355,18 +387,25 @@ export class GitHubServer {
           ? []
           : [...issues, ...pulls].sort((a, b) => b.updated - a.updated).map(({ item }) => item);
       }
-      case 'issue':
+      case 'issue': {
         this.closeFromCommits(repo);
-        return this.issue(repo, this.findIssue(repo, number));
+        // A pull request is an issue too, and only there has reactions.
+        const pull = repo.pulls.find((item) => item.number === number);
+        return pull
+          ? {
+              ...this.summary(repo, pull),
+              reactions: this.reactionCounts(repo, 'issue', pull.number),
+            }
+          : this.issue(repo, this.findIssue(repo, number));
+      }
+      case 'releases':
+        return page > 1 ? [] : structuredClone(repo.releases ?? []);
       case 'issue_comments': {
         if (page > 1) return [];
         // A pull request's general comments are issue comments too.
         const pull = repo.pulls.find((item) => item.number === number);
         const comments = pull ? (pull.discussion ?? []) : this.findIssue(repo, number).comments;
-        return comments.map((comment) => ({
-          ...comment,
-          user: comment.user ? sampleUser(comment.user.login) : null,
-        }));
+        return comments.map((comment) => this.sendComment(repo, 'issue_comment', comment));
       }
       case 'runs': {
         const runs = page > 1 ? [] : (repo.runs ?? []);
@@ -424,6 +463,7 @@ export class GitHubServer {
       labels: issue.labels.map(labelled),
       assignees: (issue.assignees ?? []).map(sampleUser),
       comments: issue.comments.length,
+      reactions: this.reactionCounts(repo, 'issue', issue.number),
       updated_at: new Date(issue.updated).toISOString(),
     };
   }
@@ -472,7 +512,7 @@ export class GitHubServer {
       if (!request.body.trim()) rejected('Validation Failed: body is missing', 422);
       const discussion = (pull.discussion ??= []);
       const comment: IssueComment = {
-        id: now + discussion.length,
+        id: this.nextId++,
         body: request.body,
         user: sampleUser(this.viewer.login),
         created_at: new Date(now).toISOString(),
@@ -483,6 +523,11 @@ export class GitHubServer {
     }
     const issue = this.findIssue(repo, request.number);
     issue.updated = now;
+    if (request.action === 'edit') {
+      if (!request.title.trim()) rejected('Validation Failed: title is missing', 422);
+      Object.assign(issue, { title: request.title.trim(), body: request.body });
+      return this.issue(repo, issue);
+    }
     if (request.action === 'label') {
       if (request.remove) issue.labels = issue.labels.filter((label) => label !== request.label);
       else if (!issue.labels.includes(request.label)) issue.labels.push(request.label);
@@ -496,7 +541,7 @@ export class GitHubServer {
     if (request.action === 'comment') {
       if (!request.body.trim()) rejected('Validation Failed: body is missing', 422);
       const comment: IssueComment = {
-        id: now + issue.comments.length,
+        id: this.nextId++,
         body: request.body,
         user: sampleUser(this.viewer.login),
         created_at: new Date(now).toISOString(),
@@ -507,6 +552,162 @@ export class GitHubServer {
     issue.state = request.action === 'close' ? 'closed' : 'open';
     issue.reason = request.action === 'close' ? request.reason : null;
     return this.issue(repo, issue);
+  }
+
+  /** A comment anywhere in the repository, and the list it is in. */
+  private findComment(repo: ServerRepo, subject: Subject, id: number) {
+    const lists: { id: number; body: string | null; user: { login: string } | null }[][] =
+      subject === 'pull_comment'
+        ? repo.pulls.map((pull) => pull.comments ?? [])
+        : [
+            ...(repo.issues ?? []).map((issue) => issue.comments),
+            ...repo.pulls.map((pull) => pull.discussion ?? []),
+          ];
+    const list = lists.find((items) => items.some((item) => item.id === id));
+    if (!list) return rejected('Not Found', 404);
+    return { list, comment: list.find((item) => item.id === id)! };
+  }
+  writeComment(owner: string, name: string, request: CommentAction) {
+    const repo = this.repo(owner, name);
+    const { login } = this.viewer;
+    if (request.action === 'resolve') {
+      const root = Number(request.thread.replace('thread-', ''));
+      this.findComment(repo, 'pull_comment', root);
+      const resolved = (repo.resolved ??= new Map());
+      if (request.resolved) resolved.set(root, login);
+      else resolved.delete(root);
+      return {
+        id: request.thread,
+        comments: [],
+        resolved: request.resolved,
+        resolvedBy: resolved.get(root) ?? null,
+        canChange: true,
+      };
+    }
+    if (request.action === 'react') {
+      if (request.subject === 'issue') this.get('issue', 1, owner, name, request.id);
+      else this.findComment(repo, request.subject, request.id);
+      const key = `${request.subject}:${request.id}`;
+      const given = (repo.reactions ??= new Map()).get(key) ?? new Map<string, Set<string>>();
+      repo.reactions.set(key, given);
+      const people = given.get(request.content) ?? new Set<string>();
+      given.set(request.content, people);
+      if (request.remove) people.delete(login);
+      else people.add(login);
+      return null;
+    }
+    const review =
+      request.subject === 'review' && request.action === 'edit'
+        ? this.pull(repo, request.pull).reviews.find((item) => item.id === request.id)
+        : undefined;
+    const found = review
+      ? { list: [], comment: review }
+      : this.findComment(repo, request.subject, request.id);
+    if (found.comment.user?.login !== login)
+      rejected('Must have admin rights to Repository.', 403, 'github_access');
+    if (request.action === 'edit') {
+      if (!request.body.trim()) rejected('Validation Failed: body is missing', 422);
+      found.comment.body = request.body;
+      return { ...found.comment };
+    }
+    found.list.splice(found.list.indexOf(found.comment), 1);
+    return null;
+  }
+  talk(owner: string, name: string, number: number): Talk {
+    const repo = this.repo(owner, name);
+    const { login } = this.viewer;
+    const pull = repo.pulls.find((item) => item.number === number);
+    const said = pull ? (pull.discussion ?? []) : this.findIssue(repo, number).comments;
+    const lines = pull?.comments ?? [];
+    const mine = (subject: Subject, id: number) => {
+      const given = repo.reactions?.get(`${subject}:${id}`);
+      return {
+        subject,
+        id,
+        contents: reactions
+          .map(({ content }) => content)
+          .filter((content) => given?.get(content)?.has(login)),
+      };
+    };
+    return {
+      reactions: [
+        mine('issue', number),
+        ...said.map(({ id }) => mine('issue_comment', id)),
+        ...lines.map(({ id }) => mine('pull_comment', id)),
+      ].filter(({ contents }) => contents.length),
+      threads: lines
+        .filter((item) => !item.in_reply_to_id)
+        .map(({ id }) => ({
+          id: `thread-${id}`,
+          comments: lines
+            .filter((item) => item.id === id || item.in_reply_to_id === id)
+            .map((item) => item.id),
+          resolved: !!repo.resolved?.has(id),
+          resolvedBy: repo.resolved?.get(id) ?? null,
+          canChange: true,
+        })),
+    };
+  }
+
+  hasTag(owner: string, name: string, tag: string) {
+    if (!validTag(tag)) fail('Enter a valid tag name.', 'invalid_request');
+    return !!this.repo(owner, name).tags?.has(tag);
+  }
+  writeRelease(owner: string, name: string, request: ReleaseAction) {
+    const repo = this.repo(owner, name);
+    const releases = (repo.releases ??= []);
+    if (request.action === 'notes') {
+      const merged = repo.pulls.filter((pull) => pull.merged);
+      const items = merged.map(
+        (pull) =>
+          `* ${pull.title} by @${pull.user} in https://github.com/${repo.key}/pull/${pull.number}`,
+      );
+      return {
+        name: request.tag,
+        body: `## What's Changed\n${items.join('\n') || '* Small fixes and improvements'}`,
+      };
+    }
+    if (request.action === 'delete_draft') {
+      const index = releases.findIndex((item) => item.id === request.id);
+      if (index < 0) rejected('Not Found', 404);
+      if (!releases[index].draft)
+        fail('This release has been published. Delete it on GitHub.', 'invalid_request');
+      releases.splice(index, 1);
+      return null;
+    }
+    const { release: text } = request;
+    const existing =
+      request.action === 'edit'
+        ? (releases.find((item) => item.id === request.id) ?? rejected('Not Found', 404))
+        : null;
+    if (releases.some((item) => item !== existing && !item.draft && item.tag_name === text.tag))
+      rejected('Validation Failed: already_exists', 422);
+    if (!text.draft && !repo.tags?.has(text.tag)) {
+      if (!text.target)
+        fail(`GitHub does not have the tag ${text.tag}. Push it first.`, 'invalid_request');
+      const oid =
+        repo.refs.get(text.target!) ??
+        rejected('Validation Failed: target_commitish is invalid', 422);
+      (repo.tags ??= new Map()).set(text.tag, oid!);
+    }
+    const now = new Date().toISOString();
+    const release: Release = {
+      id: existing?.id ?? this.nextId++,
+      tag_name: text.tag,
+      target_commitish: text.target ?? existing?.target_commitish ?? repo.defaultBranch,
+      name: text.name,
+      body: text.body,
+      draft: text.draft,
+      prerelease: text.prerelease,
+      html_url: `https://github.com/${repo.key}/releases/tag/${text.tag}`,
+      created_at: existing?.created_at ?? now,
+      published_at: text.draft ? null : (existing?.published_at ?? now),
+      author: existing?.author ?? sampleUser(this.viewer.login),
+      assets: existing?.assets ?? [],
+    };
+    if (existing) Object.assign(existing, release);
+    else releases.unshift(release);
+    return structuredClone(release);
   }
 
   searchIssues(owner: string, name: string, filter: IssueFilter, page: number) {
@@ -796,7 +997,7 @@ export class GitHubServer {
           rejected('Validation Failed: line could not be resolved', 422);
       }
       const comment: PullRequestComment = {
-        id: comments.reduce((max, item) => Math.max(max, item.id), 0) + 1,
+        id: this.nextId++,
         body: request.body,
         path: parent?.path ?? request.path!,
         line: parent?.line ?? request.line!,
@@ -815,6 +1016,19 @@ export class GitHubServer {
           `Unprocessable Entity: Can not ${request.event === 'APPROVE' ? 'approve' : 'request changes on'} your own pull request`,
           422,
         );
+      // All of a review's comments are accepted, or none of them.
+      const { head } = this.tips(repo, pull);
+      const files = request.comments?.length ? this.files(repo, pull) : [];
+      for (const item of request.comments ?? [])
+        if (request.sha !== head || !files.some((file) => file.filename === item.path))
+          rejected('Unprocessable Entity: Line could not be resolved', 422);
+      for (const item of request.comments ?? [])
+        (pull.comments ??= []).push({
+          ...item,
+          id: this.nextId++,
+          user: sampleUser(this.viewer.login),
+          created_at: new Date(now).toISOString(),
+        });
       const review: PullRequestReview = {
         id: now + pull.reviews.length,
         user: sampleUser(this.viewer.login),

@@ -93,6 +93,8 @@ PR and issue content share these rendering and link rules throughout the app.
 
 PR management uses fixed actions for edits, close/reopen, reviewer requests and
 draft changes; the draft action maps to one of two fixed GraphQL mutations.
+`github_comment` edits, deletes, reacts and resolves threads, `github_talk` reads one's own
+reactions and the review threads with one fixed query, and `github_release` writes releases.
 `useRepositoryNames.ts` lazily loads at most five 100-item pages of labels or
 assignable people, so those pickers are not an exhaustive list for very large
 repositories. Issue text and label search terms remain literal in the backend.

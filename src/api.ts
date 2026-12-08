@@ -33,6 +33,8 @@ import type {
 } from './github';
 import type { OpenRequest } from './openRequests';
 import type { Alerts, StartedRun } from './alerts';
+import type { CommentAction, Talk } from './comments';
+import type { ReleaseAction } from './releases';
 import type { Issue, IssueAction, IssueFilter, JobLog, RunAction } from './issues';
 
 export const desktop = isTauri();
@@ -147,6 +149,17 @@ export const api = {
     invoke<T>('github_pull', { owner, repo, request }),
   githubIssue: <T>(owner: string, repo: string, request: IssueAction) =>
     invoke<T>('github_issue', { owner, repo, request }),
+  /** Edit, delete or react to a comment, or resolve a review thread. */
+  githubComment: <T>(owner: string, repo: string, request: CommentAction) =>
+    invoke<T>('github_comment', { owner, repo, request }),
+  /** The account's own reactions in an issue or pull request, and its review threads. */
+  githubTalk: (owner: string, repo: string, number: number) =>
+    invoke<Talk>('github_talk', { owner, repo, number }),
+  githubRelease: <T>(owner: string, repo: string, request: ReleaseAction) =>
+    invoke<T>('github_release', { owner, repo, request }),
+  /** Whether GitHub has a tag, which a local one may not have been pushed as. */
+  githubHasTag: (owner: string, repo: string, tag: string) =>
+    invoke<boolean>('github_has_tag', { owner, repo, tag }),
   githubSearchIssues: (owner: string, repo: string, filter: IssueFilter, page: number) =>
     invoke<{ total_count: number; items: Issue[] }>('github_search_issues', {
       owner,

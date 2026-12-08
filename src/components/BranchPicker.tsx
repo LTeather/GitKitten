@@ -1,5 +1,6 @@
 import { defaultBranch, switchableBranches, switchRequest } from '../branches';
-import { pinnedFirst, toggleBranchPin, usePins } from '../pins';
+import { pinRow } from '../pinRows';
+import { moveBranchPin, pinnedFirst, toggleBranchPin, usePins } from '../pins';
 import { PinToggle } from './PinToggle';
 import { timeAgo } from '../time';
 import { useEffect, useRef, useState, type KeyboardEvent, type MouseEvent, type Ref } from 'react';
@@ -189,6 +190,7 @@ export function BranchList({
     !!defaultName &&
     (ref.name === `refs/heads/${defaultName}` ||
       snapshot.remotes.some((remote) => ref.name === `refs/remotes/${remote}/${defaultName}`));
+  const movable = pinRow((name, target) => moveBranchPin(snapshot.root, name, target));
   const isPinned = (ref: Reference) => pins.includes(ref.name);
   const pinned = pinnedFirst(branches.filter(isPinned), pins, (ref) => ref.name);
   const defaults = branches.filter((ref) => isDefault(ref) && !isPinned(ref));
@@ -229,7 +231,13 @@ export function BranchList({
             {section.title}
           </div>
           {section.refs.map((ref) => (
-            <div className="branch-option" role="presentation" key={ref.name} data-slide={ref.name}>
+            <div
+              className="branch-option"
+              role="presentation"
+              key={ref.name}
+              data-slide={ref.name}
+              {...(pinnable && isPinned(ref) ? movable : undefined)}
+            >
               <button
                 type="button"
                 role="option"

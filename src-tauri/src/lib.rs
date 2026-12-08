@@ -716,6 +716,45 @@ async fn github_issue(
 ) -> Result<Value> {
     state.github.write_issue(&owner, &repo, request).await
 }
+/// Edit, delete or react to a comment, or resolve a review thread.
+#[tauri::command]
+async fn github_comment(
+    state: State<'_, AppState>,
+    owner: String,
+    repo: String,
+    request: github::CommentAction,
+) -> Result<Value> {
+    state.github.write_comment(&owner, &repo, request).await
+}
+/// The account's own reactions in a conversation, and its review threads.
+#[tauri::command]
+async fn github_talk(
+    state: State<'_, AppState>,
+    owner: String,
+    repo: String,
+    number: u64,
+) -> Result<github::Talk> {
+    state.github.talk(&owner, &repo, number).await
+}
+#[tauri::command]
+async fn github_release(
+    state: State<'_, AppState>,
+    owner: String,
+    repo: String,
+    request: github::ReleaseAction,
+) -> Result<Value> {
+    state.github.write_release(&owner, &repo, request).await
+}
+/// Whether GitHub has a tag, which a local one may not have been pushed as.
+#[tauri::command]
+async fn github_has_tag(
+    state: State<'_, AppState>,
+    owner: String,
+    repo: String,
+    tag: String,
+) -> Result<bool> {
+    state.github.has_tag(&owner, &repo, &tag).await
+}
 #[tauri::command]
 async fn github_search_issues(
     state: State<'_, AppState>,
@@ -1070,6 +1109,10 @@ pub fn run() {
             github_get,
             github_pull,
             github_issue,
+            github_comment,
+            github_talk,
+            github_release,
+            github_has_tag,
             github_run,
             github_job_log,
             github_workflow_file,

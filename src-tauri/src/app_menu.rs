@@ -40,6 +40,7 @@ const VIEW: &[Item] = &[
     ("pulls", "Pull Requests", "Cmd+4"),
     ("issues", "Issues", "Cmd+5"),
     ("actions", "Actions", "Cmd+6"),
+    ("releases", "Releases", "Cmd+7"),
     LINE,
     ("activity", "Activity Log", ""),
     ("refresh", "Refresh", "Cmd+R"),

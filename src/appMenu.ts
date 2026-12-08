@@ -21,6 +21,7 @@ export const menuActions = [
   'pulls',
   'issues',
   'actions',
+  'releases',
   'activity',
   'refresh',
   'push',

@@ -371,11 +371,17 @@ describe('adding changes to an earlier commit', () => {
   it('pins and unpins branches, not tags', () => {
     const branch = ref('refs/heads/feature/flight-board');
     const toggle = vi.fn();
+    const move = vi.fn();
     const menu = (names: string[], item = branch) =>
-      refMenu(item, demoSnapshot, false, { ...actions(), pins: { names, toggle } });
+      refMenu(item, demoSnapshot, false, { ...actions(), pins: { names, toggle, move } });
     find(menu([]), 'Pin branch').onSelect();
     expect(toggle).toHaveBeenCalledWith(branch.name);
     expect(labels(menu([branch.name]))).toContain('Unpin branch');
+    // Deleted branches and remote ones are passed over.
+    const pinned = menu(['refs/heads/main', 'refs/heads/gone', 'refs/remotes/x/y', branch.name]);
+    find(pinned, 'Move pin up').onSelect();
+    expect(move).toHaveBeenCalledWith(branch.name, 'refs/heads/main');
+    expect(labels(pinned)).not.toContain('Move pin down');
     const tag = demoSnapshot.references.find((item) => item.name.startsWith('refs/tags/'))!;
     expect(labels(menu([], tag))).not.toContain('Pin branch');
   });
