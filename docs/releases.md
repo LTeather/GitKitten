@@ -201,7 +201,9 @@ service is configured successfully.
 The interface is bundled inside GitKitten. GitHub Releases hosts the signed update
 files and `latest.json`; no website, web server or paid hosting is required.
 The app checks at startup and every six hours, and Settings has a manual check.
-An update banner lets the user install when ready. Windows may close the app to
+A pop-up announces a new version, and the user installs it when ready from there,
+Settings or the footer. Dismissing the pop-up hides it until the next launch or
+manual check from the menu. Windows may close the app to
 run its updater; macOS/Linux show a restart button after installation. Active Git
 operations disable the install/restart buttons. Offline failures never prevent
 normal app use; retry from Settings.

@@ -13,7 +13,6 @@ async function desktop(page: Page, mode: string) {
 
 test('startup discovers an update but only installs and restarts on request', async ({ page }) => {
   await desktop(page, 'available');
-  await expect(page.getByRole('button', { name: 'Download update', exact: true })).toBeVisible();
   const action = page
     .locator('.status-bar')
     .getByRole('button', { name: 'Download update', exact: true });
@@ -22,10 +21,15 @@ test('startup discovers an update but only installs and restarts on request', as
     await action.evaluate((element) => element.parentElement?.nextElementSibling?.textContent),
   ).toBe('|');
   expect(await page.evaluate(() => (window as any).__gitkittenTest.updateInstalls)).toBe(0);
-  await page.getByRole('button', { name: 'Download update', exact: true }).click();
-  await expect(page.getByRole('button', { name: 'Restart GitKitten', exact: true })).toBeVisible();
+  await action.click();
+  await expect(
+    page.locator('.status-bar').getByRole('button', { name: 'Restart GitKitten', exact: true }),
+  ).toBeVisible();
   expect(await page.evaluate(() => (window as any).__gitkittenTest.updateRestarts)).toBe(0);
-  await page.getByRole('button', { name: 'Restart GitKitten', exact: true }).click();
+  await page
+    .locator('.status-bar')
+    .getByRole('button', { name: 'Restart GitKitten', exact: true })
+    .click();
   expect(await page.evaluate(() => (window as any).__gitkittenTest.updateRestarts)).toBe(1);
 });
 
@@ -50,14 +54,54 @@ test('offline checks can be retried without blocking the app', async ({ page }) 
     (window as any).__gitkittenTest.updateMode = 'available';
   });
   await page.getByRole('button', { name: 'Retry update check' }).click();
-  await expect(page.getByRole('button', { name: 'Download update', exact: true })).toBeVisible();
+  await expect(
+    page.locator('.status-bar').getByRole('button', { name: 'Download update', exact: true }),
+  ).toBeVisible();
 });
 
 test('rejected update signatures never reach the restart step', async ({ page }) => {
   await desktop(page, 'bad-signature');
-  await page.getByRole('button', { name: 'Download update', exact: true }).click();
+  await page
+    .locator('.status-bar')
+    .getByRole('button', { name: 'Download update', exact: true })
+    .click();
   await expect(
     page.getByText(/Could not install the update:.*Invalid update signature/),
   ).toBeVisible();
   await expect(page.getByRole('button', { name: 'Restart GitKitten', exact: true })).toHaveCount(0);
+});
+
+test('a pop-up announces the update and installs it', async ({ page }) => {
+  await desktop(page, 'available');
+  const popup = page.getByRole('region', { name: 'App update' });
+  await expect(popup).toContainText('GitKitten 0.2.0 is available.');
+  await popup.screenshot({ path: 'test-results/update-popup.png' });
+  await page.screenshot({ path: 'test-results/update-popup-page.png' });
+  expect(await page.evaluate(() => (window as any).__gitkittenTest.updateInstalls)).toBe(0);
+  await popup.getByRole('button', { name: 'Download update' }).click();
+  await expect(popup).toContainText('Update installed');
+  await popup.getByRole('button', { name: 'Restart GitKitten' }).click();
+  expect(await page.evaluate(() => (window as any).__gitkittenTest.updateInstalls)).toBe(1);
+  expect(await page.evaluate(() => (window as any).__gitkittenTest.updateRestarts)).toBe(1);
+});
+
+test('a dismissed update can still be installed from Settings', async ({ page }) => {
+  await desktop(page, 'available');
+  const popup = page.getByRole('region', { name: 'App update' });
+  await popup.getByRole('button', { name: 'Later' }).click();
+  await expect(popup).toHaveCount(0);
+  await expect(
+    page.locator('.status-bar').getByRole('button', { name: 'Download update' }),
+  ).toBeVisible();
+  await page.getByRole('button', { name: 'Settings', exact: true }).click();
+  const settings = page.getByRole('dialog', { name: 'Settings' });
+  await settings.getByRole('button', { name: 'Check for updates' }).click();
+  await expect(settings.getByText('Version 0.2.0 is available.')).toBeVisible();
+  await expect(popup).toHaveCount(0);
+  await settings.getByRole('button', { name: 'Download update' }).scrollIntoViewIfNeeded();
+  await page.screenshot({ path: 'test-results/update-settings.png' });
+  await settings.getByRole('button', { name: 'Download update' }).click();
+  await expect(settings.getByText('Version 0.2.0 is installed.')).toBeVisible();
+  await settings.getByRole('button', { name: 'Restart GitKitten' }).click();
+  expect(await page.evaluate(() => (window as any).__gitkittenTest.updateRestarts)).toBe(1);
 });

@@ -18,6 +18,8 @@ import { GitHubConnection } from './GitHubConnection';
 interface Props {
   initial: Settings;
   gitVersion: string | null;
+  /** Git is working, so the app must not be updated or restarted. */
+  gitBusy: boolean;
   auth: GitHubAuth;
   onSave: (settings: Settings) => Promise<void>;
   /** Save just the editor choice, apart from unsaved Git edits. */
@@ -32,6 +34,7 @@ interface Props {
 export function SettingsPanel({
   initial,
   gitVersion,
+  gitBusy,
   auth,
   onSave,
   onSaveAppearance,
@@ -187,7 +190,7 @@ export function SettingsPanel({
         </div>
       </SettingsSection>
       <CommitSigning onError={onError} />
-      <UpdateSettings />
+      <UpdateSettings busy={gitBusy} />
       <footer className="settings-about">
         <div className="brand">
           <img src="/brand/gitkitten-logo.png" alt="" />

@@ -3473,6 +3473,41 @@ span.line-toggle {
   animation-timing-function: linear;
   animation-fill-mode: forwards;
 }
+/* Stays above the passing toasts until it is dismissed. */
+.update-popup {
+  order: -1;
+  cursor: default;
+}
+.update-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 10px 0 2px;
+}
+.update-actions > button {
+  padding: 6px 12px;
+  border: 1px solid var(--tone-47546b);
+  font-size: 11.5px;
+}
+.update-actions > .primary {
+  border-color: var(--accent);
+}
+.settings-body .update-actions {
+  margin: 4px 0 10px;
+}
+.settings-body .update-actions > button {
+  padding: 8px 14px;
+  font-size: inherit;
+}
+.settings-body .update-actions > button:not(.primary) {
+  background: var(--tone-283245);
+}
+.settings-body .update-actions > button:not(.primary):hover:not(:disabled) {
+  background: var(--tone-35415a);
+}
+.settings-body .update-actions > .primary:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--accent-fill) 88%, var(--accent-contrast));
+}
 @keyframes toast-progress {
   from {
     transform: scaleX(1);

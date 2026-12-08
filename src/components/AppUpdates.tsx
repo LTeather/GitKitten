@@ -1,6 +1,7 @@
 import { SettingsSection } from './SettingsSection';
-import { Download } from 'lucide-react';
+import { Download, X } from 'lucide-react';
 import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
+import { createPortal } from 'react-dom';
 import { invoke } from '@tauri-apps/api/core';
 import { check, type Update } from '@tauri-apps/plugin-updater';
 import { relaunch } from '@tauri-apps/plugin-process';
@@ -26,12 +27,14 @@ function useAppUpdates() {
   const [message, setMessage] = useState('');
   const [progress, setProgress] = useState<number | null>(null);
   const [downloadFinished, setDownloadFinished] = useState(false);
+  /** Whether the pop-up shows, until it is dismissed. */
+  const [announced, setAnnounced] = useState(false);
   const pending = useRef<Update | null>(null);
   const locked = useRef(false);
   const installed = useRef(false);
 
-  /** Check for an update, returning the outcome unless it failed. */
-  async function checkNow(): Promise<string | undefined> {
+  /** Check for an update, returning the outcome unless it failed or the pop-up shows it. */
+  async function checkNow(announce = true): Promise<string | undefined> {
     if (!desktop || locked.current || installed.current) return;
     locked.current = true;
     setPhase('checking');
@@ -46,9 +49,8 @@ function useAppUpdates() {
       pending.current = update;
       setVersion(update?.version || '');
       setPhase(update ? 'available' : 'current');
-      return update
-        ? `Version ${update.version} is ready to download from the footer.`
-        : 'You are running the latest version.';
+      setAnnounced(!!update && announce);
+      return update ? undefined : 'You are running the latest version.';
     } catch (error) {
       setMessage(`Could not check for updates: ${errorMessage(error)}`);
       setPhase('error');
@@ -110,7 +112,18 @@ function useAppUpdates() {
     };
   }, []);
 
-  return { phase, version, message, progress, downloadFinished, checkNow, install, restart };
+  return {
+    phase,
+    version,
+    message,
+    progress,
+    downloadFinished,
+    announced,
+    dismiss: () => setAnnounced(false),
+    checkNow,
+    install,
+    restart,
+  };
 }
 
 const Updates = createContext<ReturnType<typeof useAppUpdates> | null>(null);
@@ -135,37 +148,54 @@ export function UpdateBanner() {
   );
 }
 
-export function UpdateFooter({ busy }: { busy: boolean }) {
+const INSTALL_HINT = 'Save your work first; installing may close the app.';
+
+/** The next step of an update, shared by the footer, the pop-up and Settings. */
+function useUpdateAction(busy: boolean) {
   const updates = useContext(Updates)!;
-  if (!['available', 'installing', 'installed', 'error'].includes(updates.phase)) return null;
-  const installing = updates.phase === 'installing';
+  const { phase, progress } = updates;
+  const installing = phase === 'installing';
   const label =
-    updates.phase === 'installed'
+    phase === 'installed'
       ? 'Restart GitKitten'
-      : updates.phase === 'error'
+      : phase === 'error'
         ? 'Retry update check'
         : installing
           ? updates.downloadFinished
             ? 'Installing update…'
-            : `Downloading update${updates.progress === null ? '…' : `: ${updates.progress}%`}`
+            : `Downloading update${progress === null ? '…' : `: ${progress}%`}`
           : 'Download update';
+  return {
+    updates,
+    installing,
+    label,
+    /** There is an update to download, being installed or waiting for a restart. */
+    ready: ['available', 'installing', 'installed'].includes(phase),
+    disabled: busy || installing,
+    run: () => {
+      if (phase === 'available') void updates.install();
+      else if (phase === 'installed') void updates.restart();
+      else if (phase === 'error') void updates.checkNow();
+    },
+  };
+}
+
+export function UpdateFooter({ busy }: { busy: boolean }) {
+  const { updates, installing, label, ready, disabled, run } = useUpdateAction(busy);
+  if (!ready && updates.phase !== 'error') return null;
   return (
     <span className="update-footer" aria-live="polite">
       <button
         type="button"
         className="update-link"
         aria-label={label}
-        disabled={busy || installing}
+        disabled={disabled}
         data-tooltip={
           updates.phase === 'available'
-            ? `Download and install GitKitten ${updates.version}. Save your work first; installation may close the app.`
+            ? `Download and install GitKitten ${updates.version}. ${INSTALL_HINT}`
             : label
         }
-        onClick={() => {
-          if (updates.phase === 'available') void updates.install();
-          else if (updates.phase === 'installed') void updates.restart();
-          else if (updates.phase === 'error') void updates.checkNow();
-        }}
+        onClick={run}
       >
         {installing && <Spinner size={12} />}
         {label}
@@ -175,21 +205,77 @@ export function UpdateFooter({ busy }: { busy: boolean }) {
   );
 }
 
-export function UpdateSettings() {
-  const updates = useContext(Updates)!;
-  const busy = ['checking', 'installing', 'installed'].includes(updates.phase);
+/** Announces a new version beside the toasts, without taking focus from what is being typed. */
+export function UpdatePopup({ busy }: { busy: boolean }) {
+  const { updates, installing, label, ready, disabled, run } = useUpdateAction(busy);
+  const region = document.querySelector('.toast-region');
+  if (!region || !ready || !updates.announced) return null;
+  const installed = updates.phase === 'installed';
+  return createPortal(
+    <section className="toast update-popup" aria-label="App update">
+      <Download className="toast-icon" size={16} aria-hidden />
+      <div className="toast-body">
+        <div role="status">
+          <strong>{installed ? 'Update installed' : 'Update available'}</strong>
+          <p>
+            {installed
+              ? `Restart to start using GitKitten ${updates.version}.`
+              : `GitKitten ${updates.version} is available. You have ${__APP_VERSION__}. ${INSTALL_HINT}`}
+          </p>
+        </div>
+        <div className="update-actions">
+          <button type="button" className="primary" disabled={disabled} onClick={run}>
+            {installing && <Spinner size={12} />}
+            {label}
+          </button>
+          <button type="button" onClick={updates.dismiss}>
+            {installing ? 'Hide' : 'Later'}
+          </button>
+        </div>
+      </div>
+      <button
+        type="button"
+        className="toast-close"
+        aria-label="Dismiss update"
+        onClick={updates.dismiss}
+      >
+        <X size={14} />
+      </button>
+    </section>,
+    region,
+  );
+}
+
+export function UpdateSettings({ busy }: { busy: boolean }) {
+  const { updates, installing, label, ready, disabled, run } = useUpdateAction(busy);
+  const { phase, version } = updates;
   return (
     <SettingsSection title="App updates" icon={<Download size={17} aria-hidden="true" />} open>
       <p>GitKitten automatically checks for signed updates at startup and every six hours.</p>
-      <button disabled={busy} onClick={() => void updates.checkNow()}>
-        {updates.phase === 'checking' && <Spinner />}
-        {updates.phase === 'checking' ? 'Checking for updates…' : 'Check for updates'}
-      </button>
+      <div className="update-actions">
+        {ready && (
+          <button type="button" className="primary" disabled={disabled} onClick={run}>
+            {installing && <Spinner />}
+            {label}
+          </button>
+        )}
+        {!installing && phase !== 'installed' && (
+          <button
+            type="button"
+            disabled={phase === 'checking'}
+            // The result shows here, so the pop-up is not needed as well.
+            onClick={() => void updates.checkNow(false)}
+          >
+            {phase === 'checking' && <Spinner />}
+            {phase === 'checking' ? 'Checking for updates…' : 'Check for updates'}
+          </button>
+        )}
+      </div>
       <p role="status">
-        {updates.phase === 'current' && 'You are running the latest version.'}
-        {updates.phase === 'disabled' && 'Updates are not configured for this build.'}
-        {updates.phase === 'available' &&
-          `Version ${updates.version} is ready to download from the footer.`}
+        {phase === 'current' && 'You are running the latest version.'}
+        {phase === 'disabled' && 'Updates are not configured for this build.'}
+        {phase === 'available' && `Version ${version} is available. ${INSTALL_HINT}`}
+        {phase === 'installed' && !updates.message && `Version ${version} is installed.`}
         {updates.message}
       </p>
     </SettingsSection>

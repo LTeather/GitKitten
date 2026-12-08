@@ -89,6 +89,7 @@ export function CommandDialog({
           initial={settings}
           auth={auth}
           gitVersion={gitVersion}
+          gitBusy={!!working || dialogBusy}
           onSave={onSaveSettings}
           onSaveAppearance={onSaveAppearance}
           onSaveEditor={onSaveEditor}

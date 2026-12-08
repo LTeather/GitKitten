@@ -1,4 +1,4 @@
-import { UpdateBanner } from './components/AppUpdates';
+import { UpdateBanner, UpdatePopup } from './components/AppUpdates';
 import { StatusBar } from './components/StatusBar';
 import { StashDialog } from './components/StashDialog';
 import { Modal } from './components/Modal';
@@ -1531,6 +1531,7 @@ export default function App() {
             </header>
           )}
           <UpdateBanner />
+          {!launching && <UpdatePopup busy={!!working || dialogBusy} />}
           {activityOpen && <ActivityDialog onClose={() => setActivityOpen(false)} />}
           {auth.account && workspacesOpen && (
             <WorkspaceDialog
