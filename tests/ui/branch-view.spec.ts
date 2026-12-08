@@ -42,6 +42,25 @@ test('switching branch shows its history and only the branches in it', async ({ 
   await page.screenshot({ path: 'test-results/branch-view.png' });
 });
 
+test('the history follows a switch whose changes conflict with the new branch', async ({
+  page,
+}) => {
+  await openSample(page);
+  await page.getByLabel('Current branch', { exact: true }).click();
+  await page
+    .getByRole('listbox', { name: 'Branches', exact: true })
+    .getByRole('option', { name: 'fix/passenger-routing', exact: true })
+    .click();
+  // Bring the changes along: the switch works, but putting them back does not.
+  await page.getByRole('dialog').getByRole('radio').nth(1).check();
+  await page.getByRole('button', { name: 'Switch branch', exact: true }).click();
+  await expect(page.getByLabel('Current branch', { exact: true })).toContainText(
+    'fix/passenger-routing',
+  );
+  await expect(page.locator('.history-title h2')).toHaveText('fix/passenger-routing');
+  await page.screenshot({ path: 'test-results/switch-conflict.png' });
+});
+
 test('the history changes when a merge starts, not when its branch is chosen', async ({ page }) => {
   await openSample(page);
   const merge = async () => {

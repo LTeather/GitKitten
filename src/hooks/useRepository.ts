@@ -65,6 +65,8 @@ export function useRepository(
   const refreshing = useRef(false);
   // The next read shows the branch that is checked out by then.
   const following = useRef(false);
+  // The branch last seen checked out, kept while a rebase or bisect detaches HEAD.
+  const branch = useRef('');
   // Callers waiting for a read that starts after they asked.
   const waiting = useRef<(() => void)[]>([]);
   /**
@@ -122,18 +124,23 @@ export function useRepository(
               const gone =
                 current.reference.startsWith('refs/') &&
                 !next.references.some((ref) => ref.name === current.reference);
+              const reference = next.references.find((ref) => ref.current)?.name ?? '';
+              // Also switched by a terminal, or by a checkout that then failed to bring the
+              // changes along. A renamed branch is still the same one.
+              const switched =
+                !!reference &&
+                reference !== branch.current &&
+                next.references.some((ref) => ref.name === branch.current);
               let view = current;
               let history: Commit[];
-              if (!read || gone) {
-                const reference = next.references.find((ref) => ref.current)?.name ?? '';
+              if (!read || gone || switched) {
                 view = { path: current.path, reference, historyFile: '', limit: PAGE };
                 history = await api.history(view.path, view.limit, view.reference);
               } else if ('error' in read) throw read.error;
               else history = read.commits;
-              if (!isCurrent())
-                following.current ||= follow && current.path === active.current.path;
-              else {
+              if (isCurrent()) {
                 applied = true;
+                if (reference) branch.current = reference;
                 if (view !== current) {
                   active.current = view;
                   setReference(view.reference);
@@ -154,7 +161,10 @@ export function useRepository(
             } catch (error) {
               if (isCurrent()) reportError(errorMessage(error));
             } finally {
-              if (!applied) historyDue.current ||= due;
+              if (!applied) {
+                historyDue.current ||= due;
+                following.current ||= follow && current.path === active.current.path;
+              }
               served.forEach((resolve) => resolve());
             }
           } while (waiting.current.length);
@@ -232,6 +242,7 @@ export function useRepository(
         if (request !== navigation.current) return;
         active.current = { path: next.root, reference: filter, limit: PAGE, historyFile: '' };
         following.current = false;
+        branch.current = next.references.find((ref) => ref.current)?.name ?? '';
         shown.current = { view: viewKey(active.current), limit: PAGE, commits: history };
         setArrived(NONE);
         setSnapshot(next);
@@ -288,6 +299,7 @@ export function useRepository(
     setOpeningPath(null);
     active.current = { path: '', reference: '', limit: PAGE, historyFile: '' };
     following.current = false;
+    branch.current = '';
     shown.current = { view: '', limit: 0, commits: [] };
     if (desktop) void api.watch(null).catch(() => undefined);
     setPath('');
