@@ -73,7 +73,8 @@ and at most 100,000 context lines.
 These checkboxes select working-tree content, independently of what another Git
 tool has staged. Unchecked files' staged content is preserved. New, deleted,
 renamed and binary files are committed whole. Enter a summary and optional
-description/co-authors, then commit. GitKitten warns before committing large files
+description/co-authors, then commit. Click the co-authors field or type a name to
+choose from the history's authors and the repository's people on GitHub. GitKitten warns before committing large files
 not stored in Git LFS. An unfinished message is kept on this device for each
 repository, also after a restart, until you commit it or sign out.
 

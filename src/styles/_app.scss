@@ -3781,7 +3781,7 @@ span.line-toggle {
 .history-view[hidden] {
   display: none;
 }
-.center-panel > .diff-viewer {
+.center-panel .diff-viewer {
   flex: 1;
   height: 100%;
   min-height: 0;
@@ -4072,7 +4072,7 @@ button.blame-commit:hover {
   line-height: 1.5;
   color: var(--tone-d3ba87);
 }
-/* Issues after # and people after @, under the field being typed in. */
+/* Issues after #, people after @ and co-authors, beside the field being typed in. */
 .suggestions {
   z-index: 1000;
   margin: 0;
@@ -4086,6 +4086,7 @@ button.blame-commit:hover {
 }
 .suggestions li {
   display: flex;
+  align-items: center;
   gap: 8px;
   padding: 6px 8px;
   border-radius: 4px;
@@ -4093,6 +4094,11 @@ button.blame-commit:hover {
 }
 .suggestions li[aria-selected='true'] {
   background: color-mix(in srgb, var(--accent) 16%, transparent);
+}
+.suggestions .user-avatar {
+  width: 18px;
+  height: 18px;
+  color: var(--accent);
 }
 .suggestions strong {
   flex-shrink: 0;

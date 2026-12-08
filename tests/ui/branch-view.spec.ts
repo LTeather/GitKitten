@@ -192,3 +192,29 @@ test('long workflow names never make the sidebar scroll sideways', async ({ page
     expect(await part.evaluate((node) => node.scrollWidth - node.clientWidth)).toBe(0);
   await page.screenshot({ path: 'test-results/long-workflow-names.png' });
 });
+
+test('a branch switch covers the history until the new one is on screen', async ({ page }) => {
+  await openWorkspace(page);
+  await page.evaluate(() => {
+    const state = (window as any).__gitkittenTest;
+    state.mutateHold = new Promise((resolve) => (state.releaseMutation = resolve));
+  });
+  await page.getByLabel('Current branch', { exact: true }).click();
+  await page
+    .getByRole('listbox', { name: 'Branches', exact: true })
+    .getByRole('option', { name: 'feature/flight-board', exact: true })
+    .click();
+  await page.getByRole('button', { name: 'Switch branch', exact: true }).click();
+  // The menu and the question make way at once, and no toast repeats what the cover says.
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  await expect(page.locator('.branch-picker')).not.toHaveAttribute('open');
+  const cover = page.locator('.center-panel .opening-cover');
+  await expect(cover).toHaveText('Switching to feature/flight-board…');
+  await expect(cover).toHaveCSS('opacity', '1');
+  await expect(page.locator('.toast.working')).toHaveCount(0);
+  await expect(page.locator('.center-panel .opening-content')).toHaveAttribute('inert', '');
+  await page.screenshot({ path: 'test-results/switching-branch.png' });
+  await page.evaluate(() => (window as any).__gitkittenTest.releaseMutation());
+  await expect(cover).toHaveCount(0);
+  await expect(page.locator('.center-panel .opening-content')).not.toHaveAttribute('inert');
+});

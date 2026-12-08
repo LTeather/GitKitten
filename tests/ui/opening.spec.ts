@@ -178,7 +178,7 @@ test('switching repository says which one is opening until it is on screen', asy
   await expect(picker).toContainText('Opening repository');
   await expect(picker).toContainText('kennel');
   // The previous repository cannot be changed by mistake meanwhile.
-  await expect(page.locator('.opening-content')).toHaveAttribute('inert', '');
+  await expect(page.locator('.opening-content').first()).toHaveAttribute('inert', '');
   await expect(page.locator('.sync-primary')).toBeDisabled();
   await expect(cover).toHaveCSS('opacity', '1');
   await page.screenshot({ path: 'test-results/opening-repository.png' });

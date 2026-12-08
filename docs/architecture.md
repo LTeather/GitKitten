@@ -146,7 +146,8 @@ from live credentials, real remotes and installed protocol associations.
 - `src/components/ItemCard.tsx`, `LabelChips.tsx`, `UserAvatar.tsx`, `Comment.tsx`: the
   shared look of pull requests, issues and workflow runs.
 - `src/suggest.ts`, `src/components/SuggestField.tsx`: issue and people suggestions,
-  loaded when first needed and kept for five minutes.
+  loaded when first needed and kept for five minutes. `CoAuthorField.tsx` adds the
+  history's authors to suggest co-authors, leaving out the user and those already added.
 - `src/alerts.ts`, `src/hooks/useAlerts.ts`, `src/components/NotificationSettings.tsx`:
   what is new since the last check, polling and the notification switches.
 - `src/workflowInputs.ts`, `src/components/RunWorkflow.tsx`: starting workflows by hand.

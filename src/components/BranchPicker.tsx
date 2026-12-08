@@ -103,7 +103,11 @@ export function BranchPicker({
             isDisabled={() => disabled}
             // The dropdown stays open underneath the branch's menu.
             onRefMenu={onRefMenu}
-            onPick={(ref) => void onMutate(switchRequest(ref))}
+            onPick={(ref) => {
+              picker.current?.removeAttribute('open');
+              picker.current?.querySelector('summary')?.focus();
+              void onMutate(switchRequest(ref));
+            }}
             pinnable
           />
           <hr className="menu-divider" />

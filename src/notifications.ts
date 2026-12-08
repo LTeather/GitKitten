@@ -10,14 +10,15 @@ const trashNote = () => `The previous versions are in the ${trashName()}.`;
 const plural = (count: number, word: string, many = `${word}s`) =>
   `${count} ${count === 1 ? word : many}`;
 const files = (request: Mutation) => plural(request.paths?.length ?? 0, 'file');
-const short = (value = '') =>
+/** A commit or reference as people know it. */
+export const shortName = (value = '') =>
   /^[0-9a-f]{40}$/i.test(value)
     ? value.slice(0, 7)
     : value.replace(/^refs\/(heads|remotes|tags)\//, '');
 
 /** What a running mutation is doing, for every place that shows it. `branch` is checked out. */
 export function mutationProgress(request: Mutation, branch: string): string {
-  const value = short(request.value);
+  const value = shortName(request.value);
   const text = () => {
     switch (request.action) {
       case 'commit':
@@ -119,7 +120,7 @@ export function mutationProgress(request: Mutation, branch: string): string {
  * (staging, opening a merge tool) whose result is already visible in the UI.
  */
 export function mutationSuccess(request: Mutation): string | null {
-  const value = short(request.value);
+  const value = shortName(request.value);
   switch (request.action) {
     case 'commit':
     case 'commit_selected':
@@ -127,7 +128,7 @@ export function mutationSuccess(request: Mutation): string | null {
     case 'discard_lines':
       return `Discarded the chosen lines of ${request.value}.`;
     case 'file_restore':
-      return `Restored ${displayPath(value)} from ${short(request.base)}. Review it in Changes.`;
+      return `Restored ${displayPath(value)} from ${shortName(request.base)}. Review it in Changes.`;
     case 'discard':
       return `Discarded changes in ${files(request)}.`;
     case 'branch_create':

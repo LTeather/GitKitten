@@ -149,3 +149,51 @@ test('the GitHub refresh button turns while it loads', async ({ page }) => {
     await expect(refresh.locator('.spinning')).toHaveCount(0);
   }
 });
+
+test('suggests co-authors when the field is clicked or typed in', async ({ page }) => {
+  const external: string[] = [];
+  page.on('request', (request) => {
+    if (request.url().includes('githubusercontent')) external.push(request.url());
+  });
+  await openSample(page);
+  await page.getByRole('button', { name: 'Add co-authors' }).click();
+  const field = page.getByRole('textbox', { name: 'Co-authors' });
+  const people = page.getByRole('listbox', { name: 'People' });
+  await field.click();
+  // From the history, then GitHub; never the user, and nobody twice.
+  await expect(people.getByRole('option')).toHaveText([
+    /^Tabby Reviewer/,
+    /^calico-ops/,
+    /Copilot/,
+  ]);
+  await page.waitForTimeout(300);
+  await page.screenshot({ path: 'test-results/co-author-suggestions.png' });
+  await people.getByRole('option', { name: /Tabby/ }).click();
+  await expect(field).toHaveValue('Tabby Reviewer <tabby@example.com>, ');
+  await expect(field).toBeFocused();
+  await expect(people).toHaveCount(0);
+
+  await field.pressSequentially('cop');
+  await expect(people.getByRole('option')).toHaveText([/Copilot/]);
+  const list = (await people.boundingBox())!;
+  const box = (await field.boundingBox())!;
+  expect(list.y + list.height <= box.y || list.y >= box.y + box.height).toBe(true);
+  await page.keyboard.press('Enter');
+  await expect(field).toHaveValue(
+    'Tabby Reviewer <tabby@example.com>, Copilot <198982749+Copilot@users.noreply.github.com>, ',
+  );
+
+  // Those already added are left out; Escape closes the list and Down opens it again.
+  await field.press('End');
+  await page.keyboard.press('ArrowDown');
+  await expect(people.getByRole('option')).toHaveText([/^calico-ops/]);
+  await page.keyboard.press('Escape');
+  await expect(people).toHaveCount(0);
+  await page.keyboard.press('ArrowDown');
+  await expect(people).toBeVisible();
+  // Tab moves on without adding anyone.
+  await page.keyboard.press('Tab');
+  await expect(people).toHaveCount(0);
+  await expect(field).not.toHaveValue(/calico/);
+  expect(external).toEqual([]);
+});

@@ -1,12 +1,15 @@
 import { useState } from 'react';
-import { isSandboxAvatar } from '../sandbox/flag';
+import { inSandbox, isSandboxAvatar } from '../sandbox/flag';
 
 /** Someone's GitHub picture, or their initial. The name is always written beside it. */
 export function UserAvatar({ login, url }: { login: string; url?: string | null }) {
   const [failed, setFailed] = useState<string | null>(null);
   // Sandbox portraits are fixed local assets; desktop pictures stay on GitHub.
   const allowed =
-    url?.startsWith('https://avatars.githubusercontent.com/') || isSandboxAvatar(url) ? url : null;
+    (!inSandbox() && url?.startsWith('https://avatars.githubusercontent.com/')) ||
+    isSandboxAvatar(url)
+      ? url
+      : null;
   return allowed && allowed !== failed ? (
     <img
       className="user-avatar"

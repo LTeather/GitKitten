@@ -1,5 +1,8 @@
 import { shortRef, type Mutation, type Reference, type Snapshot } from './types';
 
+/** Mutations that check out something else. The history is covered while they run. */
+export const SWITCHES = ['checkout', 'checkout_remote', 'checkout_detached', 'branch_create'];
+
 /**
  * The repository's default branch: the one a remote's HEAD names, otherwise
  * `main` or `master` when such a local branch exists.

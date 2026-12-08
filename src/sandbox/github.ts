@@ -281,7 +281,12 @@ export class GitHubServer {
       case 'labels':
         return page > 1 ? [] : (repo.labels ?? []).map(labelled);
       case 'assignees':
-        return page > 1 ? [] : (repo.people ?? [this.viewer.login]).map((login) => ({ login }));
+        return page > 1
+          ? []
+          : (repo.people ?? [this.viewer.login]).map((login, index) => ({
+              ...sampleUser(login),
+              id: index + 1,
+            }));
       case 'pulls':
       case 'pulls_closed':
         return page > 1

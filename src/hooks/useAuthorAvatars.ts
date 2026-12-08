@@ -36,7 +36,7 @@ export function useAuthorAvatars(path: string, enabled: boolean) {
   const wantAvatars = useCallback((commits: Commit[]) => void lookup?.want(commits), [lookup]);
   // Another function once more avatars are known, so memoized views show them.
   const avatarFor = useCallback(
-    (commit: Commit) => (lookup ? lookup.avatar(commit.email) : noreplyAvatar(commit.email)),
+    ({ email }: { email: string }) => (lookup ? lookup.avatar(email) : noreplyAvatar(email)),
     [lookup, version],
   );
   return { avatarFor, wantAvatars };

@@ -14,10 +14,13 @@ import {
 } from 'react';
 import { createPortal } from 'react-dom';
 import { api } from '../api';
+import { coAuthorAt, completeCoAuthor, matchingPeople, type CoAuthor } from '../coauthors';
+import { noreplyEmail } from '../github';
 import type { Issue } from '../issues';
 import { complete, matching, tokenAt, type Suggestion, type Token } from '../suggest';
+import { UserAvatar } from './UserAvatar';
 
-type Load = (kind: Token['kind']) => Promise<Suggestion[]>;
+type Load = (kind: '#' | '@') => Promise<Suggestion[]>;
 const SuggestionsContext = createContext<Load | null>(null);
 /** How long issues and people are kept before they are asked for again. */
 const FRESH = 5 * 60_000;
@@ -34,7 +37,7 @@ export function Suggestions({
 }) {
   const load = useMemo<Load | null>(() => {
     if (!path || !account) return null;
-    const cache = new Map<Token['kind'], { at: number; items: Promise<Suggestion[]> }>();
+    const cache = new Map<'#' | '@', { at: number; items: Promise<Suggestion[]> }>();
     return (kind) => {
       const hit = cache.get(kind);
       if (hit && Date.now() - hit.at < FRESH) return hit.items;
@@ -42,13 +45,21 @@ export function Suggestions({
         const remote = await api.githubRemote(path);
         if (!remote) return [];
         if (kind === '@') {
-          const people = await api.github<{ login: string }[]>(
+          const people = await api.github<{ login: string; id?: number; avatar_url?: string }[]>(
             'assignees',
             1,
             remote.owner,
             remote.repo,
           );
-          return people.map(({ login }) => ({ value: login, label: '' }));
+          const host = remote.webUrl ? new URL(remote.webUrl).host : 'github.com';
+          return people.map((person) => {
+            const email = person.login === account ? null : noreplyEmail(person, host);
+            return {
+              value: person.login,
+              label: '',
+              author: email ? { name: person.login, email, avatar: person.avatar_url } : undefined,
+            };
+          });
         }
         // Open issues and pull requests, those updated last first.
         const issues = await api.github<Issue[]>('issues', 1, remote.owner, remote.repo);
@@ -62,6 +73,26 @@ export function Suggestions({
   return <SuggestionsContext value={load}>{children}</SuggestionsContext>;
 }
 
+const nobody: CoAuthor[] = [];
+
+/** The repository's other people on GitHub, once wanted. Empty when they cannot be read. */
+export function useGitHubPeople(wanted: boolean): CoAuthor[] {
+  const load = useContext(SuggestionsContext);
+  const [people, setPeople] = useState(nobody);
+  useEffect(() => {
+    setPeople(nobody);
+    if (!wanted || !load) return;
+    let current = true;
+    void load('@')
+      .then((found) => current && setPeople(found.flatMap(({ author }) => author ?? [])))
+      .catch(() => undefined);
+    return () => {
+      current = false;
+    };
+  }, [wanted, load]);
+  return people;
+}
+
 type Field = HTMLTextAreaElement | HTMLInputElement;
 interface Props extends Pick<
   TextareaHTMLAttributes<Field>,
@@ -69,6 +100,7 @@ interface Props extends Pick<
   | 'aria-describedby'
   | 'autoFocus'
   | 'disabled'
+  | 'onFocus'
   | 'onKeyDown'
   | 'placeholder'
   | 'required'
@@ -77,10 +109,12 @@ interface Props extends Pick<
   as?: 'textarea' | 'input';
   value: string;
   onValue: (value: string) => void;
+  /** Makes this a list of co-authors, suggesting these people when clicked or typed in. */
+  people?: CoAuthor[];
 }
 
 /** A text field that suggests issues after `#` and people after `@`. */
-export function SuggestField({ as = 'textarea', value, onValue, ...props }: Props) {
+export function SuggestField({ as = 'textarea', value, onValue, people, ...props }: Props) {
   // Both elements take these properties; only `rows` is the textarea's own.
   const Tag = as as 'textarea';
   const load = useContext(SuggestionsContext);
@@ -95,7 +129,7 @@ export function SuggestField({ as = 'textarea', value, onValue, ...props }: Prop
   const caret = useRef<number | null>(null);
   const kind = token?.kind;
   useEffect(() => {
-    if (!kind || !load) return;
+    if (!kind || kind === 'author' || !load) return;
     let current = true;
     setItems([]);
     // Suggestions are a convenience: without them, typing works as usual.
@@ -106,23 +140,40 @@ export function SuggestField({ as = 'textarea', value, onValue, ...props }: Prop
       current = false;
     };
   }, [kind, load]);
-  const shown = useMemo(() => (token ? matching(items, token.query) : []), [items, token]);
+  const shown = useMemo<Suggestion[]>(() => {
+    if (!token) return [];
+    if (token.kind !== 'author') return matching(items, token.query);
+    return matchingPeople(people ?? nobody, token.query).map((author) => ({
+      value: author.name,
+      label: author.email,
+      author,
+    }));
+  }, [items, people, token]);
   const open = shown.length > 0;
   useEffect(() => setActive(0), [token?.query, token?.start, items]);
 
   function track() {
     const node = field.current;
+    const read = people ? coAuthorAt : load && tokenAt;
     const next =
-      load && node && node.selectionStart === node.selectionEnd
-        ? tokenAt(node.value, node.selectionStart ?? 0)
+      read && node && node.selectionStart === node.selectionEnd
+        ? read(node.value, node.selectionStart ?? 0)
         : null;
     if (!next) dismissed.current = null;
     setToken(next && next.start !== dismissed.current ? next : null);
   }
+  /** Open the list of people again, even after Escape. */
+  function browse() {
+    dismissed.current = null;
+    track();
+  }
   function choose(item: Suggestion) {
     const node = field.current;
     if (!node || !token) return;
-    const next = complete(node.value, token, node.selectionStart ?? node.value.length, item);
+    const next =
+      token.kind === 'author'
+        ? completeCoAuthor(node.value, token, item.author!)
+        : complete(node.value, token, node.selectionStart ?? node.value.length, item);
     caret.current = next.caret;
     setToken(null);
     onValue(next.text);
@@ -144,7 +195,8 @@ export function SuggestField({ as = 'textarea', value, onValue, ...props }: Prop
       left: Math.max(8, Math.min(rect.left, innerWidth - width - 8)),
       ...(down ? { top: rect.bottom + 4 } : { bottom: innerHeight - rect.top + 4 }),
     });
-  }, [open]);
+    // Typing can move the field, such as when a message appears under it.
+  }, [open, value]);
   useEffect(() => {
     if (!open) return;
     const close = () => setToken(null);
@@ -170,6 +222,7 @@ export function SuggestField({ as = 'textarea', value, onValue, ...props }: Prop
           onValue(event.currentTarget.value);
           track();
         }}
+        onClick={people && browse}
         onSelect={() => token && track()}
         onBlur={() => setToken(null)}
         onKeyDown={(event) => {
@@ -178,14 +231,24 @@ export function SuggestField({ as = 'textarea', value, onValue, ...props }: Prop
           if (open && plain) {
             const step = event.key === 'ArrowDown' ? 1 : event.key === 'ArrowUp' ? -1 : 0;
             if (step) setActive((active + step + shown.length) % shown.length);
-            else if ((event.key === 'Enter' || event.key === 'Tab') && !event.shiftKey)
-              choose(shown[active]);
+            else if (
+              !event.shiftKey &&
+              (event.key === 'Enter' ||
+                // Tab leaves a list of co-authors unless a name is being typed.
+                (event.key === 'Tab' && (kind !== 'author' || token?.query)))
+            )
+              choose(shown[active] ?? shown[0]);
             else if (event.key === 'Escape') {
               dismissed.current = token!.start;
               setToken(null);
             } else return;
             event.preventDefault();
             event.stopPropagation();
+            return;
+          }
+          if (people && plain && event.key === 'ArrowDown') {
+            event.preventDefault();
+            browse();
             return;
           }
           props.onKeyDown?.(event);
@@ -202,7 +265,7 @@ export function SuggestField({ as = 'textarea', value, onValue, ...props }: Prop
           >
             {shown.map((item, index) => (
               <li
-                key={item.value}
+                key={`${item.value} ${item.label}`}
                 id={`${id}-${index}`}
                 role="option"
                 aria-selected={index === active}
@@ -211,8 +274,9 @@ export function SuggestField({ as = 'textarea', value, onValue, ...props }: Prop
                 onMouseMove={() => setActive(index)}
                 onClick={() => choose(item)}
               >
+                {kind === 'author' && <UserAvatar login={item.value} url={item.author?.avatar} />}
                 <strong>
-                  {kind}
+                  {kind !== 'author' && kind}
                   {item.value}
                 </strong>
                 {item.label && <span>{item.label}</span>}

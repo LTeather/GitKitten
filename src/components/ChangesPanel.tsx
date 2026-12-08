@@ -10,6 +10,7 @@ import { ContextMenu, useContextMenu, type MenuItem } from './ContextMenu';
 import { SleepingKitten } from './SleepingKitten';
 import { Fold } from './Fold';
 import { FileIcon } from './FileIcon';
+import { CoAuthorField } from './CoAuthorField';
 import { SuggestField } from './SuggestField';
 import {
   Archive,
@@ -45,6 +46,9 @@ interface Props {
   busy: boolean;
   selectedPath?: string;
   avatarUrl?: string | null;
+  /** The history on screen, whose authors are suggested as co-authors. */
+  commits: Commit[];
+  avatarFor: (author: { email: string }) => string | null;
   onStashes: () => void;
   onError: (message: string) => void;
   onFile: (selection: FileSelection) => void;
@@ -91,6 +95,8 @@ export function ChangesPanel({
   busy,
   selectedPath,
   avatarUrl,
+  commits,
+  avatarFor,
   onStashes,
   onError,
   onFile,
@@ -826,11 +832,15 @@ ${description.trimEnd()}`
         <Fold open={showCoAuthors}>
           <label className="co-authors">
             <span>Co-authors</span>
-            <input
-              aria-label="Co-authors"
-              placeholder="Name <email>, Name <email>"
+            <CoAuthorField
               value={coAuthors}
-              onChange={(event) => onDraft({ coAuthors: event.target.value })}
+              onValue={(coAuthors) => onDraft({ coAuthors })}
+              commits={commits}
+              avatarFor={avatarFor}
+              ownAvatar={avatarUrl}
+              copilot={Object.values(snapshot.remoteUrls).some((url) =>
+                /[@/]github\.com[:/]/i.test(url),
+              )}
               disabled={busy || !!snapshot.operation}
             />
             {coAuthorList.invalid.length > 0 && (

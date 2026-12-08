@@ -3,9 +3,17 @@ import { flushSync } from 'react-dom';
 import { MOTION_SLOW, play } from '../motion';
 import { Spinner } from './Spinner';
 
-/** Covers what is on show while another repository is read, so it never looks stuck. */
-export function OpeningFrame({ name, children }: { name: string | null; children: ReactNode }) {
-  // The cover outlasts `name` while it fades to show the repository.
+/** Covers what is on show while another repository or branch is read, so it never looks stuck. */
+export function OpeningFrame({
+  action = 'Opening',
+  name,
+  children,
+}: {
+  action?: string;
+  name: string | null;
+  children: ReactNode;
+}) {
+  // The cover outlasts `name` while it fades to show the result.
   const [shown, setShown] = useState(name);
   if (name && name !== shown) setShown(name);
   const cover = useRef<HTMLDivElement>(null);
@@ -21,7 +29,7 @@ export function OpeningFrame({ name, children }: { name: string | null; children
   }, [name]);
   return (
     <div className="opening-frame" aria-busy={!!name}>
-      {/* What is underneath still belongs to the previous repository. */}
+      {/* What is underneath still belongs to the previous repository or branch. */}
       <div className="opening-content" inert={!!name}>
         {children}
       </div>
@@ -34,7 +42,7 @@ export function OpeningFrame({ name, children }: { name: string | null; children
         >
           <Spinner size={22} />
           <span>
-            Opening <strong>{shown}</strong>…
+            {action} <strong>{shown}</strong>…
           </span>
         </div>
       )}

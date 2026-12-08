@@ -3,6 +3,7 @@
 // never reach a real repository, the filesystem or the network.
 import { emit } from '@tauri-apps/api/event';
 import { mockIPC } from '@tauri-apps/api/mocks';
+import { SWITCHES } from '../branches';
 import type { PullAction } from '../github';
 import type { IssueAction, IssueFilter, RunAction } from '../issues';
 import type { Identity, Mutation, Settings, Signing, StarterFiles } from '../types';
@@ -13,8 +14,9 @@ import { sampleAvatar } from './avatars';
 
 type Args = Record<string, unknown>;
 
-/** How long the sandbox takes to switch between projects, in milliseconds. */
+/** How long the sandbox takes to switch between projects or branches, in milliseconds. */
 const SWITCH_TIME = 750;
+const switchPause = () => new Promise((resolve) => setTimeout(resolve, SWITCH_TIME));
 
 export function installSandbox() {
   const { store, github, repos } = createSandbox();
@@ -97,7 +99,7 @@ export function installSandbox() {
     const repo = repoAt(path);
     const switching = !!shownPath && shownPath !== path;
     shownPath = path;
-    if (switching) await new Promise((resolve) => setTimeout(resolve, SWITCH_TIME));
+    if (switching) await switchPause();
     return repo.snapshot();
   }
   async function clone(destination: string, remote: string) {
@@ -191,6 +193,8 @@ export function installSandbox() {
             repos.delete(childPath);
             return result;
           }
+          if (SWITCHES.includes(request.action))
+            return switchPause().then(() => repo.mutate(request));
           return repo.mutate(request);
         }
         case 'watch_repository':

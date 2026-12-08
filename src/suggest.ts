@@ -1,14 +1,19 @@
+import type { CoAuthor } from './coauthors';
+
 /** An issue, pull request or person that can be named in a message. */
 export interface Suggestion {
+  /** How to credit this person as a co-author, when GitHub gives them an address. */
+  author?: CoAuthor;
   /** What is written after `#` or `@`. */
   value: string;
   /** Shown beside it, such as an issue's title. */
   label: string;
 }
 export interface Token {
-  kind: '#' | '@';
+  /** `author` is an entry in a list of co-authors, which has no sign before it. */
+  kind: '#' | '@' | 'author';
   query: string;
-  /** Where the `#` or `@` is. */
+  /** Where the `#` or `@` is, or where the co-author starts. */
   start: number;
 }
 

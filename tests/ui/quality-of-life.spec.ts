@@ -124,6 +124,11 @@ test('cleans up merged branches, leaving risky ones unticked, and undoes it', as
   await page.keyboard.press('Control+Enter');
   await switching.getByRole('button', { name: 'Switch branch', exact: true }).click();
   await expect(switching).toBeHidden();
+  await expect(page.locator('.center-panel .opening-cover')).toHaveCount(0);
+  await expect(page.getByLabel('Current branch', { exact: true })).not.toHaveAttribute(
+    'aria-disabled',
+    'true',
+  );
   await page.getByLabel('Current branch', { exact: true }).click();
   await page.getByRole('option', { name: /^main/ }).click();
   await expect(page.locator('.branch-picker > summary')).toContainText('main');

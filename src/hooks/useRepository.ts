@@ -8,7 +8,7 @@ import { useBrief } from './useBrief';
 /** Shown on the sync button. They can take minutes, so edits made meanwhile still appear. */
 export const TRANSFERS = ['fetch', 'pull', 'pull_ff_only', 'push', 'push_force_lease'];
 /** They leave another branch checked out, which the history then shows. */
-const SWITCHES = ['checkout', 'checkout_remote', 'branch_create'];
+const FOLLOWED = ['checkout', 'checkout_remote', 'branch_create'];
 /** How many commits are read at first, and added each time older ones are wanted. */
 const PAGE = 250;
 const MOST = 50000;
@@ -276,7 +276,7 @@ export function useRepository(
       } catch (error) {
         failure = { error };
       }
-      if (!failure && SWITCHES.includes(request.action)) following.current = true;
+      if (!failure && FOLLOWED.includes(request.action)) following.current = true;
       // Stay busy until the result is on screen, then report it: never an idle-looking
       // app with the old state, or an error about conflicts that are not listed yet.
       await refresh();

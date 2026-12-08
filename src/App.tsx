@@ -13,7 +13,7 @@ import { CodeDisplayContext, codeDisplay } from './codeDisplay';
 import { movePins, pinnedFirst, toggleBranchPin, toggleRepositoryPin, usePins } from './pins';
 import { branchPlaces, mergedBranches, type GitHubRemote } from './github';
 import type { FinishPull } from './components/PullRequestDetail';
-import { switchableBranches, switchRequest as switchTo } from './branches';
+import { SWITCHES, switchableBranches, switchRequest as switchTo } from './branches';
 import { blockedByChanges } from './gitErrors';
 import { recordFetch } from './sync';
 import { AccountMenu } from './components/AccountMenu';
@@ -34,7 +34,7 @@ import { NewRepositoryDialog } from './components/NewRepositoryDialog';
 import { Suggestions } from './components/SuggestField';
 import { TooltipLayer } from './components/TooltipLayer';
 import { useToast } from './components/Toasts';
-import { mutationProgress, mutationSuccess, trashName } from './notifications';
+import { mutationProgress, mutationSuccess, shortName, trashName } from './notifications';
 import { addPendingTag, pendingTags, removePendingTags } from './pendingTags';
 import { loadView, saveView } from './session';
 import { repositoryName } from './paths';
@@ -322,7 +322,11 @@ export default function App() {
   const working = repo.running ? mutationProgress(repo.running, snapshot?.branch ?? '') : '';
   // The sync button shows its own progress, with a way to cancel.
   const syncing = !!repo.running && TRANSFERS.includes(repo.running.action);
-  useEffect(() => toast.working(syncing ? null : working || null), [toast, working, syncing]);
+  // The history is covered meanwhile, as when a repository opens.
+  const switching =
+    repo.running && SWITCHES.includes(repo.running.action) ? shortName(repo.running.value) : null;
+  const announced = syncing || switching ? null : working || null;
+  useEffect(() => toast.working(announced), [toast, announced]);
   const amending = amendment?.root === snapshot?.root ? amendment : null;
   const branchPolicy = useBranchPolicy(snapshot);
   const [protectedAction, setProtectedAction] = useState<Mutation | null>(null);
@@ -730,13 +734,7 @@ export default function App() {
       });
       if (!approved || currentContext.current !== context) return false;
     }
-    if (
-      snapshot?.files.length &&
-      ['checkout', 'checkout_remote', 'checkout_detached', 'branch_create'].includes(
-        request.action,
-      ) &&
-      !request.changes
-    ) {
+    if (snapshot?.files.length && SWITCHES.includes(request.action) && !request.changes) {
       if (request.action === 'checkout' && request.value === snapshot.branch) {
         await showSwitched();
         return true;
@@ -1722,6 +1720,8 @@ export default function App() {
                           selection={commitSelection}
                           selectedPath={file?.file.path}
                           avatarUrl={auth.account?.avatarUrl}
+                          commits={commits}
+                          avatarFor={avatarFor}
                           busy={!!repo.busy}
                           onFile={setFile}
                           onMutate={mutate}
@@ -1746,198 +1746,202 @@ export default function App() {
                     onPointerDown={resize}
                   />
                   <section className="center-panel">
-                    <div className="history-view" hidden={!!file || !!blameFile}>
-                      <div className="history-toolbar">
-                        <div className="history-title">
-                          <GitCommitHorizontal size={18} />
-                          <h2>
-                            {repo.historyFile
-                              ? `History of ${displayPath(repo.historyFile)}`
-                              : repo.reference
-                                ? repo.reference.replace(/^refs\/(heads|remotes|tags)\//, '')
-                                : 'Commit history'}
-                          </h2>
-                          {repo.historyFile && (
+                    <OpeningFrame action="Switching to" name={switching}>
+                      <div className="history-view" hidden={!!file || !!blameFile}>
+                        <div className="history-toolbar">
+                          <div className="history-title">
+                            <GitCommitHorizontal size={18} />
+                            <h2>
+                              {repo.historyFile
+                                ? `History of ${displayPath(repo.historyFile)}`
+                                : repo.reference
+                                  ? repo.reference.replace(/^refs\/(heads|remotes|tags)\//, '')
+                                  : 'Commit history'}
+                            </h2>
+                            {repo.historyFile && (
+                              <button
+                                className="history-clear"
+                                onClick={() => repo.show({ historyFile: '' })}
+                              >
+                                Show all history
+                              </button>
+                            )}
+                          </div>
+                          <div className="search-input search-field">
+                            <Search size={14} />
+                            <input
+                              id="history-search"
+                              value={query}
+                              onChange={(event) => setQuery(event.target.value)}
+                              placeholder="Find a commit…"
+                              aria-label="Find a commit"
+                            />
+                            <kbd>⌘ F</kbd>
+                          </div>
+                          {snapshot.undo && (
                             <button
-                              className="history-clear"
-                              onClick={() => repo.show({ historyFile: '' })}
+                              className="undo-operation"
+                              data-tooltip={`Undo ${snapshot.undo.label} · ${snapshot.undo.detail}`}
+                              aria-label={`Undo ${snapshot.undo.label}`}
+                              disabled={!!repo.busy || !!snapshot.operation}
+                              onClick={undoLastOperation}
                             >
-                              Show all history
+                              <Undo2 size={16} />
                             </button>
                           )}
-                        </div>
-                        <div className="search-input search-field">
-                          <Search size={14} />
-                          <input
-                            id="history-search"
-                            value={query}
-                            onChange={(event) => setQuery(event.target.value)}
-                            placeholder="Find a commit…"
-                            aria-label="Find a commit"
-                          />
-                          <kbd>⌘ F</kbd>
-                        </div>
-                        {snapshot.undo && (
                           <button
-                            className="undo-operation"
-                            data-tooltip={`Undo ${snapshot.undo.label} · ${snapshot.undo.detail}`}
-                            aria-label={`Undo ${snapshot.undo.label}`}
-                            disabled={!!repo.busy || !!snapshot.operation}
-                            onClick={undoLastOperation}
+                            data-tooltip="Refresh repository"
+                            aria-label="Refresh repository"
+                            disabled={repo.loading}
+                            onClick={() => void repo.refresh()}
                           >
-                            <Undo2 size={16} />
+                            {repo.loading ? <Spinner size={15} /> : <RefreshCw size={15} />}
                           </button>
+                        </div>
+                        {snapshot.bisect && (
+                          <BisectBar
+                            bisect={snapshot.bisect}
+                            found={culpritFound}
+                            commits={commits}
+                            busy={!!repo.busy}
+                            onMutate={mutate}
+                            onShow={(oid) => {
+                              if (!commits.some((item) => item.oid === oid))
+                                repo.show({ reference: oid });
+                              setSelected(oid);
+                              setSidebarTab('changes');
+                              setGithubVisible(false);
+                            }}
+                          />
                         )}
-                        <button
-                          data-tooltip="Refresh repository"
-                          aria-label="Refresh repository"
-                          disabled={repo.loading}
-                          onClick={() => void repo.refresh()}
-                        >
-                          {repo.loading ? <Spinner size={15} /> : <RefreshCw size={15} />}
-                        </button>
-                      </div>
-                      {snapshot.bisect && (
-                        <BisectBar
-                          bisect={snapshot.bisect}
-                          found={culpritFound}
+                        <CommitGraph
+                          avatarFor={avatarFor}
+                          onAuthorsVisible={wantAvatars}
                           commits={commits}
-                          busy={!!repo.busy}
-                          onMutate={mutate}
-                          onShow={(oid) => {
-                            if (!commits.some((item) => item.oid === oid))
-                              repo.show({ reference: oid });
+                          view={JSON.stringify([repo.path, repo.reference, repo.historyFile])}
+                          references={snapshot.references}
+                          unpushed={snapshot.unpushed}
+                          arrived={repo.arrived}
+                          culprit={culpritFound ? snapshot.bisect?.firstBad : null}
+                          selected={selected}
+                          onSelect={(oid) => {
                             setSelected(oid);
                             setSidebarTab('changes');
                             setGithubVisible(false);
                           }}
-                        />
-                      )}
-                      <CommitGraph
-                        avatarFor={avatarFor}
-                        onAuthorsVisible={wantAvatars}
-                        commits={commits}
-                        view={JSON.stringify([repo.path, repo.reference, repo.historyFile])}
-                        references={snapshot.references}
-                        unpushed={snapshot.unpushed}
-                        arrived={repo.arrived}
-                        culprit={culpritFound ? snapshot.bisect?.firstBad : null}
-                        selected={selected}
-                        onSelect={(oid) => {
-                          setSelected(oid);
-                          setSidebarTab('changes');
-                          setGithubVisible(false);
-                        }}
-                        hasMore={repo.hasMore}
-                        onLoadMore={repo.loadMore}
-                        onSearchAll={(text, content) => api.searchHistory(repo.path, text, content)}
-                        picked={picked}
-                        onPick={setPicked}
-                        onFound={(commit) => {
-                          // Not loaded yet: show history from that commit.
-                          if (!commits.some((item) => item.oid === commit.oid))
-                            repo.show({ reference: commit.oid });
-                          setSelected(commit.oid);
-                          setSidebarTab('changes');
-                          setGithubVisible(false);
-                        }}
-                        loading={repo.loading}
-                        query={query}
-                        onCommitMenu={(commit, event) => {
-                          if (picked.length > 1 && picked.includes(commit.oid)) {
-                            // History lists newest first; picks apply oldest first.
-                            const chosen = commits
-                              .filter((item) => picked.includes(item.oid))
-                              .reverse();
+                          hasMore={repo.hasMore}
+                          onLoadMore={repo.loadMore}
+                          onSearchAll={(text, content) =>
+                            api.searchHistory(repo.path, text, content)
+                          }
+                          picked={picked}
+                          onPick={setPicked}
+                          onFound={(commit) => {
+                            // Not loaded yet: show history from that commit.
+                            if (!commits.some((item) => item.oid === commit.oid))
+                              repo.show({ reference: commit.oid });
+                            setSelected(commit.oid);
+                            setSidebarTab('changes');
+                            setGithubVisible(false);
+                          }}
+                          loading={repo.loading}
+                          query={query}
+                          onCommitMenu={(commit, event) => {
+                            if (picked.length > 1 && picked.includes(commit.oid)) {
+                              // History lists newest first; picks apply oldest first.
+                              const chosen = commits
+                                .filter((item) => picked.includes(item.oid))
+                                .reverse();
+                              menus.open(
+                                event,
+                                `Actions for ${chosen.length} commits`,
+                                pickedMenu(chosen, snapshot, !!repo.busy, menuActions, () =>
+                                  setPicked([]),
+                                ),
+                              );
+                              return;
+                            }
+                            setPicked([]);
+                            setSelected(commit.oid);
+                            setSidebarTab('changes');
+                            setGithubVisible(false);
                             menus.open(
                               event,
-                              `Actions for ${chosen.length} commits`,
-                              pickedMenu(chosen, snapshot, !!repo.busy, menuActions, () =>
-                                setPicked([]),
-                              ),
+                              `Actions for commit ${commit.oid.slice(0, 7)}`,
+                              commitMenu(commit, snapshot, !!repo.busy, menuActions, commits),
                             );
-                            return;
-                          }
-                          setPicked([]);
-                          setSelected(commit.oid);
-                          setSidebarTab('changes');
-                          setGithubVisible(false);
-                          menus.open(
-                            event,
-                            `Actions for commit ${commit.oid.slice(0, 7)}`,
-                            commitMenu(commit, snapshot, !!repo.busy, menuActions, commits),
-                          );
-                        }}
-                        onRefMenu={openRefMenu}
-                      />
-                    </div>
-                    {blameFile ? (
-                      <BlameView
-                        key={`${blameFile.oid} ${blameFile.file}`}
-                        path={repo.path}
-                        file={blameFile.file}
-                        oid={blameFile.oid}
-                        onCopy={menuActions.copy}
-                        editor={editorFor(blameFile.file)}
-                        onSelectCommit={(oid) => {
-                          setBlameFile(null);
-                          setSelected(oid);
-                        }}
-                        onClose={() => setBlameFile(null)}
-                      />
-                    ) : file?.source === 'conflict' ? (
-                      <ConflictEditor
-                        key={file.file.path}
-                        path={file.file.path}
-                        busy={!!repo.busy}
-                        load={() => api.conflictFile(repo.path, file.file.path)}
-                        onMutate={mutate}
-                        onConfirm={confirm}
-                        onClose={() => setFile(null)}
-                      />
-                    ) : (
-                      file && (
-                        <DiffViewer
-                          options={diffOptions}
-                          onOptions={(options) => {
-                            setDiff(null);
-                            setDiffOptions(options);
                           }}
-                          onDiscardLines={(lines, what) =>
-                            confirm(
-                              'Discard changes?',
-                              `Discard ${what} of ${displayPath(file.file.path)}? The file goes back to its committed version for those lines. This cannot be undone.`,
-                              {
-                                action: 'discard_lines',
-                                value: file.file.path,
-                                hunks: [
-                                  {
-                                    path: file.file.path,
-                                    exclude: [],
-                                    lines: Object.entries(lines).map(([hunk, offsets]) => ({
-                                      hunk,
-                                      lines: offsets,
-                                    })),
-                                  },
-                                ],
-                              },
-                            )
-                          }
-                          onHistory={showFileHistory}
-                          onBlame={showBlame}
-                          editor={editorFor(file.file.path)}
-                          selection={file}
-                          counts={
-                            file.source === 'commit' || file.source === 'compare'
-                              ? file.file
-                              : snapshot.files.find((change) => change.path === file.file.path)
-                          }
-                          diff={diff}
-                          hunkChoice={hunkChoice}
+                          onRefMenu={openRefMenu}
+                        />
+                      </div>
+                      {blameFile ? (
+                        <BlameView
+                          key={`${blameFile.oid} ${blameFile.file}`}
+                          path={repo.path}
+                          file={blameFile.file}
+                          oid={blameFile.oid}
+                          onCopy={menuActions.copy}
+                          editor={editorFor(blameFile.file)}
+                          onSelectCommit={(oid) => {
+                            setBlameFile(null);
+                            setSelected(oid);
+                          }}
+                          onClose={() => setBlameFile(null)}
+                        />
+                      ) : file?.source === 'conflict' ? (
+                        <ConflictEditor
+                          key={file.file.path}
+                          path={file.file.path}
+                          busy={!!repo.busy}
+                          load={() => api.conflictFile(repo.path, file.file.path)}
+                          onMutate={mutate}
+                          onConfirm={confirm}
                           onClose={() => setFile(null)}
                         />
-                      )
-                    )}
+                      ) : (
+                        file && (
+                          <DiffViewer
+                            options={diffOptions}
+                            onOptions={(options) => {
+                              setDiff(null);
+                              setDiffOptions(options);
+                            }}
+                            onDiscardLines={(lines, what) =>
+                              confirm(
+                                'Discard changes?',
+                                `Discard ${what} of ${displayPath(file.file.path)}? The file goes back to its committed version for those lines. This cannot be undone.`,
+                                {
+                                  action: 'discard_lines',
+                                  value: file.file.path,
+                                  hunks: [
+                                    {
+                                      path: file.file.path,
+                                      exclude: [],
+                                      lines: Object.entries(lines).map(([hunk, offsets]) => ({
+                                        hunk,
+                                        lines: offsets,
+                                      })),
+                                    },
+                                  ],
+                                },
+                              )
+                            }
+                            onHistory={showFileHistory}
+                            onBlame={showBlame}
+                            editor={editorFor(file.file.path)}
+                            selection={file}
+                            counts={
+                              file.source === 'commit' || file.source === 'compare'
+                                ? file.file
+                                : snapshot.files.find((change) => change.path === file.file.path)
+                            }
+                            diff={diff}
+                            hunkChoice={hunkChoice}
+                            onClose={() => setFile(null)}
+                          />
+                        )
+                      )}
+                    </OpeningFrame>
                     {statusBar}
                   </section>
                 </main>
@@ -1974,30 +1978,20 @@ export default function App() {
             />
           )}
           {switchRequest && snapshot && (
-            <Modal
-              title="Switch branch"
-              onClose={() => {
-                if (!dialogBusy) setSwitchRequest(null);
-              }}
-            >
+            <Modal title="Switch branch" onClose={() => setSwitchRequest(null)}>
               <form
                 onSubmit={(event) => {
                   event.preventDefault();
-                  setDialogBusy(true);
-                  void mutate({ ...switchRequest, changes: switchMode })
-                    .then((done) => {
-                      if (done) {
-                        setSwitchRequest(null);
-                        setDialog(null);
-                        setSelected(null);
-                        setFile(null);
-                      } else setSwitchRequest(null);
-                      setSelected(null);
-                      setFile(null);
-                      setGithubVisible(false);
-                      setSidebarTab('changes');
-                    })
-                    .finally(() => setDialogBusy(false));
+                  // Make way for the progress. A new branch's name returns if it fails.
+                  setSwitchRequest(null);
+                  setDialog(null);
+                  void mutate({ ...switchRequest, changes: switchMode }).then((done) => {
+                    if (!done) setDialog((current) => current ?? dialog);
+                    setSelected(null);
+                    setFile(null);
+                    setGithubVisible(false);
+                    setSidebarTab('changes');
+                  });
                 }}
               >
                 <p className="dialog-description">
@@ -2010,7 +2004,6 @@ export default function App() {
                       name="changes"
                       value="stash"
                       checked={switchMode === 'stash'}
-                      disabled={dialogBusy}
                       onChange={() => setSwitchMode('stash')}
                     />
                     <span>
@@ -2027,7 +2020,6 @@ export default function App() {
                       name="changes"
                       value="move"
                       checked={switchMode === 'move'}
-                      disabled={dialogBusy}
                       onChange={() => setSwitchMode('move')}
                     />
                     <span>
@@ -2042,16 +2034,11 @@ export default function App() {
                   </label>
                 </div>
                 <div className="modal-actions">
-                  <button
-                    type="button"
-                    disabled={dialogBusy}
-                    onClick={() => setSwitchRequest(null)}
-                  >
+                  <button type="button" onClick={() => setSwitchRequest(null)}>
                     Cancel
                   </button>
-                  <button className="primary" disabled={dialogBusy || !!repo.busy}>
-                    {dialogBusy && <Spinner />}
-                    {dialogBusy ? 'Switching…' : 'Switch branch'}
+                  <button className="primary" disabled={!!repo.busy}>
+                    Switch branch
                   </button>
                 </div>
               </form>
