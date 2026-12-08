@@ -3601,6 +3601,12 @@ span.line-toggle {
   border-top: 1px solid var(--line);
   margin: 6px 0;
 }
+/* As wide as the button above it, so names have room beside their dots and counts. */
+.desktop-toolbar .repo-picker > .menu-popover {
+  width: 100%;
+  min-width: 300px;
+  max-width: none;
+}
 .repo-picker .menu-divider {
   margin: 8px 0;
   border-top-color: var(--tone-51617c);
@@ -4182,14 +4188,14 @@ button.blame-commit:hover {
 }
 .changes-dot {
   flex-shrink: 0;
-  width: 8px;
-  height: 8px;
+  width: 7px;
+  height: 7px;
   margin-left: auto;
   border-radius: 50%;
   background: var(--tone-e3b26e);
 }
 .changes-dot + .sync-counts {
-  margin-left: 0;
+  margin-left: -3px;
 }
 .sync-counts > span {
   display: inline-flex;
