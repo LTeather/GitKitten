@@ -1,5 +1,6 @@
 //! Changing comments, reacting to them, and resolving review threads.
 use super::*;
+use std::collections::BTreeMap;
 
 /// What a change is about. Review summaries belong to their pull request, the
 /// rest to the repository.
@@ -32,6 +33,9 @@ pub enum CommentAction {
     React {
         subject: Subject,
         id: u64,
+        /// The pull request of a review summary.
+        #[serde(default)]
+        pull: Option<u64>,
         content: String,
         remove: bool,
     },
@@ -66,6 +70,9 @@ struct OwnReactions {
     subject: Subject,
     id: u64,
     contents: Vec<&'static str>,
+    /// How many people reacted; only for reviews, which the REST API does not count.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    counts: Option<BTreeMap<&'static str, u64>>,
 }
 #[derive(Debug, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -81,7 +88,7 @@ struct ReviewThread {
 
 const TALK_PAGES: usize = 10;
 const TALK_QUERY: &str =
-    "query($owner: String!, $repo: String!, $number: Int!, $comments: String, $threads: String) {
+    "query($owner: String!, $repo: String!, $number: Int!, $comments: String, $threads: String, $reviews: String) {
   repository(owner: $owner, name: $repo) {
     issueOrPullRequest(number: $number) {
       ... on Issue {
@@ -96,6 +103,10 @@ const TALK_QUERY: &str =
         comments(first: 100, after: $comments) {
           pageInfo { hasNextPage endCursor }
           nodes { url reactionGroups { content viewerHasReacted } }
+        }
+        reviews(first: 100, after: $reviews) {
+          pageInfo { hasNextPage endCursor }
+          nodes { url reactionGroups { content viewerHasReacted reactors { totalCount } } }
         }
         reviewThreads(first: 100, after: $threads) {
           pageInfo { hasNextPage endCursor }
@@ -149,9 +160,23 @@ impl GitHub {
             CommentAction::React {
                 subject,
                 id,
+                pull,
                 content,
                 remove,
             } => {
+                if subject == Subject::Review {
+                    // Only GraphQL takes these, and it knows the review by another ID.
+                    let path = comment_path(owner, repo, subject, id, pull)?;
+                    let name = graphql_reaction(&content)?;
+                    let review = self.send(client().get(url(&path))).await?;
+                    let node = review["node_id"].as_str().ok_or_else(|| {
+                        AppError::new("github_response", "GitHub did not return the review.")
+                    })?;
+                    let request = review_reaction(node, name, remove);
+                    let sent = client().post(graphql_url(&host())).json(&request);
+                    graphql_result(self.send(sent).await?)?;
+                    return Ok(Value::Null);
+                }
                 let path = reactions_path(owner, repo, subject, id, &content)?;
                 // Reacting again answers with the reaction that is already there,
                 // which names the one to remove.
@@ -187,10 +212,10 @@ impl GitHub {
         repo_path(Some(owner), Some(repo))?;
         let number = positive(Some(number), "Choose an issue or pull request.")?;
         let mut talk = Talk::default();
-        let (mut comments, mut threads) = (Value::Null, Value::Null);
+        let (mut comments, mut threads, mut reviews) = (Value::Null, Value::Null, Value::Null);
         for page in 0..TALK_PAGES {
             let request = json!({"query":TALK_QUERY,"variables":{
-                "owner":owner,"repo":repo,"number":number,"comments":comments,"threads":threads,
+                "owner":owner,"repo":repo,"number":number,"comments":comments,"threads":threads,"reviews":reviews,
             }});
             let data = graphql_result(
                 self.send(client().post(graphql_url(&host())).json(&request))
@@ -200,7 +225,8 @@ impl GitHub {
             collect_talk(&mut talk, item, number, page == 0);
             let more_comments = next_page(&item["comments"], &mut comments);
             let more_threads = next_page(&item["reviewThreads"], &mut threads);
-            if !more_comments && !more_threads {
+            let more_reviews = next_page(&item["reviews"], &mut reviews);
+            if !more_comments && !more_threads && !more_reviews {
                 break;
             }
         }
@@ -229,12 +255,30 @@ fn own_reactions(value: &Value) -> Vec<&'static str> {
         })
         .collect()
 }
+fn reaction_counts(value: &Value) -> BTreeMap<&'static str, u64> {
+    value["reactionGroups"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|group| {
+            let name = group["content"].as_str()?;
+            let count = group["reactors"]["totalCount"]
+                .as_u64()
+                .filter(|n| *n > 0)?;
+            Some((
+                REACTIONS.iter().find(|(_, graphql)| *graphql == name)?.0,
+                count,
+            ))
+        })
+        .collect()
+}
 /// A comment's REST ID, which ends its address. GraphQL's own number for it
 /// does not hold today's large IDs.
 fn comment_id(comment: &Value) -> Option<u64> {
     let (_, name) = comment["url"].as_str()?.rsplit_once('#')?;
     name.strip_prefix("issuecomment-")
-        .or_else(|| name.strip_prefix("discussion_r"))?
+        .or_else(|| name.strip_prefix("discussion_r"))
+        .or_else(|| name.strip_prefix("pullrequestreview-"))?
         .parse()
         .ok()
 }
@@ -262,11 +306,15 @@ fn collect_talk(talk: &mut Talk, item: &Value, number: u64, first: bool) {
     let nodes = |value: &Value| value["nodes"].as_array().cloned().unwrap_or_default();
     let mut add = |subject, id: Option<u64>, value: &Value| {
         let contents = own_reactions(value);
-        if let (Some(id), false) = (id, contents.is_empty()) {
+        let counts = (subject == Subject::Review)
+            .then(|| reaction_counts(value))
+            .filter(|counts| !counts.is_empty());
+        if let (Some(id), true) = (id, !contents.is_empty() || counts.is_some()) {
             talk.reactions.push(OwnReactions {
                 subject,
                 id,
                 contents,
+                counts,
             });
         }
     };
@@ -275,6 +323,9 @@ fn collect_talk(talk: &mut Talk, item: &Value, number: u64, first: bool) {
     }
     for comment in nodes(&item["comments"]) {
         add(Subject::IssueComment, comment_id(&comment), &comment);
+    }
+    for review in nodes(&item["reviews"]) {
+        add(Subject::Review, comment_id(&review), &review);
     }
     let threads = nodes(&item["reviewThreads"]);
     for comment in threads.iter().flat_map(|thread| nodes(&thread["comments"])) {
@@ -301,6 +352,21 @@ fn comment_path(
         Subject::Issue => return Err(AppError::new("invalid_request", "Choose a comment.")),
     })
 }
+fn graphql_reaction(content: &str) -> Result<&'static str> {
+    REACTIONS
+        .iter()
+        .find(|(name, _)| *name == content)
+        .map(|(_, graphql)| *graphql)
+        .ok_or_else(|| AppError::new("invalid_request", "Choose a reaction."))
+}
+fn review_reaction(node: &str, content: &str, remove: bool) -> Value {
+    let query = if remove {
+        "mutation($id: ID!, $content: ReactionContent!) { removeReaction(input: {subjectId: $id, content: $content}) { clientMutationId } }"
+    } else {
+        "mutation($id: ID!, $content: ReactionContent!) { addReaction(input: {subjectId: $id, content: $content}) { clientMutationId } }"
+    };
+    json!({"query":query,"variables":{"id":node,"content":content}})
+}
 fn reactions_path(
     owner: &str,
     repo: &str,
@@ -308,22 +374,13 @@ fn reactions_path(
     id: u64,
     content: &str,
 ) -> Result<String> {
-    if !REACTIONS.iter().any(|(name, _)| *name == content) {
-        return Err(AppError::new("invalid_request", "Choose a reaction."));
-    }
+    graphql_reaction(content)?;
     let path = match subject {
         Subject::Issue => format!(
             "{}/issues/{}",
             repo_path(Some(owner), Some(repo))?,
             positive(Some(id), "Choose an issue.")?
         ),
-        // The REST API has no reactions to review summaries.
-        Subject::Review => {
-            return Err(AppError::new(
-                "invalid_request",
-                "Reviews take reactions only on GitHub.",
-            ))
-        }
         _ => comment_path(owner, repo, subject, id, None)?,
     };
     Ok(format!("{path}/reactions"))
@@ -382,7 +439,20 @@ mod tests {
             "/repos/cat/kitten/pulls/comments/7/reactions"
         );
         assert!(path(Subject::Issue, "poop").is_err());
+        // Reviews have no REST reactions, so they use one of two fixed mutations.
         assert!(path(Subject::Review, "+1").is_err());
+        let add = review_reaction("PRR_1", graphql_reaction("+1").unwrap(), false);
+        assert!(add["query"].as_str().unwrap().contains("{ addReaction("));
+        assert_eq!(
+            add["variables"],
+            json!({"id":"PRR_1","content":"THUMBS_UP"})
+        );
+        let remove = review_reaction("PRR_1", "THUMBS_UP", true);
+        assert!(remove["query"]
+            .as_str()
+            .unwrap()
+            .contains("{ removeReaction("));
+        assert!(graphql_reaction("poop").is_err());
     }
 
     #[test]
@@ -411,6 +481,11 @@ mod tests {
                  "reactionGroups":[group("THUMBS_UP", true), group("NEW_ONE", true)]},
                 {"url":"https://github.com/cat/kitten/pull/7#issuecomment-2","reactionGroups":[]},
             ]},
+            "reviews": {"nodes": [
+                {"url":"https://github.com/cat/kitten/pull/7#pullrequestreview-4","reactionGroups":[
+                    {"content":"HEART","viewerHasReacted":false,"reactors":{"totalCount":2}},
+                    {"content":"EYES","viewerHasReacted":false,"reactors":{"totalCount":0}}]},
+            ]},
             "reviewThreads": {"nodes": [{
                 "id":"PRRT_1","isResolved":true,"viewerCanResolve":false,"viewerCanUnresolve":true,
                 "resolvedBy":{"login":"tabby"},
@@ -429,6 +504,7 @@ mod tests {
                 "reactions": [
                     {"subject":"issue","id":7,"contents":["rocket"]},
                     {"subject":"issue_comment","id":3_000_000_000_u64,"contents":["+1"]},
+                    {"subject":"review","id":4,"contents":[],"counts":{"heart":2}},
                     {"subject":"pull_comment","id":8,"contents":["eyes"]},
                 ],
                 "threads": [{"id":"PRRT_1","comments":[8,9],"resolved":true,

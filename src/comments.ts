@@ -20,7 +20,15 @@ export type ReactionCounts = Partial<Record<Reaction, number>>;
 export type CommentAction =
   | { action: 'edit'; subject: Subject; id: number; pull?: number; body: string }
   | { action: 'delete'; subject: Subject; id: number }
-  | { action: 'react'; subject: Subject; id: number; content: Reaction; remove: boolean }
+  | {
+      action: 'react';
+      subject: Subject;
+      id: number;
+      /** The pull request of a review summary. */
+      pull?: number;
+      content: Reaction;
+      remove: boolean;
+    }
   | { action: 'resolve'; thread: string; resolved: boolean };
 
 export interface ReviewThread {
@@ -34,7 +42,13 @@ export interface ReviewThread {
 }
 /** The account's own reactions in a conversation, and its review threads. */
 export interface Talk {
-  reactions: { subject: Subject; id: number; contents: Reaction[] }[];
+  reactions: {
+    subject: Subject;
+    id: number;
+    contents: Reaction[];
+    /** Only for reviews, which GitHub lists without them. */
+    counts?: ReactionCounts;
+  }[];
   threads: ReviewThread[];
 }
 

@@ -169,7 +169,7 @@ branch exploration; preserve that direction and GitKitten's own branding.
   issue/mention links scoped to the selected GitHub host. HTML comments and unsafe
   URL schemes must not become executable or navigable content. PR draft changes
   use only the two fixed GraphQL mutations, never arbitrary queries from the UI. The only
-  other GraphQL is the fixed conversation query and thread resolving in `github/comments.rs`.
+  other GraphQL is the fixed conversation query, thread resolving and review reactions in `github/comments.rs`.
 - Pending review comments (`src/reviewDraft.ts`) stay on this device, are sent in one review
   with the head SHA they were written for, and clear on sign-out. Releases never let GitHub
   create a tag unless the user chose its branch; only drafts can be deleted.

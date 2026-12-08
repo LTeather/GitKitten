@@ -8,6 +8,7 @@ import {
   type ReactionState,
   type ReviewThread,
   type Subject,
+  type Talk,
 } from '../comments';
 import type { GitHubRemote } from '../github';
 import { errorMessage } from '../types';
@@ -46,7 +47,7 @@ export function useTalk(
   viewer: string | null,
   onError: (message: string) => void,
 ) {
-  const [mine, setMine] = useState<Map<string, Reaction[]>>(new Map());
+  const [mine, setMine] = useState<Map<string, Talk['reactions'][number]>>(new Map());
   const [threads, setThreads] = useState<ReviewThread[]>([]);
   const [failed, setFailed] = useState(false);
   // Reactions changed here, until the comments are read again.
@@ -64,9 +65,7 @@ export function useTalk(
         .githubTalk(owner, repo, number)
         .then((talk) => {
           if (current !== request.current) return;
-          setMine(
-            new Map(talk.reactions.map((item) => [keyOf(item.subject, item.id), item.contents])),
-          );
+          setMine(new Map(talk.reactions.map((item) => [keyOf(item.subject, item.id), item])));
           setThreads(talk.threads);
           // Those changed while this was on its way are newer than the answer.
           if (fresh)
@@ -87,8 +86,15 @@ export function useTalk(
   );
 
   const byComment = useMemo(() => threadsByComment(threads), [threads]);
-  const reactionsOf: Conversation['reactionsOf'] = (subject, id, counts = {}) =>
-    changed.get(keyOf(subject, id)) ?? { counts, mine: mine.get(keyOf(subject, id)) ?? [] };
+  const reactionsOf: Conversation['reactionsOf'] = (subject, id, counts) => {
+    const known = mine.get(keyOf(subject, id));
+    return (
+      changed.get(keyOf(subject, id)) ?? {
+        counts: counts ?? known?.counts ?? {},
+        mine: known?.contents ?? [],
+      }
+    );
+  };
 
   const conversation: Conversation = {
     remote,
@@ -106,6 +112,7 @@ export function useTalk(
           action: 'react',
           subject,
           id,
+          ...(subject === 'review' ? { pull: number } : {}),
           content,
           remove: before.mine.includes(content),
         });

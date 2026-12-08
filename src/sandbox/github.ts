@@ -586,7 +586,10 @@ export class GitHubServer {
     }
     if (request.action === 'react') {
       if (request.subject === 'issue') this.get('issue', 1, owner, name, request.id);
-      else this.findComment(repo, request.subject, request.id);
+      else if (request.subject === 'review') {
+        if (!this.pull(repo, request.pull).reviews.some((item) => item.id === request.id))
+          rejected('Not Found', 404);
+      } else this.findComment(repo, request.subject, request.id);
       const key = `${request.subject}:${request.id}`;
       const given = (repo.reactions ??= new Map()).get(key) ?? new Map<string, Set<string>>();
       repo.reactions.set(key, given);
@@ -634,7 +637,11 @@ export class GitHubServer {
         mine('issue', number),
         ...said.map(({ id }) => mine('issue_comment', id)),
         ...lines.map(({ id }) => mine('pull_comment', id)),
-      ].filter(({ contents }) => contents.length),
+        ...(pull?.reviews ?? []).map(({ id }) => ({
+          ...mine('review', id),
+          counts: this.reactionCounts(repo, 'review', id),
+        })),
+      ].filter((item) => item.contents.length || 'counts' in item),
       threads: lines
         .filter((item) => !item.in_reply_to_id)
         .map(({ id }) => ({
@@ -1030,7 +1037,7 @@ export class GitHubServer {
           created_at: new Date(now).toISOString(),
         });
       const review: PullRequestReview = {
-        id: now + pull.reviews.length,
+        id: this.nextId++,
         user: sampleUser(this.viewer.login),
         body: request.body,
         state: {

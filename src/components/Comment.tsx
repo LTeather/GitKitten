@@ -191,10 +191,8 @@ export function useCommentParts(
               </div>
             </div>
           )}
-          {/* GitHub's API takes no reactions to review summaries. */}
-          {source.subject !== 'review' && (
-            <Reactions subject={source.subject} id={source.id} counts={source.counts} />
-          )}
+          {/* An approval without words has nothing to react to. */}
+          {body && <Reactions subject={source.subject} id={source.id} counts={source.counts} />}
         </>
       ),
   };

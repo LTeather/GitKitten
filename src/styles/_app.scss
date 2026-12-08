@@ -4605,16 +4605,19 @@ button.blame-commit:hover {
   color: var(--muted);
 }
 .reaction-choices {
+  position: fixed;
+  z-index: 500;
   display: flex;
-  flex-wrap: wrap;
   gap: 2px;
-  padding: 2px;
-  border: 1px solid var(--line);
-  border-radius: 12px;
-  background: var(--surface);
+  padding: 4px;
+  border: 1px solid var(--tone-3b4052);
+  border-radius: 8px;
+  background: var(--tone-232a39);
+  box-shadow: 0 8px 22px var(--shadow-tooltip);
 }
 .reaction-choices button {
   min-height: 0;
+  border: 0;
   padding: 2px 5px;
   border-radius: 10px;
   font-size: 13px;

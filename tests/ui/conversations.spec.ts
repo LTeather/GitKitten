@@ -89,14 +89,15 @@ test('edits an issue and reacts to it', async ({ page }) => {
   });
 
   const reactions = detail.getByRole('group', { name: 'Reactions' }).first();
+  const choices = page.getByRole('group', { name: 'Choose a reaction' });
   const add = reactions.getByRole('button', { name: 'Add a reaction' });
   await add.click();
-  await expect(reactions.getByRole('button', { name: 'Thumbs up' })).toBeFocused();
+  await expect(choices.getByRole('button', { name: 'Thumbs up' })).toBeFocused();
   await page.keyboard.press('Escape');
   await expect(add).toBeFocused();
   await expect(detail).toBeVisible();
   await add.click();
-  await reactions.getByRole('button', { name: 'Rocket' }).click();
+  await choices.getByRole('button', { name: 'Rocket' }).click();
   const rocket = reactions.getByRole('button', { name: 'Rocket: 1' });
   await expect(rocket).toHaveAttribute('aria-pressed', 'true');
   await rocket.click();
@@ -183,4 +184,26 @@ test('resolves a review thread and opens it again', async ({ page }) => {
     { action: 'resolve', thread: 'T1', resolved: true },
     { action: 'resolve', thread: 'T1', resolved: false },
   ]);
+});
+
+test('reacts to a review that has no reactions yet', async ({ page }) => {
+  await page.goto('/');
+  await page.getByRole('button', { name: 'Sign in with GitHub', exact: true }).click();
+  await page.getByRole('button', { name: /Open a repository/ }).click();
+  await page.keyboard.press('Control+4');
+  await page.getByRole('button', { name: 'Light up the gates' }).click();
+  const review = page.locator('.issue-comment').filter({ hasText: 'night shift' });
+  const add = review.getByRole('button', { name: 'Add a reaction' });
+  await add.scrollIntoViewIfNeeded();
+  const before = await review.boundingBox();
+  await add.click();
+  const choices = page.getByRole('group', { name: 'Choose a reaction' });
+  // It floats, so the comment keeps its size.
+  await expect(choices).toBeInViewport({ ratio: 1 });
+  expect(await review.boundingBox()).toEqual(before);
+  await choices.getByRole('button', { name: 'Heart' }).click();
+  const heart = review.getByRole('button', { name: 'Heart: 1' });
+  await expect(heart).toHaveAttribute('aria-pressed', 'true');
+  await heart.click();
+  await expect(heart).toHaveCount(0);
 });

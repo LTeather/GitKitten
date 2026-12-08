@@ -1,4 +1,5 @@
-import { useContext, useEffect, useRef, useState } from 'react';
+import { useContext, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { SmilePlus } from 'lucide-react';
 import { reactions, type Reaction, type ReactionCounts, type Subject } from '../comments';
 import { ConversationContext } from '../hooks/useTalk';
@@ -19,16 +20,35 @@ export function Reactions({
   const conversation = useContext(ConversationContext);
   const [choosing, setChoosing] = useState(false);
   const [busy, setBusy] = useState(false);
-  const root = useRef<HTMLDivElement>(null);
+  const popup = useRef<HTMLDivElement>(null);
   const opener = useRef<HTMLButtonElement>(null);
+  // Above the button like a tooltip, or below it without room, and inside the window.
+  useLayoutEffect(() => {
+    const node = popup.current;
+    if (!choosing || !node || !opener.current) return;
+    const anchor = opener.current.getBoundingClientRect();
+    const { offsetWidth: width, offsetHeight: height } = node;
+    const left = anchor.left + anchor.width / 2 - width / 2;
+    const above = anchor.top - height - 7;
+    node.style.left = `${Math.max(8, Math.min(left, window.innerWidth - width - 8))}px`;
+    node.style.top = `${above >= 8 ? above : anchor.bottom + 7}px`;
+    node.querySelector('button')?.focus({ preventScroll: true });
+  }, [choosing]);
   useEffect(() => {
     if (!choosing) return;
-    root.current?.querySelector<HTMLElement>('.reaction-choices button')?.focus();
+    const close = () => setChoosing(false);
     const away = (event: PointerEvent) => {
-      if (!root.current?.contains(event.target as Node)) setChoosing(false);
+      const target = event.target as Node;
+      if (!popup.current?.contains(target) && !opener.current?.contains(target)) close();
     };
     document.addEventListener('pointerdown', away, true);
-    return () => document.removeEventListener('pointerdown', away, true);
+    document.addEventListener('scroll', close, true);
+    window.addEventListener('resize', close);
+    return () => {
+      document.removeEventListener('pointerdown', away, true);
+      document.removeEventListener('scroll', close, true);
+      window.removeEventListener('resize', close);
+    };
   }, [choosing]);
   if (!conversation) return null;
   const { counts: shown, mine } = conversation.reactionsOf(subject, id, counts);
@@ -51,7 +71,6 @@ export function Reactions({
       role="group"
       aria-label="Reactions"
       aria-busy={busy}
-      ref={root}
       onKeyDown={(event) => {
         if (event.key !== 'Escape' || !choosing) return;
         event.preventDefault();
@@ -84,21 +103,33 @@ export function Reactions({
       >
         <SmilePlus size={13} />
       </button>
-      {choosing && (
-        <div className="reaction-choices" role="group" aria-label="Choose a reaction">
-          {reactions.map(({ content, emoji, label }) => (
-            <button
-              key={content}
-              aria-label={label}
-              aria-pressed={mine.includes(content)}
-              data-tooltip={label}
-              onClick={() => void toggle(content)}
-            >
-              {emoji}
-            </button>
-          ))}
-        </div>
-      )}
+      {choosing &&
+        createPortal(
+          <div
+            ref={popup}
+            className="reaction-choices"
+            role="group"
+            aria-label="Choose a reaction"
+            onBlur={(event) => {
+              const next = event.relatedTarget;
+              if (next && next !== opener.current && !event.currentTarget.contains(next))
+                setChoosing(false);
+            }}
+          >
+            {reactions.map(({ content, emoji, label }) => (
+              <button
+                key={content}
+                aria-label={label}
+                aria-pressed={mine.includes(content)}
+                data-tooltip={label}
+                onClick={() => void toggle(content)}
+              >
+                {emoji}
+              </button>
+            ))}
+          </div>,
+          opener.current?.closest('dialog') ?? document.body,
+        )}
     </div>
   );
 }
