@@ -273,10 +273,20 @@ function draftRelease(repository, tag) {
 
 /** The updater public key, which must match the one CI releases use. */
 function updaterKey() {
+  const keyFile = process.env.TAURI_SIGNING_PRIVATE_KEY_PATH?.trim();
+  if (!process.env.TAURI_SIGNING_PRIVATE_KEY && keyFile) {
+    try {
+      // Tauri reads the key from the environment, which the build inherits.
+      process.env.TAURI_SIGNING_PRIVATE_KEY = readFileSync(keyFile, 'utf8').trim();
+    } catch {
+      throw Error(`Could not read the updater key at ${keyFile}.`);
+    }
+  }
   if (!process.env.TAURI_SIGNING_PRIVATE_KEY) {
     throw Error(
-      'Set TAURI_SIGNING_PRIVATE_KEY (and TAURI_SIGNING_PRIVATE_KEY_PASSWORD) ' +
-        'to the updater key the release workflow uses.',
+      'Set TAURI_SIGNING_PRIVATE_KEY_PATH (and TAURI_SIGNING_PRIVATE_KEY_PASSWORD) in ' +
+        '.env, copied from .env.example, to the updater key the release ' +
+        'workflow uses.',
     );
   }
   let shared = '';
@@ -387,6 +397,9 @@ function publish(options) {
 }
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  // Local release settings; variables already set in the shell take precedence.
+  const settings = join(root, '.env');
+  if (existsSync(settings)) process.loadEnvFile(settings);
   const [command, ...rest] = process.argv.slice(2);
   const options = new Set(rest);
   try {

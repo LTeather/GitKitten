@@ -267,14 +267,18 @@ installed apps update to it like any other release. Tags without the `L` keep
 releasing through Actions as before. The workflow file at the tagged commit decides,
 so the tag must be on a commit that includes the `!v*L` filter.
 
+On each building machine, copy `.env.example` to `.env` and fill it
+in once. The scripts load it automatically; Git ignores it. It points at the updater
+private key file with `TAURI_SIGNING_PRIVATE_KEY_PATH` rather than holding the key.
+Keep that file outside the repository. Variables set in the shell take precedence.
+
 1. From the commit to release, run `npm run release:tag -- 1.2.0`, or give `patch`,
    `minor` or `major` to raise the latest version. It tags the commit `v1.2.0L` and
    pushes only that tag. It refuses uncommitted changes, an unpushed commit, a version
    that is not higher than every release, and a commit whose workflow lacks the
    `!v*L` filter. The build commands also refuse a tag without the `L`, which the
    workflow would build.
-2. On each platform, check out the tag with a clean working tree, set
-   `TAURI_SIGNING_PRIVATE_KEY` and `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`, and run its
+2. On each platform, check out the tag with a clean working tree and run its
    command: `npm run release:windows` on Windows x64, `npm run release:mac` on an
    Apple Silicon Mac and `npm run release:linux` on Linux x64 (WSL works). Each
    refuses to run on the wrong system. The first one creates the draft with generated
@@ -289,7 +293,7 @@ so the tag must be on a commit that includes the `!v*L` filter.
    for updates until a later release includes Linux again.
 
 Publisher signing applies when its usual environment variables are set on the
-building machine (`APPLE_*` for macOS notarization); otherwise packages are unsigned,
+building machine (`APPLE_*` for macOS notarization, listed in `.env.example`); otherwise packages are unsigned,
 as in CI. Release one version at a time, and never publish an older tag after a newer one.
 
 Install the first updater-enabled release once manually. Subsequent releases can
