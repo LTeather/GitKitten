@@ -2,7 +2,8 @@ name: Release GitKitten
 
 on:
   push:
-    tags: ['v*']
+    # Tags ending in L (v1.2.3L) are released from local machines instead.
+    tags: ['v*', '!v*L']
 
 permissions:
   contents: write

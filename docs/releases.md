@@ -253,6 +253,42 @@ normal app use; retry from Settings.
    accepted; prerelease tags do not enter the stable update feed. Use increasing
    versions: installed apps only offer releases newer than their current version.
 
+### Releasing from local machines
+
+To release without using GitHub Actions, build each target on its own machine with
+`scripts/release-local.mjs`. It needs the [GitHub CLI](https://cli.github.com)
+signed in with `gh auth login`, and produces the same draft, asset names and
+`latest.json` as the workflow.
+
+A tag ending in `L`, such as `v1.1.0L`, marks a local release. The release workflow
+skips these tags, so pushing one starts nothing on GitHub. It still names version
+1.1.0: the app, installers, update manifest and release title all show 1.1.0, and
+installed apps update to it like any other release. Tags without the `L` keep
+releasing through Actions as before. The workflow file at the tagged commit decides,
+so the tag must be on a commit that includes the `!v*L` filter.
+
+1. From the commit to release, run `npm run release:tag -- 1.2.0`, or give `patch`,
+   `minor` or `major` to raise the latest version. It tags the commit `v1.2.0L` and
+   pushes only that tag. It refuses uncommitted changes, an unpushed commit, a version
+   that is not higher than every release, and a commit whose workflow lacks the
+   `!v*L` filter. The build commands also refuse a tag without the `L`, which the
+   workflow would build.
+2. On each platform, check out the tag with a clean working tree, set
+   `TAURI_SIGNING_PRIVATE_KEY` and `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`, and run its
+   command: `npm run release:windows` on Windows x64, `npm run release:mac` on an
+   Apple Silicon Mac and `npm run release:linux` on Linux x64 (WSL works). Each
+   refuses to run on the wrong system. The first one creates the draft with generated
+   notes. Each runs the checks (skip them by adding `-- --skip-checks`), builds its target
+   with updater packages and uploads them. The public key comes from
+   `GITKITTEN_UPDATER_PUBLIC_KEY` or the repository variable, and the two must match.
+   `tauri.conf.json` is not changed.
+3. From any machine, run `npm run publish`. It writes `latest.json` only when
+   all three signed updates are present, then publishes the release as the latest.
+
+Publisher signing applies when its usual environment variables are set on the
+building machine (`APPLE_*` for macOS notarization); otherwise packages are unsigned,
+as in CI. Release one version at a time, and never publish an older tag after a newer one.
+
 Install the first updater-enabled release once manually. Subsequent releases can
 be installed inside the app. Ordinary local/CI builds remain unsigned and show
 "Updates are not configured for this build." For a local updater-enabled build,

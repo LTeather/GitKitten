@@ -88,6 +88,7 @@ branch exploration; preserve that direction and GitKitten's own branding.
 | `scripts/`, `.github/workflows/`                                                                       | Branding, versioning, updater setup and CI/releases                          |
 | `scripts/app-version.mjs`, `scripts/tauri.mjs`                                                         | Shared tag-derived app version and native CLI wrapper                        |
 | `scripts/configure-release-signing.mjs`, `scripts/sign-windows.ps1`                                    | Optional publisher signing, separate from updater signatures                 |
+| `scripts/release-local.mjs`                                                                            | Releases built and uploaded from local machines, without Actions             |
 | `src/commitDraft.ts`                                                                                   | Per-repository commit messages, kept across restarts                         |
 | `src/palette.ts`, `src/components/CommandPalette.tsx`                                                  | Command palette search over menu actions, branches and repositories          |
 | `src/diffFind.ts`, `src/codeDisplay.ts`                                                                | Find in diff, change stepping, diff text size and wrapping                   |
@@ -399,8 +400,9 @@ what was validated and any checks that could not run.
 
 ## Releases
 
-Native packages must be built on their target OS. Stable `vMAJOR.MINOR.PATCH` tags
-trigger the release workflow, which synchronizes package versions, signs updater
+Native packages must be built on their target OS. The same version tag with a
+trailing `L` (`v1.2.3L`) is released from local machines by `scripts/release-local.mjs`,
+and the workflow ignores it. Stable `vMAJOR.MINOR.PATCH` tags trigger the release workflow, which synchronizes package versions, signs updater
 artifacts and publishes only after Windows x64, Apple Silicon macOS and Linux x64
 update targets are verified. Ordinary commits do not publish releases. Follow
 `docs/releases.md` for signing and `docs/github.md` for OAuth configuration;
