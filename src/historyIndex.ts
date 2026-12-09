@@ -50,6 +50,33 @@ export function arrivedCommits(before: Commit[], after: Commit[]): ReadonlySet<s
       .map((commit) => commit.oid),
   );
 }
+/**
+ * Arrived commits that replace one that has gone, as amending, rebasing or rewording
+ * does: one with the same author and date, or one in the place of a commit no longer
+ * shown.
+ */
+export function rewrittenCommits(
+  before: Commit[],
+  after: Commit[],
+  arrived: ReadonlySet<string>,
+): ReadonlySet<string> {
+  if (!arrived.size) return arrived;
+  const kept = new Set(after.map((commit) => commit.oid));
+  const gone = before.filter((commit) => !kept.has(commit.oid));
+  if (!gone.length) return new Set();
+  const identity = (commit: Commit) => `${commit.author}\0${commit.email}\0${commit.date}`;
+  const goneIdentities = new Set(gone.map(identity));
+  return new Set(
+    after
+      .filter(
+        (commit, index) =>
+          arrived.has(commit.oid) &&
+          (goneIdentities.has(identity(commit)) ||
+            (index < before.length && !kept.has(before[index].oid))),
+      )
+      .map((commit) => commit.oid),
+  );
+}
 /** Compares plain JSON from the backend in place, stopping at the first difference. */
 function sameJson(before: unknown, after: unknown): boolean {
   if (before === after) return true;

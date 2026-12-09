@@ -3,6 +3,7 @@ import { createPortal } from 'react-dom';
 import { SmilePlus } from 'lucide-react';
 import { reactions, type Reaction, type ReactionCounts, type Subject } from '../comments';
 import { ConversationContext } from '../hooks/useTalk';
+import { useBrief } from '../hooks/useBrief';
 
 /** Emoji reactions to a description or comment, and a button to add one. */
 export function Reactions({
@@ -20,6 +21,8 @@ export function Reactions({
   const conversation = useContext(ConversationContext);
   const [choosing, setChoosing] = useState(false);
   const [busy, setBusy] = useState(false);
+  // The reaction just added, whose count springs up.
+  const [bumped, setBumped] = useBrief<Reaction | null>(null, 450);
   const popup = useRef<HTMLDivElement>(null);
   const opener = useRef<HTMLButtonElement>(null);
   // Above the button like a tooltip, or below it without room, and inside the window.
@@ -62,6 +65,7 @@ export function Reactions({
     setBusy(true);
     const next = await conversation!.toggle(subject, id, content, counts);
     setBusy(false);
+    if (next && (next[content] ?? 0) > (shown[content] ?? 0)) setBumped(content);
     if (next) onCounts?.(next);
   }
 
@@ -84,7 +88,7 @@ export function Reactions({
         .map(({ content, emoji, label }) => (
           <button
             key={content}
-            className="reaction"
+            className={`reaction${bumped === content ? ' bumped' : ''}`}
             aria-pressed={mine.includes(content)}
             aria-label={`${label}: ${shown[content]}`}
             data-tooltip={mine.includes(content) ? `Take back ${label.toLowerCase()}` : label}

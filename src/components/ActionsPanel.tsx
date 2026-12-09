@@ -25,6 +25,7 @@ import {
 import { isMuted, toggleMute, useMutedWorkflows } from '../mutes';
 import { errorMessage } from '../types';
 import { CheckIcon } from './CheckIcon';
+import { showCopied } from '../copied';
 import { DateText } from './DateText';
 import { ItemCard } from './ItemCard';
 import { Modal } from './Modal';
@@ -480,7 +481,7 @@ function JobLogDialog({
               onClick={() =>
                 void navigator.clipboard
                   .writeText(lines.map((line) => line.text).join('\n'))
-                  .then(() => toast.success('Copied the log.'))
+                  .then(() => showCopied('Copied the log.') || toast.success('Copied the log.'))
                   .catch((error) => setError(errorMessage(error)))
               }
             >

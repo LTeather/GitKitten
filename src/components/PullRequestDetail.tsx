@@ -3,7 +3,6 @@ import { useToast } from './Toasts';
 import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import {
   Check as Tick,
-  ChevronDown,
   ChevronRight,
   CircleCheck,
   CircleX,
@@ -18,6 +17,7 @@ import {
   RefreshCw,
 } from 'lucide-react';
 import { useChanged } from '../hooks/useChanged';
+import { useNewKeys } from '../hooks/useNewKeys';
 import { useGrowth } from '../hooks/useFold';
 import { api } from '../api';
 import {
@@ -138,6 +138,12 @@ export function PullRequestDetail({
   const [discussion, setDiscussion] = useState<IssueComment[]>([]);
   const [talk, setTalk] = useState<'loading' | 'complete' | 'partial' | 'failed'>('loading');
   const messages = useMemo(() => conversation(reviews, discussion), [reviews, discussion]);
+  // Messages posted while the conversation is on show unfold into it.
+  const messageKeys = useMemo(
+    () => (talk === 'loading' ? null : messages.map((item) => item.key)),
+    [talk, messages],
+  );
+  const newMessages = useNewKeys(messageKeys, String(number));
   // CI results for the head commit; null until loaded or when unavailable.
   const [checks, setChecks] = useState<Check[] | null>(null);
   const threads = useMemo(() => commentThreads(comments), [comments]);
@@ -596,7 +602,7 @@ export function PullRequestDetail({
                     })
                   }
                 >
-                  {expanded ? <ChevronDown size={13} /> : <ChevronRight size={13} />}
+                  <ChevronRight className="turning-chevron" size={13} aria-hidden="true" />
                   <FileIcon path={file.filename} />
                   <span className="pr-file-name">{file.filename}</span>
                   <span className="file-added">+{file.additions}</span>
@@ -687,6 +693,7 @@ export function PullRequestDetail({
         {messages.map((item) => (
           <Comment
             key={item.key}
+            arrived={newMessages.has(item.key)}
             author={item.author}
             avatarUrl={item.avatarUrl}
             at={item.at}

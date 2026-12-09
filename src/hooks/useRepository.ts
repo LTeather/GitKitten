@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { listen } from '@tauri-apps/api/event';
 import { api, desktop } from '../api';
 import { errorMessage, isCancelled, type Commit, type Mutation, type Snapshot } from '../types';
-import { arrivedCommits, sameHistory, sameSnapshot } from '../historyIndex';
+import { arrivedCommits, rewrittenCommits, sameHistory, sameSnapshot } from '../historyIndex';
 import { useBrief } from './useBrief';
 
 /** Shown on the sync button. They can take minutes, so edits made meanwhile still appear. */
@@ -52,6 +52,8 @@ export function useRepository(
   const [revision, setRevision] = useState(0);
   // Long enough for their animations in _motion.scss to finish.
   const [arrived, setArrived] = useBrief(NONE, 1600);
+  // Arrived commits that took the place of others, as amending or rebasing does.
+  const [rewritten, setRewritten] = useBrief(NONE, 1600);
   const shown = useRef({ view: '', limit: 0, commits: [] as Commit[] });
   // Whether commits or references may have changed since the history was last read.
   const historyDue = useRef(true);
@@ -150,9 +152,14 @@ export function useRepository(
                 // Keep unchanged state so views not affected by a file event stay put.
                 setSnapshot((previous) => (sameSnapshot(previous, next) ? previous : next));
                 const key = viewKey(view);
-                if (shown.current.view !== key) setArrived(NONE);
-                else if (!sameHistory(shown.current.commits, history))
-                  setArrived(arrivedCommits(shown.current.commits, history));
+                if (shown.current.view !== key) {
+                  setArrived(NONE);
+                  setRewritten(NONE);
+                } else if (!sameHistory(shown.current.commits, history)) {
+                  const added = arrivedCommits(shown.current.commits, history);
+                  setArrived(added);
+                  setRewritten(rewrittenCommits(shown.current.commits, history, added));
+                }
                 shown.current = { view: key, limit: view.limit, commits: history };
                 setCommits((previous) => (sameHistory(previous, history) ? previous : history));
                 setLoaded(view.limit);
@@ -333,6 +340,7 @@ export function useRepository(
     revision,
     commits,
     arrived,
+    rewritten,
     reference,
     historyFile,
     show,

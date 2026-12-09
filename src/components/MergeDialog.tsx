@@ -241,7 +241,7 @@ export function MergeDialog({ snapshot, busy, onMutate, onClose }: Props) {
             disabled={disabled}
             onClick={() => setChoosing((open) => !open)}
           >
-            <ChevronDown size={14} />
+            <ChevronDown className="turning-chevron" size={14} aria-hidden="true" />
           </button>
         </div>
       </div>
@@ -258,13 +258,23 @@ function MergePreview({
   blocked: boolean;
 }) {
   const conflicts = preview?.value && !preview.value.clean ? preview.value : null;
+  const state = blocked
+    ? 'blocked'
+    : preview?.error
+      ? 'error'
+      : !preview?.value
+        ? 'checking'
+        : conflicts
+          ? 'risk'
+          : 'clean';
   return (
     <section
       className={`merge-preview${conflicts ? ' merge-risk' : preview?.value ? ' merge-clean' : ''}`}
       aria-label="Merge preview"
       aria-live="polite"
     >
-      <div className="merge-preview-line">
+      {/* A new line for each state, so an answer fades in rather than replacing the wait. */}
+      <div className={`merge-preview-line${state === 'checking' ? '' : ' answered'}`} key={state}>
         {blocked ? (
           <span>Finish the current operation to preview conflicts.</span>
         ) : preview?.error ? (

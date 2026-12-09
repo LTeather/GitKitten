@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type FormEvent } from 'react';
+import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import {
   CircleCheck,
   CircleDot,
@@ -11,6 +11,7 @@ import {
   Pencil,
 } from 'lucide-react';
 import { useGrowth } from '../hooks/useFold';
+import { useNewKeys } from '../hooks/useNewKeys';
 import { api } from '../api';
 import { avatarsOf, type GitHubRemote } from '../github';
 import {
@@ -318,6 +319,12 @@ function IssueDetail({
   onChanged: (issue: Issue) => void;
 }) {
   const [comments, setComments] = useState<IssueComment[] | null>(null);
+  // Comments posted while the issue is open unfold into it.
+  const commentKeys = useMemo(
+    () => comments?.map((comment) => String(comment.id)) ?? null,
+    [comments],
+  );
+  const newComments = useNewKeys(commentKeys, String(issue.number));
   const [complete, setComplete] = useState(true);
   const [editing, setEditing] = useState(false);
   const { conversation } = useTalk(remote, issue.number, viewer, onError);
@@ -466,6 +473,7 @@ function IssueDetail({
         {comments?.map((comment) => (
           <Comment
             key={comment.id}
+            arrived={newComments.has(String(comment.id))}
             author={author(comment)}
             avatarUrl={comment.user?.avatar_url}
             at={comment.created_at}

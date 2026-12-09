@@ -197,6 +197,37 @@ button,
   }
 }
 
+/* A conflict just settled: its block glows once, and the count of settled ones turns. */
+.conflict-block.resolved {
+  animation: conflict-settled 0.7s ease-out;
+}
+@keyframes conflict-settled {
+  from {
+    box-shadow: 0 0 0 0 color-mix(in srgb, var(--tone-66bfa1) 55%, transparent);
+  }
+  to {
+    box-shadow: 0 0 0 8px transparent;
+  }
+}
+.conflict-count {
+  display: inline-block;
+  font-weight: inherit;
+}
+.conflict-count.ticked {
+  animation: count-in var(--motion-slow) var(--ease-out);
+}
+
+/* A merge preview's answer arrives in place of the wait. */
+.merge-preview-line.answered {
+  animation: settle-in var(--motion-slow) var(--ease-out);
+}
+@keyframes settle-in {
+  from {
+    opacity: 0;
+    translate: 0 4px;
+  }
+}
+
 /* Bisect found the first bad commit. */
 .bisect-bar.found {
   animation: culprit-bar 1.2s ease-out;
@@ -250,6 +281,28 @@ button,
   transform-origin: center;
   animation: pop-in 0.36s var(--ease-spring);
 }
+/* Commits that replaced others, as amending or rebasing does: a light passes over them. */
+.commit-row.arrived.rewritten::before {
+  opacity: 1;
+  background: linear-gradient(
+    100deg,
+    transparent 30%,
+    color-mix(in srgb, var(--lane, var(--accent)) 55%, transparent) 50%,
+    transparent 70%
+  );
+  background-size: 300% 100%;
+  animation: rewrite-shimmer 1.1s ease-in-out;
+  animation-fill-mode: forwards;
+}
+@keyframes rewrite-shimmer {
+  from {
+    background-position: 100% 0;
+  }
+  to {
+    background-position: 0 0;
+    opacity: 0;
+  }
+}
 @keyframes arrival-glow {
   from {
     opacity: 0.3;
@@ -259,6 +312,27 @@ button,
   from {
     opacity: 0;
     transform: scale(0.4);
+  }
+}
+
+/*
+ * Changed files that left (useDeparture.ts): a copy of each row stays where it was while
+ * it leaves, towards the history, into the stashes or aside.
+ */
+.changes-files,
+.issue-labels {
+  position: relative;
+}
+.departing {
+  pointer-events: none;
+}
+/* A count that just went up, such as the stashes. */
+.badge.bumped {
+  animation: bump 0.4s var(--ease-spring);
+}
+@keyframes bump {
+  from {
+    scale: 1.45;
   }
 }
 
@@ -470,6 +544,162 @@ button,
 .changes-clean > .subtle-empty {
   font-size: 12px;
   padding-top: 4px;
+}
+
+/* It rises into an empty history, as a repository with no commits opens. */
+.sleeping-kitten > .kitten-body.peeking {
+  animation:
+    kitten-breathe 4s ease-in-out infinite,
+    kitten-peek 0.9s var(--ease-out);
+}
+@keyframes kitten-peek {
+  0% {
+    opacity: 0;
+    translate: 0 30%;
+    rotate: 6deg;
+  }
+  55% {
+    opacity: 1;
+    translate: 0 -4%;
+    rotate: -2deg;
+  }
+}
+/* One flick of the ear, as everything is in sync; a few, as checks keep running. */
+.kitten-body.twitching > .kitten-ear {
+  animation: kitten-twitch 0.55s ease-in-out;
+}
+.kitten-body.listening > .kitten-ear {
+  animation: kitten-twitch 0.55s ease-in-out 0.6s 3;
+}
+.checks-waiting {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 0 0 6px;
+  color: var(--muted);
+  font-size: 11px;
+}
+.checks-waiting > .sleeping-kitten > .kitten-z {
+  display: none;
+}
+
+/* A check or run whose state changed other than by finishing fades across. */
+.state-swapped {
+  animation: state-swap 0.3s var(--ease-out);
+}
+@keyframes state-swap {
+  from {
+    opacity: 0;
+    scale: 0.6;
+  }
+}
+
+/* A reaction just added springs up. */
+.reaction.bumped {
+  animation: bump 0.4s var(--ease-spring);
+}
+
+/* Chips just added, such as a label or a reviewer. */
+.issue-labels > li.popped {
+  animation: pop-in 0.3s var(--ease-spring);
+}
+
+/* A finished job's log appears in place of the wait; not again as the dialog closes. */
+.log-dialog[open] .log-lines {
+  animation: settle-in var(--motion-slow) var(--ease-out);
+}
+
+/* Chevrons turn with the section they open. */
+.turning-chevron {
+  flex-shrink: 0;
+  transition: rotate var(--motion-base) var(--ease-out);
+}
+[aria-expanded='true'] > .turning-chevron.lucide-chevron-down {
+  rotate: 180deg;
+}
+[aria-expanded='true'] > .turning-chevron.lucide-chevron-right {
+  rotate: 90deg;
+}
+.section-chevron {
+  transition-timing-function: var(--ease-out);
+}
+
+/* Resize handles light up under the pointer, and fill while held. */
+.resize-handle {
+  transition: background var(--motion-fast);
+}
+.resize-handle.dragging {
+  background: var(--accent);
+}
+.column-resize::after {
+  transition:
+    width var(--motion-fast),
+    background var(--motion-fast);
+}
+.column-resize.dragging::after {
+  width: 2px;
+  background: var(--accent);
+}
+
+/* The command palette's highlight glides between results. */
+.palette-list {
+  position: relative;
+  &:not(:has(.palette-item)) {
+    display: none;
+  }
+}
+.palette-item {
+  position: relative;
+}
+.palette-highlight {
+  position: absolute;
+  top: 0;
+  left: 6px;
+  right: 6px;
+  border-radius: 6px;
+  background: color-mix(in srgb, var(--accent) 18%, transparent);
+  pointer-events: none;
+  transition:
+    transform var(--motion-fast) var(--ease-out),
+    height var(--motion-fast) var(--ease-out);
+}
+.palette-highlight:not([hidden]) ~ .palette-item[aria-selected='true'] {
+  background: transparent;
+}
+
+/* An error that a form or dialog just reported shakes once. */
+.modal .notice.error[role='alert'],
+form .notice.error[role='alert'],
+.co-authors-error {
+  animation: check-fail 0.4s ease-in-out;
+}
+
+/* "Copied", floating up from where the copy was asked for (copied.ts). */
+.copied-chip {
+  position: fixed;
+  z-index: 1000;
+  translate: -50% -150%;
+  padding: 3px 8px;
+  border-radius: 999px;
+  background: var(--accent-fill);
+  color: var(--accent-contrast);
+  font-size: 11px;
+  font-weight: 600;
+  white-space: nowrap;
+  pointer-events: none;
+  box-shadow: 0 4px 14px rgb(0 0 0 / 25%);
+}
+
+/* A long Git operation shows it is still busy. */
+.toast.working {
+  position: relative;
+}
+.toast.working > .working-bar {
+  position: absolute;
+  left: 12px;
+  right: 12px;
+  bottom: 5px;
+  height: 2px;
 }
 
 /*

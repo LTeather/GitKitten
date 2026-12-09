@@ -49,7 +49,9 @@ import { loadView, saveView } from './session';
 import { repositoryName } from './paths';
 import { normalizeAppearance, useAppearance } from './appearance';
 import { SettingsStore } from './settingsStore';
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { MOTION_BASE, play } from './motion';
+import { showCopied } from './copied';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { listen } from '@tauri-apps/api/event';
 import { open } from '@tauri-apps/plugin-dialog';
 import {
@@ -336,6 +338,26 @@ export default function App() {
   const diffRequest = useRef(0);
   const diffTarget = useRef<string | null>(null);
   const snapshot = auth.account ? repo.snapshot : null;
+  // Another repository fades in: a change of place rather than of selection.
+  const workspace = useRef<HTMLElement>(null);
+  const shownRoot = useRef(snapshot?.root);
+  useLayoutEffect(() => {
+    const was = shownRoot.current;
+    shownRoot.current = snapshot?.root;
+    if (was && snapshot && was !== snapshot.root && workspace.current)
+      play(workspace.current, [{ opacity: 0.4 }, { opacity: 1 }], MOTION_BASE);
+  }, [snapshot]);
+  // More changed files while Branches is showing: the hidden count pops once.
+  const changeCount = useChanged(
+    `${snapshot?.files.length ?? 0} ${snapshot?.root}`,
+    (before, now) => {
+      const [was, ...root] = before.split(' ');
+      const [is, ...same] = now.split(' ');
+      return root.join(' ') === same.join(' ') && Number(is) > Number(was);
+    },
+    450,
+  );
+  const changesArrived = changeCount && sidebarTab !== 'changes';
   // Bisect just named the first bad commit of this repository.
   const culpritFound = useChanged(
     `${snapshot?.root}\n${snapshot?.bisect?.firstBad ?? ''}`,
@@ -997,7 +1019,7 @@ export default function App() {
       void api
         .commitPatch(repo.path, commit.oid)
         .then((patch) => navigator.clipboard.writeText(patch))
-        .then(() => toast.success('Copied the patch.'))
+        .then(() => showCopied('Copied the patch.') || toast.success('Copied the patch.'))
         .catch((error) => reportError(errorMessage(error))),
     addChanges: snapshot
       ? {
@@ -1021,7 +1043,7 @@ export default function App() {
     copy: (text, what) =>
       void navigator.clipboard
         .writeText(text)
-        .then(() => toast.success(`Copied the ${what}.`))
+        .then(() => showCopied(`Copied the ${what}.`) || toast.success(`Copied the ${what}.`))
         .catch(() => reportError('Could not copy to the clipboard.')),
     viewOnGitHub: (oid) =>
       void api
@@ -1426,13 +1448,17 @@ export default function App() {
   function resize(event: React.PointerEvent) {
     const start = event.clientX;
     const width = sidebarWidth;
-    event.currentTarget.setPointerCapture(event.pointerId);
+    const handle = event.currentTarget;
+    handle.setPointerCapture(event.pointerId);
+    // Lit for as long as it is held, wherever the pointer goes.
+    handle.classList.add('dragging');
     const move = (e: PointerEvent) => {
       const next = Math.max(300, Math.min(560, width + e.clientX - start));
       setSidebarWidth(next);
       localStorage.setItem('gitkitten.sidebar', String(next));
     };
     const end = () => {
+      handle.classList.remove('dragging');
       window.removeEventListener('pointermove', move);
       window.removeEventListener('pointerup', end);
     };
@@ -1629,7 +1655,7 @@ export default function App() {
                 onBranch={() => input('branch_create', 'New branch', 'Branch name')}
               />
               <OpeningFrame name={opening}>
-                <main className="workspace">
+                <main className="workspace" ref={workspace}>
                   <aside className="repository-sidebar">
                     <div
                       className="sidebar-tabs"
@@ -1661,7 +1687,10 @@ export default function App() {
                         aria-controls="changes-panel"
                         onClick={showChanges}
                       >
-                        Changes <span className="badge">{snapshot.files.length}</span>
+                        Changes{' '}
+                        <span className={`badge${changesArrived ? ' bumped' : ''}`}>
+                          {snapshot.files.length}
+                        </span>
                       </button>
                       <button
                         id="branches-tab"
@@ -1939,6 +1968,7 @@ export default function App() {
                           references={snapshot.references}
                           unpushed={snapshot.unpushed}
                           arrived={repo.arrived}
+                          rewritten={repo.rewritten}
                           culprit={culpritFound ? snapshot.bisect?.firstBad : null}
                           selected={selected}
                           // Scrolling only works while the graph is in view.
@@ -2388,7 +2418,11 @@ export default function App() {
               onCopy={(oid) =>
                 void navigator.clipboard
                   .writeText(oid)
-                  .then(() => toast.success('Copied the commit SHA.'))
+                  .then(
+                    () =>
+                      showCopied('Copied the commit SHA.') ||
+                      toast.success('Copied the commit SHA.'),
+                  )
                   .catch(() => reportError('Could not copy to the clipboard.'))
               }
               onClose={() => setRecovering(false)}

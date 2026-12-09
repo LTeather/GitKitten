@@ -5,6 +5,7 @@ import {
   graphLanes,
   indexReferences,
   matchingCommits,
+  rewrittenCommits,
   sameDiff,
   sameHistory,
   sameSnapshot,
@@ -44,4 +45,18 @@ it('tells commits that arrived from older history being loaded', () => {
   // Undoing a commit in a full list brings in an older one at the end.
   expect(arrivedCommits([first, second, third], [second, third, fourth]).size).toBe(0);
   expect([...arrivedCommits([], [first])]).toEqual([first.oid]);
+});
+it('tells rewritten commits from new ones', () => {
+  const [first, second, third] = demoCommits;
+  const rewritten = (before: typeof demoCommits, after: typeof demoCommits) => [
+    ...rewrittenCommits(before, after, arrivedCommits(before, after)),
+  ];
+  // A new commit on top replaces nothing.
+  expect(rewritten([second, third], [first, second, third])).toEqual([]);
+  // Amending takes the place of the last commit, even with another message.
+  const amended = { ...first, oid: 'a'.repeat(40), subject: 'Reworded' };
+  expect(rewritten([first, second, third], [amended, second, third])).toEqual([amended.oid]);
+  // Rebasing keeps each commit's author and time, wherever it lands.
+  const rebased = { ...second, oid: 'b'.repeat(40), parents: [first.oid] };
+  expect(rewritten([second, third], [rebased, first, third])).toEqual([rebased.oid]);
 });

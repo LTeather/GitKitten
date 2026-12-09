@@ -42,82 +42,83 @@ branch exploration; preserve that direction and GitKitten's own branding.
 
 ## Code map
 
-| Location                                                                                  | Responsibility                                                         |
-| ----------------------------------------------------------------------------------------- | ---------------------------------------------------------------------- |
-| `src/components/`                                                                         | UI panels, dialogs, graph and diff rendering                           |
-| `src/hooks/useRepository.ts`                                                              | Repository navigation, refreshes and mutation state                    |
-| `src/hooks/useGitHubAuth.ts`                                                              | Frontend account lifecycle                                             |
-| `src/hooks/useCommitSelection.ts`, `src/fileSelection.ts`                                 | File/hunk/line commit selection and range selection                    |
-| `src/hooks/useRemoteStatus.ts`, `src/hooks/useAuthorAvatars.ts`                           | Background fetch status and author avatars                             |
-| `src/api.ts`, `src/types.ts`                                                              | Typed desktop bridge and frontend models                               |
-| `src/graph.ts`, `src/diff.ts`                                                             | Pure algorithms with adjacent Vitest tests                             |
-| `src/historyIndex.ts`                                                                     | Cached graph refs, search matches and viewport preparation             |
-| `src/mergeDiff.ts`, `src/mergeNavigation.ts`, `src/wordDiff.ts`                           | Bounded three-way comparisons, line correspondence and word highlights |
-| `src/components/CodeEditor.tsx`, `src/components/MergeSource.tsx`                         | Text-only syntax layers, line numbers and synchronized merge panes     |
-| `src/branchPolicy.ts`, `src/hooks/useBranchPolicy.ts`                                     | GitHub branch-protection checks and warning state                      |
-| `src/hooks/useBranchPull.ts`, `src/components/PullRequestBadge.tsx`                       | The current branch's pull request, its checks and re-running them      |
-| `src/activity.ts`, `src/components/WorkspaceDialog.tsx`                                   | Local operation metadata and named repository groups                   |
-| `src/components/ChoicePicker.tsx`                                                         | Shared themed choice menus, keyboard navigation and dismissal          |
-| `src/appearance.ts`, `src/styles/_theme.scss`                                             | Theme, accent tokens and semantic colours                              |
-| `src/styles/main.scss`, `src/styles/_base.scss`, `src/styles/_app.scss`                   | Single Sass entry point and ordered application styles                 |
-| `src/styles/_motion.scss`, `src/hooks/useBrief.ts`                                        | Motion tokens, animations, reduced motion and momentary feedback       |
-| `src/motion.ts`, `src/hooks/useFold.ts`, `src/components/Fold.tsx`                        | Scripted animations and sections that unfold                           |
-| `src/hooks/useSlide.ts`, `src/hooks/useChanged.ts`                                        | Rows sliding to new places, and feedback when a value changes          |
-| `src/settingsStore.ts`, `src/session.ts`                                                  | Serialized settings writes and per-repository view restoration         |
-| `src/syntax.ts`, `scripts/file-icons.mjs`                                                 | Safe syntax tokens and bundled Material file icons                     |
-| `src/menus.ts`, `src/sync.ts`, `src/github.ts`                                            | Context-menu rules, sync action and PR policies                        |
-| `src/workflows.ts`, `src/branches.ts`, `src/dragging.ts`                                  | Rewrite/publish rules, branch ordering and drag actions                |
-| `src/shortcuts.ts`, `src/editors.ts`, `src/coauthors.ts`                                  | Keyboard bindings, editor choices and co-author trailers               |
-| `src/productionWebview.ts`, `src/app-version.d.ts`                                        | Production browser guards and injected frontend version                |
-| `src/sandbox/`                                                                            | Simulated Git/GitHub backend for the browser preview                   |
-| `src/demo.ts`                                                                             | Static sample snapshot used by test fixtures                           |
-| `src-tauri/src/git.rs`                                                                    | Git execution, parsing and serialized mutations                        |
-| `src-tauri/src/github.rs`                                                                 | GitHub device OAuth, API access and OS-vault storage                   |
-| `src-tauri/src/credentials.rs`                                                            | Authenticated loopback ASKPASS bridge                                  |
-| `src-tauri/src/selected_commit.rs`                                                        | Temporary-index commits and preservation of unchecked staging          |
-| `src-tauri/src/history_tools.rs`                                                          | Operation undo, bisect, patches and Trash-backed discards              |
-| `src-tauri/src/conflicts.rs`                                                              | Conflict reads, stale-content guards and resolution writes             |
-| `src-tauri/src/image_preview.rs`, `src-tauri/src/file_actions.rs`                         | Bounded image previews and validated file actions                      |
-| `src-tauri/src/paths.rs`, `src/paths.ts`                                                  | Reversible non-UTF-8 file names and their display                      |
-| `src/issues.ts`, `src/components/IssuesPanel.tsx`, `src/components/ActionsPanel.tsx`      | GitHub issues, workflow runs and job logs                              |
-| `src/images.ts`, `src/components/ImageComparison.tsx`                                     | Image diffs with dimensions and size difference                        |
-| `src-tauri/src/repository_watch.rs`                                                       | Debounced repository and linked-worktree watching                      |
-| `src-tauri/src/lib.rs`                                                                    | Tauri commands, settings and service wiring                            |
-| `tests/ui/`                                                                               | Playwright interaction tests and mocked desktop IPC                    |
-| `scripts/`, `.github/workflows/`                                                          | Branding, versioning, updater setup and CI/releases                    |
-| `scripts/app-version.mjs`, `scripts/tauri.mjs`                                            | Shared tag-derived app version and native CLI wrapper                  |
-| `scripts/configure-release-signing.mjs`, `scripts/sign-windows.ps1`                       | Optional publisher signing, separate from updater signatures           |
-| `src/commitDraft.ts`                                                                      | Per-repository commit messages, kept across restarts                   |
-| `src/palette.ts`, `src/components/CommandPalette.tsx`                                     | Command palette search over menu actions, branches and repositories    |
-| `src/diffFind.ts`, `src/codeDisplay.ts`                                                   | Find in diff, change stepping, diff text size and wrapping             |
-| `src/visits.ts`, `src/hooks/useVisits.ts`                                                 | Back and forward through viewed commits and files                      |
-| `src/pins.ts`, `src/pinRows.ts`                                                           | Pinned repositories and branches on this device, and moving them       |
-| `src-tauri/src/branch_cleanup.rs`, `src/components/CleanupDialog.tsx`                     | Finding and deleting merged or abandoned local branches                |
-| `src/branchDeletion.ts`, `src/components/DeleteBranchDialog.tsx`                          | Deleting one branch, its remote copy and the lost-commit warning       |
-| `src/components/FolderDrop.tsx`                                                           | Opening a folder dropped on the window                                 |
-| `src/markdown.ts`, `src/components/Markdown.tsx`                                          | GitHub Markdown as React elements, and its link rules                  |
-| `src/alerts.ts`, `src/hooks/useAlerts.ts`                                                 | Review, check and workflow-run notifications                           |
-| `src/mutes.ts`                                                                            | Workflows whose notifications are muted, stored on this device         |
-| `src/components/ToggleList.tsx`, `src/hooks/useRepositoryNames.ts`                        | Reviewer, label and assignee editing                                   |
-| `src/workflowInputs.ts`, `src/components/RunWorkflow.tsx`                                 | Starting workflows with `workflow_dispatch` inputs                     |
-| `src-tauri/src/open_requests.rs`, `src/openRequests.ts`                                   | Folders and links opened from outside, single running copy             |
-| `src/components/GitIdentity.tsx`                                                          | Global Git name and email                                              |
-| `src/components/Pagination.tsx`                                                           | Shared paginated GitHub lists                                          |
-| `src-tauri/src/transfer.rs`, `src/hooks/useTransfer.ts`                                   | Progress and cancelling for clone, fetch, pull and push                |
-| `src/paging.ts`, `src/components/Comment.tsx`                                             | Bounded loading of comments and their shared display                   |
-| `src/avatars.ts`, `src/hooks/useAuthorAvatars.ts`                                         | Sequential visible-author lookups and cached avatar state              |
-| `src/suggest.ts`, `src/components/SuggestField.tsx`                                       | Issue and people suggestions in message fields                         |
-| `src-tauri/src/quitting.rs`, `src/components/QuitDialog.tsx`                              | Asking before closing while Git works                                  |
-| `src-tauri/src/background.rs`                                                             | Hiding the page and freeing memory while minimised on Windows          |
-| `src-tauri/src/starter.rs`, `src/components/NewRepositoryDialog.tsx`                      | New repositories with README, .gitignore and licence                   |
-| `src/components/ItemCard.tsx`, `src/components/LabelChips.tsx`                            | Shared cards and label colours of the GitHub lists                     |
-| `src/comments.ts`, `src/hooks/useTalk.ts`, `src-tauri/src/github/comments.rs`             | Comment changes, reactions and review threads                          |
-| `src/releases.ts`, `src/components/ReleasesPanel.tsx`, `src-tauri/src/github/releases.rs` | GitHub releases and their tags                                         |
-| `src/reviewDraft.ts`                                                                      | Line comments waiting to be sent with a review                         |
-| `src/components/CrashScreen.tsx`                                                          | What shows when the interface fails                                    |
-| `src/appMenu.ts`, `src-tauri/src/app_menu.rs`                                             | Fixed macOS menu actions shared with the command palette               |
-| `src-tauri/src/recovery.rs`, `src/components/RecoverDialog.tsx`                           | Commits only the reflog still reaches, and bringing them back          |
-| `src/fileTree.ts`                                                                         | Changed files grouped into folders, and the remembered layout          |
+| Location                                                                                               | Responsibility                                                               |
+| ------------------------------------------------------------------------------------------------------ | ---------------------------------------------------------------------------- |
+| `src/components/`                                                                                      | UI panels, dialogs, graph and diff rendering                                 |
+| `src/hooks/useRepository.ts`                                                                           | Repository navigation, refreshes and mutation state                          |
+| `src/hooks/useGitHubAuth.ts`                                                                           | Frontend account lifecycle                                                   |
+| `src/hooks/useCommitSelection.ts`, `src/fileSelection.ts`                                              | File/hunk/line commit selection and range selection                          |
+| `src/hooks/useRemoteStatus.ts`, `src/hooks/useAuthorAvatars.ts`                                        | Background fetch status and author avatars                                   |
+| `src/api.ts`, `src/types.ts`                                                                           | Typed desktop bridge and frontend models                                     |
+| `src/graph.ts`, `src/diff.ts`                                                                          | Pure algorithms with adjacent Vitest tests                                   |
+| `src/historyIndex.ts`                                                                                  | Cached graph refs, search matches and viewport preparation                   |
+| `src/mergeDiff.ts`, `src/mergeNavigation.ts`, `src/wordDiff.ts`                                        | Bounded three-way comparisons, line correspondence and word highlights       |
+| `src/components/CodeEditor.tsx`, `src/components/MergeSource.tsx`                                      | Text-only syntax layers, line numbers and synchronized merge panes           |
+| `src/branchPolicy.ts`, `src/hooks/useBranchPolicy.ts`                                                  | GitHub branch-protection checks and warning state                            |
+| `src/hooks/useBranchPull.ts`, `src/components/PullRequestBadge.tsx`                                    | The current branch's pull request, its checks and re-running them            |
+| `src/activity.ts`, `src/components/WorkspaceDialog.tsx`                                                | Local operation metadata and named repository groups                         |
+| `src/components/ChoicePicker.tsx`                                                                      | Shared themed choice menus, keyboard navigation and dismissal                |
+| `src/appearance.ts`, `src/styles/_theme.scss`                                                          | Theme, accent tokens and semantic colours                                    |
+| `src/styles/main.scss`, `src/styles/_base.scss`, `src/styles/_app.scss`                                | Single Sass entry point and ordered application styles                       |
+| `src/styles/_motion.scss`, `src/hooks/useBrief.ts`                                                     | Motion tokens, animations, reduced motion and momentary feedback             |
+| `src/motion.ts`, `src/hooks/useFold.ts`, `src/components/Fold.tsx`                                     | Scripted animations and sections that unfold                                 |
+| `src/hooks/useSlide.ts`, `src/hooks/useChanged.ts`                                                     | Rows sliding to new places, and feedback when a value changes                |
+| `src/hooks/useDeparture.ts`, `src/hooks/useNewKeys.ts`, `src/hooks/useGraphMotion.ts`, `src/copied.ts` | Rows leaving and arriving, history rows and labels moving, and the copy chip |
+| `src/settingsStore.ts`, `src/session.ts`                                                               | Serialized settings writes and per-repository view restoration               |
+| `src/syntax.ts`, `scripts/file-icons.mjs`                                                              | Safe syntax tokens and bundled Material file icons                           |
+| `src/menus.ts`, `src/sync.ts`, `src/github.ts`                                                         | Context-menu rules, sync action and PR policies                              |
+| `src/workflows.ts`, `src/branches.ts`, `src/dragging.ts`                                               | Rewrite/publish rules, branch ordering and drag actions                      |
+| `src/shortcuts.ts`, `src/editors.ts`, `src/coauthors.ts`                                               | Keyboard bindings, editor choices and co-author trailers                     |
+| `src/productionWebview.ts`, `src/app-version.d.ts`                                                     | Production browser guards and injected frontend version                      |
+| `src/sandbox/`                                                                                         | Simulated Git/GitHub backend for the browser preview                         |
+| `src/demo.ts`                                                                                          | Static sample snapshot used by test fixtures                                 |
+| `src-tauri/src/git.rs`                                                                                 | Git execution, parsing and serialized mutations                              |
+| `src-tauri/src/github.rs`                                                                              | GitHub device OAuth, API access and OS-vault storage                         |
+| `src-tauri/src/credentials.rs`                                                                         | Authenticated loopback ASKPASS bridge                                        |
+| `src-tauri/src/selected_commit.rs`                                                                     | Temporary-index commits and preservation of unchecked staging                |
+| `src-tauri/src/history_tools.rs`                                                                       | Operation undo, bisect, patches and Trash-backed discards                    |
+| `src-tauri/src/conflicts.rs`                                                                           | Conflict reads, stale-content guards and resolution writes                   |
+| `src-tauri/src/image_preview.rs`, `src-tauri/src/file_actions.rs`                                      | Bounded image previews and validated file actions                            |
+| `src-tauri/src/paths.rs`, `src/paths.ts`                                                               | Reversible non-UTF-8 file names and their display                            |
+| `src/issues.ts`, `src/components/IssuesPanel.tsx`, `src/components/ActionsPanel.tsx`                   | GitHub issues, workflow runs and job logs                                    |
+| `src/images.ts`, `src/components/ImageComparison.tsx`                                                  | Image diffs with dimensions and size difference                              |
+| `src-tauri/src/repository_watch.rs`                                                                    | Debounced repository and linked-worktree watching                            |
+| `src-tauri/src/lib.rs`                                                                                 | Tauri commands, settings and service wiring                                  |
+| `tests/ui/`                                                                                            | Playwright interaction tests and mocked desktop IPC                          |
+| `scripts/`, `.github/workflows/`                                                                       | Branding, versioning, updater setup and CI/releases                          |
+| `scripts/app-version.mjs`, `scripts/tauri.mjs`                                                         | Shared tag-derived app version and native CLI wrapper                        |
+| `scripts/configure-release-signing.mjs`, `scripts/sign-windows.ps1`                                    | Optional publisher signing, separate from updater signatures                 |
+| `src/commitDraft.ts`                                                                                   | Per-repository commit messages, kept across restarts                         |
+| `src/palette.ts`, `src/components/CommandPalette.tsx`                                                  | Command palette search over menu actions, branches and repositories          |
+| `src/diffFind.ts`, `src/codeDisplay.ts`                                                                | Find in diff, change stepping, diff text size and wrapping                   |
+| `src/visits.ts`, `src/hooks/useVisits.ts`                                                              | Back and forward through viewed commits and files                            |
+| `src/pins.ts`, `src/pinRows.ts`                                                                        | Pinned repositories and branches on this device, and moving them             |
+| `src-tauri/src/branch_cleanup.rs`, `src/components/CleanupDialog.tsx`                                  | Finding and deleting merged or abandoned local branches                      |
+| `src/branchDeletion.ts`, `src/components/DeleteBranchDialog.tsx`                                       | Deleting one branch, its remote copy and the lost-commit warning             |
+| `src/components/FolderDrop.tsx`                                                                        | Opening a folder dropped on the window                                       |
+| `src/markdown.ts`, `src/components/Markdown.tsx`                                                       | GitHub Markdown as React elements, and its link rules                        |
+| `src/alerts.ts`, `src/hooks/useAlerts.ts`                                                              | Review, check and workflow-run notifications                                 |
+| `src/mutes.ts`                                                                                         | Workflows whose notifications are muted, stored on this device               |
+| `src/components/ToggleList.tsx`, `src/hooks/useRepositoryNames.ts`                                     | Reviewer, label and assignee editing                                         |
+| `src/workflowInputs.ts`, `src/components/RunWorkflow.tsx`                                              | Starting workflows with `workflow_dispatch` inputs                           |
+| `src-tauri/src/open_requests.rs`, `src/openRequests.ts`                                                | Folders and links opened from outside, single running copy                   |
+| `src/components/GitIdentity.tsx`                                                                       | Global Git name and email                                                    |
+| `src/components/Pagination.tsx`                                                                        | Shared paginated GitHub lists                                                |
+| `src-tauri/src/transfer.rs`, `src/hooks/useTransfer.ts`                                                | Progress and cancelling for clone, fetch, pull and push                      |
+| `src/paging.ts`, `src/components/Comment.tsx`                                                          | Bounded loading of comments and their shared display                         |
+| `src/avatars.ts`, `src/hooks/useAuthorAvatars.ts`                                                      | Sequential visible-author lookups and cached avatar state                    |
+| `src/suggest.ts`, `src/components/SuggestField.tsx`                                                    | Issue and people suggestions in message fields                               |
+| `src-tauri/src/quitting.rs`, `src/components/QuitDialog.tsx`                                           | Asking before closing while Git works                                        |
+| `src-tauri/src/background.rs`                                                                          | Hiding the page and freeing memory while minimised on Windows                |
+| `src-tauri/src/starter.rs`, `src/components/NewRepositoryDialog.tsx`                                   | New repositories with README, .gitignore and licence                         |
+| `src/components/ItemCard.tsx`, `src/components/LabelChips.tsx`                                         | Shared cards and label colours of the GitHub lists                           |
+| `src/comments.ts`, `src/hooks/useTalk.ts`, `src-tauri/src/github/comments.rs`                          | Comment changes, reactions and review threads                                |
+| `src/releases.ts`, `src/components/ReleasesPanel.tsx`, `src-tauri/src/github/releases.rs`              | GitHub releases and their tags                                               |
+| `src/reviewDraft.ts`                                                                                   | Line comments waiting to be sent with a review                               |
+| `src/components/CrashScreen.tsx`                                                                       | What shows when the interface fails                                          |
+| `src/appMenu.ts`, `src-tauri/src/app_menu.rs`                                                          | Fixed macOS menu actions shared with the command palette                     |
+| `src-tauri/src/recovery.rs`, `src/components/RecoverDialog.tsx`                                        | Commits only the reflog still reaches, and bringing them back                |
+| `src/fileTree.ts`                                                                                      | Changed files grouped into folders, and the remembered layout                |
 
 ## Implementation conventions
 

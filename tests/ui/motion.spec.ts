@@ -443,3 +443,69 @@ test('reordered commits slide to their new places', async ({ page }) => {
   expect(moving).toEqual([1, 1]);
   await expect(rows.first()).toContainText('Board tweaks');
 });
+
+test('committed files leave towards the history, and only with motion on', async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: 'no-preference' });
+  await openSample(page);
+  const files = await page.locator('.changes-files > .change-item').count();
+  const leaving = page.locator('.changes-files > .departing');
+  await commitAll(page, 'Off they go');
+  await expect(leaving).toHaveCount(files);
+  // Copies are lifeless and leave nothing behind once they have gone.
+  await expect(leaving.first()).toHaveAttribute('aria-hidden', 'true');
+  await expect(leaving).toHaveCount(0);
+  await expect(page.locator('.changes-clean .sleeping-kitten')).toBeVisible();
+});
+
+test('with reduced motion, committed files go at once', async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await openSample(page);
+  const seen = await page.evaluate(() => {
+    const found = { departing: 0 };
+    new MutationObserver((records) => {
+      for (const node of records.flatMap((record) => [...record.addedNodes]))
+        if (node instanceof HTMLElement && node.classList.contains('departing')) found.departing++;
+    }).observe(document.body, { childList: true, subtree: true });
+    (window as unknown as { departures: typeof found }).departures = found;
+    return true;
+  });
+  expect(seen).toBe(true);
+  await commitAll(page, 'Straight away');
+  await expect(page.locator('.changes-clean .sleeping-kitten')).toBeVisible();
+  expect(
+    await page.evaluate(
+      () => (window as unknown as { departures: { departing: number } }).departures.departing,
+    ),
+  ).toBe(0);
+});
+
+test('the command palette highlight glides between results and jumps on a new search', async ({
+  page,
+}) => {
+  await page.emulateMedia({ reducedMotion: 'no-preference' });
+  await openSample(page);
+  await page.keyboard.press('Control+k');
+  const highlight = page.locator('.palette-highlight');
+  await expect(highlight).toBeVisible();
+  const top = () => highlight.evaluate((node) => new DOMMatrix(node.style.transform).m42);
+  expect(await top()).toBeGreaterThanOrEqual(0);
+  const first = await top();
+  await page.keyboard.press('ArrowDown');
+  await expect.poll(top).toBeGreaterThan(first);
+  await expect(highlight).not.toHaveCSS('transition-duration', '0s');
+  await page.getByRole('combobox').fill('branch');
+  await expect(highlight).toHaveCSS('transition-property', 'none');
+  await expect.poll(top).toBe(first);
+});
+
+test('copying shows where it was asked for, and says what was copied', async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: 'no-preference' });
+  await page.context().grantPermissions(['clipboard-read', 'clipboard-write']);
+  await openSample(page);
+  await page.locator('.commit-row').first().click({ button: 'right' });
+  await page.getByRole('menuitem', { name: 'Copy SHA' }).click();
+  const chip = page.locator('.copied-chip');
+  await expect(chip).toHaveText('Copied the commit SHA.');
+  await expect(chip).toHaveAttribute('role', 'status');
+  await expect(chip).toHaveCount(0);
+});

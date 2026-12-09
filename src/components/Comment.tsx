@@ -4,6 +4,7 @@ import { api } from '../api';
 import type { ReactionCounts, Subject } from '../comments';
 import type { GitHubRemote } from '../github';
 import { ConversationContext } from '../hooks/useTalk';
+import { useUnfold } from '../hooks/useFold';
 import { errorMessage } from '../types';
 import { DateText } from './DateText';
 import { Markdown } from './Markdown';
@@ -208,6 +209,7 @@ export function Comment({
   remote,
   onError,
   source,
+  arrived,
 }: {
   author: string;
   avatarUrl?: string | null;
@@ -219,10 +221,13 @@ export function Comment({
   onError: (message: string) => void;
   /** Without it, the comment is only shown. */
   source?: CommentSource;
+  /** New to a conversation already on show, so it unfolds. */
+  arrived?: boolean;
 }) {
   const { tools, content } = useCommentParts(author, body, remote, onError, source);
+  const ref = useUnfold<HTMLDivElement>(arrived);
   return (
-    <div className={`issue-comment${body ? '' : ' event'}`}>
+    <div ref={ref} className={`issue-comment${body ? '' : ' event'}`}>
       <UserAvatar login={author} url={avatarUrl} />
       <div className="comment-box">
         <div className="comment-head">

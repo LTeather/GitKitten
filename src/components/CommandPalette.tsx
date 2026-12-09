@@ -1,4 +1,5 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { MOTION_FAST, play } from '../motion';
 import { FolderOpen, GitBranch, Search, Zap } from 'lucide-react';
 import { searchPalette, type PaletteItem } from '../palette';
 import { shortcutKeys } from '../shortcuts';
@@ -19,6 +20,39 @@ export function CommandPalette({ items, onClose }: { items: PaletteItem[]; onClo
       ?.querySelector('[aria-selected="true"]')
       ?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
   }, [position, query]);
+  // The highlight glides from one result to the next, and jumps when the results change.
+  const highlight = useRef<HTMLSpanElement>(null);
+  const placedFor = useRef<string | null>(null);
+  /** Put the highlight on the chosen result, gliding there or not. */
+  const place = (gliding: boolean) => {
+    const glow = highlight.current;
+    const item = list.current?.querySelector<HTMLElement>('[aria-selected="true"]');
+    if (!glow) return;
+    glow.hidden = !item?.offsetHeight;
+    if (!item) return;
+    glow.style.transition = gliding ? '' : 'none';
+    glow.style.transform = `translateY(${item.offsetTop}px)`;
+    glow.style.height = `${item.offsetHeight}px`;
+  };
+  useLayoutEffect(() => {
+    place(placedFor.current === query);
+    placedFor.current = query;
+  });
+  // The dialog lays the list out after it opens, and results change its size.
+  useEffect(() => {
+    const node = list.current;
+    if (!node) return;
+    const observer = new ResizeObserver(() => place(false));
+    observer.observe(node);
+    return () => observer.disconnect();
+  }, []);
+  // New results fade up as the search changes.
+  const searched = useRef(query);
+  useLayoutEffect(() => {
+    if (searched.current === query || !list.current) return;
+    searched.current = query;
+    play(list.current, [{ opacity: 0.35 }, { opacity: 1 }], MOTION_FAST);
+  }, [query]);
   function choose(item: PaletteItem | undefined) {
     if (!item) return;
     onClose();
@@ -68,6 +102,7 @@ export function CommandPalette({ items, onClose }: { items: PaletteItem[]; onClo
         aria-label="Results"
         ref={list}
       >
+        <span className="palette-highlight" ref={highlight} aria-hidden="true" hidden />
         {found.map((item, index) => {
           const Icon = icons[item.kind];
           return (

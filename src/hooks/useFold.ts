@@ -86,3 +86,30 @@ export function useGrowth(stage: string) {
     fold?.growFrom(height.current);
   }, [stage, fold]);
 }
+
+/**
+ * Unfolds the element with the returned ref once, as it first appears, when `arriving`:
+ * for something new in a list already on show, such as a comment just posted.
+ */
+export function useUnfold<T extends HTMLElement>(arriving: boolean | undefined) {
+  const ref = useRef<T>(null);
+  const first = useRef(arriving);
+  useLayoutEffect(() => {
+    const node = ref.current;
+    if (!node || !first.current) return;
+    const height = node.offsetHeight;
+    const animation = play(
+      node,
+      [
+        { height: '0px', opacity: 0 },
+        { height: `${height}px`, opacity: 1 },
+      ],
+      MOTION_SLOW,
+    );
+    if (!animation) return;
+    node.style.overflow = 'clip';
+    animation.onfinish = animation.oncancel = () => (node.style.overflow = '');
+    return () => animation.cancel();
+  }, []);
+  return ref;
+}

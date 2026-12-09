@@ -10,7 +10,10 @@ const icons = {
   skipped: CircleMinus,
 };
 
-/** A check's state. It pops or shakes when a running check passes or fails in view. */
+/**
+ * A check's state. It pops or shakes when a running check passes or fails in view, and
+ * fades across for any other change.
+ */
 export function CheckIcon({
   state,
   size,
@@ -28,11 +31,13 @@ export function CheckIcon({
     (before, now) => before === 'pending' && (now === 'success' || now === 'failure'),
     600,
   );
+  // Any other change, such as a queued run starting or being skipped, fades across.
+  const swapped = useChanged(state, (before, now) => before !== now, 300);
   const Icon = icons[state];
   return (
     <Icon
       size={size}
-      className={`${className}${settled ? ` settled-${state}` : ''}`}
+      className={`${className}${settled ? ` settled-${state}` : swapped ? ' state-swapped' : ''}`}
       {...(label ? { role: 'img', 'aria-label': label } : { 'aria-hidden': true })}
     />
   );

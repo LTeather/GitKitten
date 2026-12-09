@@ -1,6 +1,8 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { chosenChanges, type CommitSelection } from '../hooks/useCommitSelection';
 import { useChanged } from '../hooks/useChanged';
+import { useDeparture, type Departure } from '../hooks/useDeparture';
+import { useSlide } from '../hooks/useSlide';
 import { useStableCallback } from '../hooks/useStableCallback';
 import { fileRange } from '../fileSelection';
 import {
@@ -12,6 +14,7 @@ import {
 } from '../fileTree';
 import { parseCoAuthors, withCoAuthors } from '../coauthors';
 import { api } from '../api';
+import { showCopied } from '../copied';
 import { inSandbox } from '../sandbox/flag';
 import { ContextMenu, useContextMenu, type MenuItem } from './ContextMenu';
 import { SleepingKitten } from './SleepingKitten';
@@ -122,6 +125,50 @@ const focusFolder = (from: Element, path: string) =>
     ?.querySelector<HTMLButtonElement>(`.folder-twist[data-folder="${CSS.escape(path)}"]`)
     ?.focus();
 
+/** Up to this many rows leave one after another; the rest go with the last of them. */
+const STAGGER = 8;
+const step = (keyframes: Keyframe[], duration: number, index: number, gap = 28) => ({
+  keyframes,
+  duration,
+  delay: Math.min(index, STAGGER) * gap,
+});
+
+/**
+ * How rows leave the changes: towards the history for a commit, down into the stashes
+ * below, or swept aside when discarded or changed elsewhere. Rows a stash gives back
+ * rise from it.
+ */
+function departure(
+  before: { head: string; stashes: number },
+  head: string,
+  stashes: number,
+): Departure {
+  if (stashes > before.stashes)
+    return {
+      leave: (index) => step([{}, { opacity: 0, translate: '0 28px', scale: '0.94' }], 320, index),
+    };
+  if (stashes < before.stashes)
+    return {
+      arrive: (index) => step([{ opacity: 0, translate: '0 20px' }, {}], 320, index),
+    };
+  if (head !== before.head)
+    return {
+      leave: (index) =>
+        step(
+          [
+            {},
+            { opacity: 0.6, offset: 0.4 },
+            { opacity: 0, translate: '56px -18px', scale: '0.92' },
+          ],
+          360,
+          index,
+        ),
+    };
+  return {
+    leave: (index) => step([{}, { opacity: 0, translate: '-32px 0' }], 240, index, 18),
+  };
+}
+
 export function ChangesPanel({
   snapshot,
   selection,
@@ -203,7 +250,38 @@ export function ChangesPanel({
   const tree = snapshot.files.length ? dirty : clean;
   const settling = useChanged(tree, (before) => before === dirty && tree === clean, 900);
   const waking = useChanged(tree, (before) => before === clean && tree === dirty, 700);
+  // Everything just went out in sync, so the kitten flicks an ear without waking.
+  const inSync = useChanged(
+    JSON.stringify([snapshot.root, snapshot.ahead, snapshot.behind]),
+    (before, now) => {
+      const [root, ahead] = JSON.parse(before) as [string, number, number];
+      const [same, nowAhead, nowBehind] = JSON.parse(now) as [string, number, number];
+      return root === same && ahead > 0 && nowAhead === 0 && nowBehind === 0;
+    },
+    700,
+  );
   const totals = useMemo(() => totalLines(snapshot.files), [snapshot.files]);
+  // Rows that go slide out the way they went: into a commit, into the stash or away.
+  const rowKeys = useMemo(
+    () =>
+      rows
+        ? rows.map((row) => (row.kind === 'file' ? row.file.path : `folder ${row.path}`))
+        : visible.map((file) => file.path),
+    [rows, visible],
+  );
+  // Filtering, another layout or opening and closing folders changes rows instantly.
+  const rowScope = JSON.stringify([snapshot.root, layout, filter, [...closedFolders]]);
+  const head = snapshot.references.find((ref) => ref.current)?.oid ?? snapshot.branch;
+  const was = useRef({ head, stashes: snapshot.stashes.length });
+  const rowOrder = useMemo(() => rowKeys.join('\n'), [rowKeys]);
+  const list = useSlide<HTMLDivElement>(rowOrder, rowScope);
+  useDeparture(list, rowKeys, rowScope, () =>
+    departure(was.current, head, snapshot.stashes.length),
+  );
+  useLayoutEffect(() => {
+    was.current = { head, stashes: snapshot.stashes.length };
+  }, [rowKeys, head, snapshot.stashes.length]);
+  const stashBump = useChanged(snapshot.stashes.length, (before, now) => now > before, 500);
   const selectable = useMemo(() => visible.filter((file) => !isConflicted(file)), [visible]);
   const selectedCount = snapshot.files.filter(
     (file) => selected.has(file.path) && !isConflicted(file),
@@ -329,6 +407,7 @@ ${description.trimEnd()}`
         <div
           className={`change-item ${selectedPath === file.path ? 'active' : ''} ${highlighted.has(file.path) ? 'row-selected' : ''}`}
           key={file.path}
+          data-slide={file.path}
           style={rows ? ({ '--depth': depth } as React.CSSProperties) : undefined}
           // The whole row opens the file, apart from its checkbox and conflict buttons.
           onClick={(event) => {
@@ -356,6 +435,7 @@ ${description.trimEnd()}`
             const copy = (text: string) =>
               void navigator.clipboard
                 .writeText(text)
+                .then(() => showCopied())
                 .catch(() => reportError('Could not copy the file path.'));
             const external = (action: 'reveal' | 'editor' | 'open') =>
               void api
@@ -593,6 +673,7 @@ ${description.trimEnd()}`
         <div
           className="change-item change-folder"
           key={`folder ${folder.path}`}
+          data-slide={`folder ${folder.path}`}
           style={{ '--depth': folder.depth } as React.CSSProperties}
           // Like a file's row, the whole row opens and closes the folder.
           onClick={(event) => {
@@ -642,6 +723,7 @@ ${description.trimEnd()}`
                 onSelect: () =>
                   void navigator.clipboard
                     .writeText(where)
+                    .then(() => showCopied())
                     .catch(() => reportError('Could not copy the folder path.')),
               },
             ])
@@ -869,6 +951,7 @@ ${description.trimEnd()}`
         </div>
       )}
       <div
+        ref={list}
         className={`changes-files checklist${inFolders ? ' changes-tree' : ''}${waking ? ' waking' : ''}`}
       >
         {waking && (
@@ -882,7 +965,7 @@ ${description.trimEnd()}`
             <p className="subtle-empty">No matching files.</p>
           ) : (
             <div className="changes-clean">
-              <SleepingKitten mood={settling ? 'settling' : undefined} />
+              <SleepingKitten mood={settling ? 'settling' : inSync ? 'twitching' : undefined} />
               <p className="subtle-empty">No local changes.</p>
             </div>
           ))}
@@ -893,7 +976,7 @@ ${description.trimEnd()}`
         <button className="stashed-changes" onClick={onStashes}>
           <Archive size={16} />
           <strong>Stashed changes</strong>
-          <span className="badge">{snapshot.stashes.length}</span>
+          <span className={`badge${stashBump ? ' bumped' : ''}`}>{snapshot.stashes.length}</span>
         </button>
       )}
       {/* Put the commit message first, with timing and actions below it. */}

@@ -105,6 +105,10 @@ export function ToastProvider({ children }: { children: ReactNode }) {
             <div className="toast-body">
               <strong>{working}</strong>
             </div>
+            {/* Git does not say how far a rebase or merge has got, only that it is busy. */}
+            <span className="transfer-bar waiting working-bar" aria-hidden="true">
+              <span />
+            </span>
           </div>
         )}
       </section>

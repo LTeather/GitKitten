@@ -105,6 +105,12 @@ export function ConflictEditor({ path, busy, load, onMutate, onConfirm, onClose 
     (before, now) => before === `true ${path}` && now === `false ${path}`,
     1100,
   );
+  // Each conflict settled or reopened in this file, not another file opening.
+  const ticked = useChanged(
+    `${path}\0${resolved}`,
+    (before, now) => before.split('\0')[0] === now.split('\0')[0],
+    400,
+  );
   const sourceMarks = useMemo(
     () =>
       threeWay && file?.versions
@@ -229,13 +235,20 @@ export function ConflictEditor({ path, busy, load, onMutate, onConfirm, onClose 
             <strong className="conflict-file-name">{displayPath(path)}</strong>
           </div>
           <span>
-            {!file
-              ? 'Loading conflict…'
-              : segments && manual === null
-                ? `${resolved} of ${total} conflicts resolved`
-                : manual !== null
-                  ? 'Editing by hand'
-                  : 'Choose a whole version'}
+            {!file ? (
+              'Loading conflict…'
+            ) : segments && manual === null ? (
+              <>
+                <b className={`conflict-count${ticked ? ' ticked' : ''}`} key={resolved}>
+                  {resolved}
+                </b>{' '}
+                of {total} conflicts resolved
+              </>
+            ) : manual !== null ? (
+              'Editing by hand'
+            ) : (
+              'Choose a whole version'
+            )}
           </span>
         </div>
         {threeWay && file?.versions && (

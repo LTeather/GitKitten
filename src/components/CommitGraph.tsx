@@ -9,6 +9,7 @@ import {
   type MouseEvent,
 } from 'react';
 import { useStableCallback } from '../hooks/useStableCallback';
+import { useGraphMotion } from '../hooks/useGraphMotion';
 import { ArrowUp, Cloud, GitBranch, GitMerge, Tag } from 'lucide-react';
 import {
   bandAt,
@@ -225,6 +226,8 @@ interface Props {
   unpushed?: string[];
   /** Commits that just appeared, highlighted for a moment. */
   arrived?: ReadonlySet<string>;
+  /** Arrived commits that replaced others, as amending or rebasing does. */
+  rewritten?: ReadonlySet<string>;
   /** The first bad commit that bisect just found, highlighted for a moment. */
   culprit?: string | null;
   selected: string | null;
@@ -281,6 +284,7 @@ const Graph = memo(function Graph({
   references,
   unpushed = NO_OIDS,
   arrived,
+  rewritten,
   culprit,
   selected,
   reveal,
@@ -336,6 +340,7 @@ const Graph = memo(function Graph({
   const matches = useMemo(() => matchingCommits(commits, query), [commits, query]);
   const local = useMemo(() => new Set(unpushed), [unpushed]);
   const scroll = useRef<HTMLDivElement>(null);
+  useGraphMotion(scroll, ROW_HEIGHT, commits, references, view);
   const [viewportWidth, setViewportWidth] = useState(0);
   useEffect(() => {
     const node = scroll.current;
@@ -481,7 +486,9 @@ const Graph = memo(function Graph({
     const startX = event.clientX;
     const startWidth = column === 'graph' ? graphWidth : columns[column];
     const direction = column === 'author' || column === 'date' ? -1 : 1;
-    event.currentTarget.setPointerCapture(event.pointerId);
+    const handle = event.currentTarget;
+    handle.setPointerCapture(event.pointerId);
+    handle.classList.add('dragging');
     const [min, max] = LIMITS[column];
     const move = (e: PointerEvent) =>
       setColumns((current) => ({
@@ -491,6 +498,7 @@ const Graph = memo(function Graph({
         ),
       }));
     const end = () => {
+      handle.classList.remove('dragging');
       window.removeEventListener('pointermove', move);
       window.removeEventListener('pointerup', end);
       setColumns((current) => {
@@ -727,7 +735,7 @@ const Graph = memo(function Graph({
             return (
               <button
                 key={commit.oid}
-                className={`commit-row ${isSelected ? 'selected' : ''} ${pickedSet.has(commit.oid) ? 'picked' : ''} ${query && !matching(commit) ? 'dimmed' : ''} ${arrived?.has(commit.oid) ? 'arrived' : ''} ${culprit === commit.oid ? 'culprit' : ''}`}
+                className={`commit-row ${isSelected ? 'selected' : ''} ${pickedSet.has(commit.oid) ? 'picked' : ''} ${query && !matching(commit) ? 'dimmed' : ''} ${arrived?.has(commit.oid) ? (rewritten?.has(commit.oid) ? 'arrived rewritten' : 'arrived') : ''} ${culprit === commit.oid ? 'culprit' : ''}`}
                 style={
                   { top: index * ROW_HEIGHT, height: ROW_HEIGHT, '--lane': lane } as CSSProperties
                 }
@@ -749,6 +757,7 @@ const Graph = memo(function Graph({
                   {shown.map((group) => (
                     <span
                       key={group.tag ? `tag:${group.name}` : group.name}
+                      data-ref={(group.local ?? group.remote ?? group.tag)!.name}
                       className={`ref-label ${group.tag ? 'tag' : 'branch'} ${group.local?.current ? 'current' : ''}`}
                       data-tooltip={[group.local, group.remote, group.tag]
                         .filter((ref): ref is Reference => !!ref)
@@ -919,7 +928,7 @@ const Graph = memo(function Graph({
         </div>
         {!commits.length && (
           <div className="empty-state">
-            <SleepingKitten />
+            <SleepingKitten mood="peeking" />
             <h3>A fresh start</h3>
             <p>Your commits will appear here.</p>
           </div>
