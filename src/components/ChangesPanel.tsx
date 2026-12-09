@@ -770,13 +770,14 @@ ${description.trimEnd()}`
               )
             }
           />
-          {folder.open ? (
-            <FolderOpen className="folder-icon" size={15} aria-hidden="true" />
-          ) : (
-            <Folder className="folder-icon" size={15} aria-hidden="true" />
-          )}
-          <span className="change-folder-name" data-tooltip={where}>
-            {displayPath(folder.name)}
+          {/* Like a file's, the folder's full path shows on its icon as well as its name. */}
+          <span className="change-folder-label" data-tooltip={where}>
+            {folder.open ? (
+              <FolderOpen className="folder-icon" size={15} aria-hidden="true" />
+            ) : (
+              <Folder className="folder-icon" size={15} aria-hidden="true" />
+            )}
+            <span className="change-folder-name">{displayPath(folder.name)}</span>
           </span>
           <LineCounts {...totalLines(folder.files)} />
           <span className="change-status" aria-hidden="true" />

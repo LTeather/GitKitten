@@ -166,6 +166,10 @@ summary::-webkit-details-marker {
   border-radius: 7px;
   box-shadow: 0 12px 35px var(--shadow-popover);
 }
+/* A long menu scrolls: without this, its clipped rows shrink to fit the height limit. */
+.menu-popover > * {
+  flex-shrink: 0;
+}
 .menu-popover button {
   text-align: left;
   justify-content: flex-start;
@@ -2250,6 +2254,13 @@ summary::-webkit-details-marker {
   flex-shrink: 0;
   color: var(--accent);
 }
+.change-folder-label {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  flex: 1;
+  min-width: 0;
+}
 .change-folder-name {
   flex: 1;
   min-width: 0;
@@ -2507,6 +2518,9 @@ input[type='checkbox']:disabled {
   flex: 1;
 }
 .branch-menu [role='listbox'] {
+  /* The branch list scrolls itself, so it alone gives way in a short menu. */
+  flex-shrink: 1;
+  min-height: 0;
   max-height: 250px;
   overflow-y: auto;
 }

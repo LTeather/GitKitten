@@ -71,6 +71,13 @@ test('changed files show in folders that choose, open and close together', async
   ]);
   await page.screenshot({ path: 'test-results/changes-in-folders.png' });
 
+  // A folder's full path shows on its icon too, as it does for a cut-off name.
+  const styles = folders.filter({ hasText: 'styles' });
+  await styles.locator('.folder-icon').hover();
+  await expect(page.getByRole('tooltip')).toHaveText('src/styles');
+  await styles.locator('.change-folder-name').hover();
+  await expect(page.getByRole('tooltip')).toHaveText('src/styles');
+
   // A folder's checkbox chooses every file under it, and shows when only some are chosen.
   const src = page.getByRole('checkbox', { name: 'Include every file in src in commit' });
   await src.click();
