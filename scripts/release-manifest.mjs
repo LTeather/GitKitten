@@ -4,8 +4,11 @@ import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { versionFromTag } from './app-version.mjs';
 
-/** Build one complete manifest after every target has uploaded its signed assets. */
-export function releaseManifest(tag, repository, release, signature) {
+/**
+ * Build one complete manifest after every target has uploaded its signed assets.
+ * `skipped` leaves platforms out on purpose (local releases only); CI never skips.
+ */
+export function releaseManifest(tag, repository, release, signature, skipped = []) {
   const version = versionFromTag(tag);
   if (!version) throw Error('Expected a stable version tag');
   if (!/^[\w.-]+\/[\w.-]+$/.test(repository)) throw Error('Invalid repository');
@@ -16,6 +19,11 @@ export function releaseManifest(tag, repository, release, signature) {
     'darwin-aarch64': 'GitKitten_aarch64.app.tar.gz',
     'linux-x86_64': `GitKitten_${version}_amd64.AppImage`,
   };
+  for (const platform of skipped) {
+    if (!Object.hasOwn(expected, platform)) throw Error(`Unknown platform ${platform}`);
+    delete expected[platform];
+  }
+  if (!Object.keys(expected).length) throw Error('Expected at least one platform');
   const platforms = {};
   const names = new Set(release.assets.map((asset) => asset.name));
   if (names.size !== release.assets.length) throw Error('Duplicate release asset names');

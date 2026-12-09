@@ -52,6 +52,25 @@ test('only a tag ending in L is released locally', () => {
   assert.throws(() => localReleaseTag(['v1.1.0L', 'v1.2.0L']), /several local release tags/);
 });
 
+test('publishing without Linux needs only the Windows and Mac updates', () => {
+  const assets = [TARGETS.windows, TARGETS.mac].flatMap((target) =>
+    releaseFiles(target, '1.1.0', 'bundle', 1000, fresh).map(({ name }) => ({ name })),
+  );
+  const release = { tagName: 'v1.1.0L', isDraft: true, body: '', assets };
+  const build = (skipped) =>
+    releaseManifest('v1.1.0L', 'example/GitKitten', release, () => 'signed', skipped);
+  assert.throws(() => build(), /Missing signed update for linux-x86_64/);
+  assert.deepEqual(Object.keys(build(['linux-x86_64']).platforms).sort(), [
+    'darwin-aarch64',
+    'windows-x86_64',
+  ]);
+  assert.throws(() => build(['linux']), /Unknown platform linux/);
+  assert.throws(
+    () => build(['linux-x86_64', 'darwin-aarch64', 'windows-x86_64']),
+    /at least one platform/,
+  );
+});
+
 test('a local tag publishes its version, linking assets under the tag', () => {
   const assets = Object.values(TARGETS).flatMap((target) =>
     releaseFiles(target, '1.1.0', 'bundle', 1000, fresh).map(({ name }) => ({ name })),

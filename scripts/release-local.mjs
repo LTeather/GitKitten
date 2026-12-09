@@ -1,10 +1,19 @@
 import { execFileSync, spawnSync } from 'node:child_process';
-import { copyFileSync, existsSync, mkdtempSync, readFileSync, rmSync, statSync } from 'node:fs';
+import {
+  copyFileSync,
+  existsSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parse } from 'yaml';
 import { isLocalTag, latestVersion, newer, versionFromTag } from './app-version.mjs';
+import { releaseManifest } from './release-manifest.mjs';
 
 /**
  * Releases from local machines, using a tag ending in L (v1.2.3L) that the release
@@ -336,7 +345,7 @@ function build(name, options) {
   console.log(`Uploaded ${files.map(({ name }) => name).join(', ')} to the ${tag} draft.`);
 }
 
-function publish() {
+function publish(options) {
   const config = JSON.parse(readFileSync(join(root, 'src-tauri/tauri.conf.json'), 'utf8'));
   const repository = updaterRepository(config);
   const tag = releaseTag();
@@ -344,17 +353,37 @@ function publish() {
   const release = JSON.parse(gh(['release', 'view', tag, '--json', 'isDraft'], { env }));
   if (!release.isDraft) throw Error(`${tag} is already published.`);
 
-  // release-manifest.mjs refuses unless every platform has a signed update.
+  // The manifest refuses unless every platform not skipped has a signed update.
+  const skipped = options.has('--skip-linux') ? ['linux-x86_64'] : [];
   const work = mkdtempSync(join(tmpdir(), 'gitkitten-manifest-'));
   try {
-    step(process.execPath, [join(root, 'scripts/release-manifest.mjs')], { cwd: work, env });
-    const manifest = join(work, 'release-metadata', 'latest.json');
-    gh(['release', 'upload', tag, manifest, '--clobber'], { env });
+    const draft = JSON.parse(
+      gh(['release', 'view', tag, '--json', 'tagName,isDraft,body,assets'], { env }),
+    );
+    const manifest = releaseManifest(
+      tag,
+      repository,
+      draft,
+      (name) => {
+        gh(['release', 'download', tag, '--pattern', name, '--dir', work, '--clobber'], { env });
+        return readFileSync(join(work, name), 'utf8');
+      },
+      skipped,
+    );
+    const file = join(work, 'latest.json');
+    writeFileSync(file, `${JSON.stringify(manifest, null, 2)}\n`);
+    gh(['release', 'upload', tag, file, '--clobber'], { env });
   } finally {
     rmSync(work, { recursive: true, force: true });
   }
   gh(['release', 'edit', tag, '--draft=false', '--latest'], { env });
   console.log(`Published ${tag}. Installed apps will offer it at their next update check.`);
+  if (skipped.length) {
+    console.warn(
+      'Linux was skipped: this release has no Linux download, and Linux copies will ' +
+        'report that they could not check for updates until a release includes Linux.',
+    );
+  }
 }
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
@@ -362,12 +391,12 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
   const options = new Set(rest);
   try {
     if (Object.hasOwn(TARGETS, command ?? '')) build(command, options);
-    else if (command === 'publish') publish();
+    else if (command === 'publish') publish(options);
     else if (command === 'tag') createTag(rest[0]);
     else {
       console.error(
         'Usage: node scripts/release-local.mjs tag VERSION|major|minor|patch | ' +
-          'windows|mac|linux [--skip-checks] | publish',
+          'windows|mac|linux [--skip-checks] | publish [--skip-linux]',
       );
       process.exitCode = 1;
     }

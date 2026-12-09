@@ -284,6 +284,9 @@ so the tag must be on a commit that includes the `!v*L` filter.
    `tauri.conf.json` is not changed.
 3. From any machine, run `npm run publish`. It writes `latest.json` only when
    all three signed updates are present, then publishes the release as the latest.
+   `npm run publish -- --skip-linux` publishes with only Windows and macOS. That
+   release has no Linux download, and Linux copies report that they could not check
+   for updates until a later release includes Linux again.
 
 Publisher signing applies when its usual environment variables are set on the
 building machine (`APPLE_*` for macOS notarization); otherwise packages are unsigned,
