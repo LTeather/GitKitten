@@ -1,489 +1,132 @@
-# Everyday workflows
+# GitKitten user guide
 
 [Public overview](../README.md) · [Developer guide](development.md) · [Screenshots](screenshots.md)
 
-GitKitten blends GitHub Desktop's focus on reviewing changes with GitKraken's
-visual history and branch exploration. These workflows describe the desktop app.
-The browser sandbox simulates repository and GitHub actions with invented data;
-it does not access real repositories or accounts.
+This guide explains how to do everyday work in the GitKitten desktop app. Each section
+starts with the common task, then covers the details.
+
+The browser sandbox (`npm run dev`) simulates these workflows with invented data. It
+never touches real repositories or accounts.
 
 ![GitKitten workspace with changed files, the commit form and a labelled branch graph](images/workspace.png)
 
-_Screenshots use invented sandbox data in Dark mode with the Default accent._
+_Screenshots show invented sandbox data in Dark mode with the Default accent._
 
-## Find a workflow
+## Contents
 
-[Install](#installation) · [Commit changes](#review-and-commit) ·
-[History and branches](#history-branches-and-sync) · [Sync](#fetch-pull-and-push) ·
-[Resolve conflicts](#resolve-conflicts) · [GitHub](#github-pull-requests-issues-and-actions) ·
-[Projects](#projects-and-activity) · [Settings](#settings-and-shortcuts)
+- [Install GitKitten](#install-gitkitten)
+- [Get around](#get-around)
+- [Open and organize repositories](#open-and-organize-repositories)
+- [Commit changes](#commit-changes)
+- [History and branches](#history-and-branches)
+- [Fetch, pull and push](#fetch-pull-and-push)
+- [Rewrite and recover history](#rewrite-and-recover-history)
+- [Resolve conflicts](#resolve-conflicts)
+- [GitHub pull requests, issues and Actions](#github-pull-requests-issues-and-actions)
+- [Worktrees, submodules and Git LFS](#worktrees-submodules-and-git-lfs)
+- [Settings](#settings)
+- [Keyboard shortcuts](#keyboard-shortcuts)
 
-## Quick navigation
+## Install GitKitten
 
-Press **Ctrl+K** (**⌘K** on macOS) to search commands, branches and repositories.
-Only available commands are offered; their usual confirmations and permissions
-still apply. Pin frequently used repositories or branches to keep them near the
-top of their menus. Drag pinned rows in those menus to reorder them, press
-**Alt+Up/Down** (**⌥↑/↓**) on a focused one, or right-click and choose **Move pin up**
-or **Move pin down**. Pins and their order are remembered on this device.
+1. Download the package for your platform from
+   [GitHub Releases](https://github.com/LTeather/GitKitten/releases):
+   - **Windows x64:** the `.exe` installer.
+   - **macOS Apple Silicon:** the `.dmg`. Intel Macs are not supported at the moment.
+   - **Linux x64:** the `.AppImage` or `.deb`.
+2. Install [Git](https://git-scm.com/downloads) separately.
+3. Launch GitKitten and sign in with GitHub. You need to sign in before opening any
+   repository, including local ones.
 
-**Ctrl+F / ⌘F** searches the open diff, or history when no diff is open. Diff find
-is literal and case-insensitive, steps through up to 5,000 matches, and reaches
-lines outside the visible viewport. Change/file navigation shortcuts are listed
-in the app's keyboard help.
+On Linux:
 
-**Alt+← / Alt+→** (⌥ on macOS), or a mouse's back and forward buttons, return to the
-commits, diffs and blame views you looked at in this repository, in the history they
-were shown in. Ones you only passed for a moment are left out, as are commits that were
-rewritten and files with no changes left. The list lasts until you open another
-repository. On macOS the native menu bar offers the same commands.
+- Make the AppImage executable before launching it, for example
+  `chmod +x GitKitten.AppImage` with its actual filename.
+- Install the DEB through your package manager.
+- Sign-in needs a working Secret Service keyring, where GitKitten keeps your token.
 
-**Ctrl+Tab** (also **⌃Tab** on macOS) goes back to the repository you had open before,
-so pressing it again returns. The palette offers it as **Previous repository**.
-
-The bell left of your avatar is your inbox: pull requests waiting for your review, your
-pull requests with failing checks or requested changes, and issues or pull requests that
-mention you or are assigned to you, across all your repositories. Each appears once, in
-its most pressing group. A dot on the bell and beside an item means you have not read it
-yet; opening an item marks it read, and **Mark all as read** clears the rest. What you
-have read is remembered on this device. GitKitten asks GitHub when it starts, when you
-open the bell after half a minute or more, when you come back to the window after a few
-minutes, and when you press refresh, never on a timer. Opening an item shows it in
-GitKitten when the repository is among your recent ones, otherwise on GitHub.
-
-## Installation
-
-Download the package for your platform from
-[GitHub Releases](https://github.com/LTeather/GitKitten/releases): the Windows x64
-installer, the Apple Silicon DMG, or Linux x64 AppImage/DEB. Intel Mac support is paused. Install
-Git separately, then launch GitKitten and sign in with GitHub before opening a
-repository. Linux sign-in also requires a working Secret Service/keyring.
-
-On Linux, mark the downloaded AppImage executable before launching it, for example
-`chmod +x GitKitten.AppImage` using its actual filename. DEB users install the
-package through their package manager. Publisher signing/notarization depends on
-the release configuration; check its release notes for platform installation
-details. Updater signatures are separate from operating-system publisher signing.
-For native prerequisites or a package built on your machine, use the
+Whether a package is signed or notarized by its publisher depends on the release; its
+release notes say what to expect. To build a package yourself, see the
 [developer guide](development.md#run-locally).
 
-## Review and commit
-
-Open a repository after signing in, or choose **New repository**, also in the
-repository menu, to start one. Pick a name and folder, and add a README, one of
-GitHub's `.gitignore` templates and a licence if you want them. Files already in the
-folder are kept, and the new ones wait in Changes for your first commit.
-
-The **Changes** tab lists modified files with status icons and line counts.
-Its header totals additions and deletions across all changed files, including
-files hidden by a filter or left out of the commit. Filter paths, click a file to preview it, and tick
-the files you want in the commit. Use the diff's hunk or changed-line checkboxes
-to choose smaller changes, or drag down the gutter to select several lines.
-Unified and split views share the selection, and the diff header's button keeps the
-layout you chose for the next diff.
-
-![Split diff showing file selection, changed-line checkboxes and before-and-after code](images/split-diff.png)
-
-Use **Hide whitespace** to focus on substantive changes, or choose 20 lines or
-**Whole file** from **Context**. Individual commit/discard controls are available
-with whitespace visible and 3 lines of context. Changing the display preserves
-your existing selections. Whole-file previews remain bounded by the preview limit
-and at most 100,000 context lines.
-
-### Choose and submit changes
-
-These checkboxes select working-tree content, independently of what another Git
-tool has staged. Unchecked files' staged content is preserved. New, deleted,
-renamed and binary files are committed whole. Enter a summary and optional
-description/co-authors, then commit. Click the co-authors field or type a name to
-choose from the history's authors and the repository's people on GitHub. GitKitten warns before committing large files
-not stored in Git LFS. An unfinished message is kept on this device for each
-repository, also after a restart, until you commit it or sign out.
-
-The buttons beside **Filter files** show changed files as a list of paths or in their
-folders; GitKitten remembers your choice on this device. In folders, a folder's checkbox
-includes or excludes every file under it, and its menu can discard or stash them. Click
-a folder, or press ← and →, to close and open it. A filter opens every folder holding a
-match.
-
-The last-commit panel shows the subject first, with its time, **Amend** and **Undo**
-below. Amend loads that commit into the composer; cancel to return to your new draft.
-
-Type `#` in a message or comment to pick an open issue or pull request, or `@` to pick
-a person. An icon in the summary field appears when the summary gets long. The shield
-under the description skips the repository's pre-commit and commit-msg hooks, for one
-commit only.
-
-When most recent commits follow Conventional Commits, buttons for the commonest types,
-such as `feat` or `fix`, appear while the summary has none; a scope is suggested when
-the chosen files share one used before. If Git's `commit.template` is set, a button
-inserts it into the description, without its `#` comment lines. The signature button
-adds a `Signed-off-by` trailer to your commits in this repository; the choice is
-remembered on this device.
-
-When the branch's upstream has commits you do not have, a note above the commit button
-says how many, with **Pull** to bring them in before committing.
-
-Closing GitKitten while Git is working asks first: keep it open, close it when Git is
-done, or close it anyway.
-
-### Read diffs
-
-Ctrl+F (⌘F) or the magnifying glass finds text in the open diff, ignoring case;
-Enter and Shift+Enter step through the matches. Alt+↓/↑ (⌥) moves between the
-changes of a diff and Alt+Shift+↓/↑ between files. Text size and line wrapping are
-in Settings; diffs of more than 2,000 lines do not wrap, so that they stay quick.
-
-An image diff shows both versions with their dimensions and file size, and the size
-difference in bytes and percent.
-
-On Linux, filenames containing invalid UTF-8 bytes appear as escapes such as
-`caf\xE9.txt`; the app retains the original name for Git operations. Copying a
-display label does not turn those escapes into a different actual filename.
-
-### Restore, discard and apply patches
-
-Right-click files to include/exclude, stash, discard, add ignore rules, inspect
-history or blame, copy paths, reveal in the file manager or open in an editor.
-Files in a past commit have a menu too. **Restore this version…** puts the file back as
-it was then, and **Restore deleted file…** brings back one the commit deleted. The
-version you have now goes to the Recycle Bin or Trash, and the result appears in
-**Changes** for you to commit.
-
-Right-click the author in the commit details to open their GitHub profile or their
-commits in this repository, or to copy their name, email or username.
-
-In **Blame**, right-click a line and choose **Blame before this change** to see who
-changed it earlier; the arrow goes back. If the repository has a
-`.git-blame-ignore-revs` file in its top folder, blame skips the commits listed there,
-such as bulk reformatting, and says so above the file.
-
-Right-click a line in a diff to open your editor there, or a changed line to discard
-that line or hunk. In an older commit's diff, the line may have moved since. Discarding whole files
-moves their current versions, untracked files included, to the Recycle Bin or
-Trash so they can be recovered; discarding lines or hunks is permanent. Preview
-stashes before applying, popping or dropping them. **Apply patch…** under
-**Repository** applies a pasted patch, or a `.patch`/`.diff` file you choose (up to
-5 MB), to your working files, all or nothing.
-
-## History, branches and sync
-
-The graph shows reference labels, parent connections and author avatars/initials.
-Search highlights loaded history; use **Search all history** to find older commits
-by message, author or ID, or **Search changes** to find commits that added or
-removed some text in a file (`git log -S`).
-Select a commit for details and changed files. Its GitHub checks are summed up beside
-the author; click the summary to list them. Switch to **Repository** for local branches,
-remotes, tags and stashes, or use the toolbar's searchable branch picker.
-
-The branch picker groups the default branch, recent branches and other branches,
-and shows their latest activity. Switching branch shows that branch's history, and
-starting a merge from the **Merge** dialog shows the current branch's; **All history**
-at the top of the local branches shows every branch again. Older commits load as you scroll. Pin a branch from its row or its menu to keep it at
-the top. The graph's coloured lane headers and reference
-labels help trace branches through merges; author nodes use avatars or initials.
-
-When the current branch has an open pull request, its number and the state of its checks
-appear beside the branch name. Click it to list the checks, re-run the GitHub Actions
-ones (only the failed jobs, if any failed) or open the pull request.
-
-**Delete branch…** in a local branch's menu asks first, and warns when its commits were
-not found on the current branch, the default branch or a remote copy. If the branch
-also exists on a remote, tick the box to delete it there too; this is off by default and
-never offered for the default branch. **Undo** brings back only the local branch.
-
-Right-click a branch label and choose **Hide in graph** to leave that branch out of the
-history; remote branches also offer **Hide all of origin's branches**. The current
-branch always stays. The history heading counts hidden branches, and **Show all** brings
-them back. Hidden branches are remembered on this device for each repository and change
-nothing in Git.
-
-### Compare and select commits
-
-Right-click a branch to compare it with the current branch, merge, rebase or
-create a branch from it. Comparison shows the branch's commits and changes since
-the merge base. Drag a commit onto the current branch to cherry-pick, or drag a
-branch to merge; the app asks before running either action. Ctrl-click (Cmd-click
-on macOS) or Shift-click commits to pick several, then right-click one of them to
-cherry-pick them all, oldest first. From the keyboard, Shift+↑/↓ extends the picks,
-Space adds or removes the selected commit, Esc clears them, and the Menu key or
-Shift+F10 opens the actions. **Copy as patch** puts a commit on the
-clipboard as a `git format-patch` patch.
-
-To compare other things, right-click a commit and choose **Compare with working files**,
-pick two commits and choose **Compare 2 commits**, or right-click a tag and choose
-**Compare with** your current branch. These compare the two directly rather than from a
-merge base; changing nothing.
-
-File history follows renames from HEAD or the selected branch, using Git's rename
-detection. After you pick a branch in the **Merge** dialog, a preview above the
-merge button checks it against your current committed tip and reports either a
-clean merge or the conflicting files. It rechecks when either tip changes. Local
-edits are excluded. This preview
-needs Git 2.38+ and may create unreachable Git objects, but does not change refs,
-working files, the index or operation state. Finish active operations first.
-
-When GitHub reports branch protection, GitKitten warns before a commit or push
-and offers to create a branch. It shows available rules such as required pull
-requests and status checks. Policy checks refresh every five minutes and on branch
-changes. Offline, inaccessible or unpublished branches may have no policy available;
-the absence of a warning does not establish that a branch is unprotected. GitHub
-always enforces the actual rules and permissions when publishing.
-
-## Fetch, pull and push
-
-The sync control offers publish, pull, push or fetch according to branch state.
-Pull fast-forwards when possible, otherwise merges; Git's `pull.rebase` setting
-selects rebase instead. Fast-forward-only pull remains in the sync menu.
-When uncommitted changes block a pull, **Stash, pull and reapply** puts them aside,
-pulls and brings them back. If they conflict with the new commits, resolve the marked
-files in **Changes**; the stash is kept until you drop it.
-
-Background fetches refresh the open repository every five minutes and other
-recent projects every fifteen minutes without pulling into working files.
-
-In the repository menu and on the start screen, arrows count commits to pull and push,
-and a dot marks repositories with uncommitted changes, new files included. Coming back
-to the window looks for such changes again.
-
-Clones, fetches, pulls and pushes show Git's current step and percentage. The **X**
-beside the sync button, or **Cancel clone** in the clone dialog, stops them. A pull
-can be cancelled while it downloads, but not once it has started merging or rebasing.
-A cancelled clone removes what it downloaded. If you cancel a push right at the end,
-GitHub may already have accepted it; fetch to see.
-
-Cloning also downloads the repository's submodules. If one is unavailable, the clone
-still opens and a message says why; update it later from the linked-repository dialog.
-
-A repository without a remote can be published by creating it on GitHub, adding
-`origin` and pushing. Manage remotes and push/delete tags through their menus.
-**Create tag…** makes a lightweight tag, or an annotated one when you add a message;
-annotated tags are signed when Git is configured to sign tags.
-Force push is available only when a branch has diverged from its upstream, after
-confirmation, with a lease tied to the remote commit shown to you.
-
-Cancelling is not an undo: a server may already have received some or all of a push.
-Refresh the repository before deciding what to retry. If cancellation arrives after
-the network phase has settled, GitKitten reports that it is too late and lets the
-local operation finish.
-
-### Clean up local branches
-
-**Clean up branches…** lists local branches already merged into the default branch
-or whose upstream has disappeared. Review each selection, particularly any unique
-commits on a branch with a gone upstream. The default branch and branches checked
-out in any worktree are excluded. If a selected branch moved since the list was
-opened, deletion is refused and the list needs refreshing. Branches with unique
-commits, including squash-merged branches, start unticked. Remote branches are left
-alone; **Undo** can restore a deletion in the current session.
-
-## Edit history
-
-Amend or undo the unpushed tip, edit an unpushed commit's message, or reset to an
-earlier commit while keeping changes staged. The commit menu also offers message
-editing, squash, fixup, reorder and drop. Rewording or rewriting pushed history
-requires checking **Rewrite pushed history** after reviewing the warning; it changes
-shared commit IDs and needs a later force push with lease. Amend, undo and reset
-retain their unpushed-history guards.
-
-To fix an earlier unpushed commit, tick the changes in **Changes**, right-click the
-commit and choose **Add selected changes to this commit…**. That commit and those after
-it are replaced; working files and unticked changes stay as they are. If later commits
-changed the same lines, nothing happens and a message says so. Commit hooks do not run.
-
-Rebase preserves merges; plans containing
-merges keep their order and the merge commits themselves are retained.
-
-After a merge, pull, cherry-pick, revert, rebase, rewrite, message edit, reset,
-adding changes to a commit, or deleting branches or a tag, the history toolbar offers **Undo** (also Ctrl+Z / Cmd+Z
-outside text fields). It moves the branch back with `git reset --keep`, so working
-changes are kept, and it refuses once the result has been pushed or the branch has
-moved on. Only the latest operation of the current session can be undone.
-
-For anything older, **Recover lost commits…** in the sidebar (also in the command
-palette) lists commits that Git's reflog still remembers but no branch or tag reaches,
-newest first, with where each was last seen and what moved the branch away. Create a
-branch at one, cherry-pick it onto the current branch or copy its SHA. Git expires
-these reflog entries eventually, usually after 30 to 90 days.
-
-### Find a regression with bisect
-
-To find the commit that introduced a problem, right-click a commit known to be good
-and choose **Start bisect from here…**; the current commit is treated as bad.
-GitKitten checks out commits in between; test each and mark it **Good**, **Bad** or
-**Skip** until the first bad commit is found, then **Finish bisect** to return to
-your branch.
-
-## Resolve conflicts
-
-When an operation stops on conflicts, open each conflicted file, choose current,
-incoming or both, or edit the text manually. Save and mark it resolved, then
-continue the operation. Changes on disk since opening block a stale save. Binary,
-symlinked or oversized files use whole-version choices or an external merge tool.
-Merge can be continued/aborted; rebase, cherry-pick and revert also support skip.
-Choose **Three-way view** to inspect the base, current and incoming file versions
-and edit the resolved result underneath. All four panes use syntax highlighting
-and line numbers; large or unrecognized files fall back to plain text. Remove all
-conflict markers before saving.
-Highlights compare each side and the result with Base: green additions, blue
-modifications, red removed base lines, and amber overlapping changes or unresolved
-conflict blocks. Gutter symbols and line counts accompany the colours. Highlights
-update as you edit the result. Large comparisons may highlight broader change ranges.
-The same stale-file checks apply to both editor views.
-
-![Three-way conflict editor comparing Base, Current and Incoming above an editable resolved result](images/merge-editor.png)
-
-Use **Previous/Next change** or **Previous/Next unresolved** to cycle through the
-result. **Sync scrolling** aligns the four panes through additions and deletions;
-turn it off to inspect panes independently. **Word highlights** adds emphasis
-within changed lines while retaining syntax colours. Expensive word comparisons
-fall back to line highlights.
-
-## GitHub pull requests, issues and Actions
-
-Open **Pull requests**, **View issues** or **View actions** from **Repository**.
-Switch between the four tabs in the GitHub panel. Find repositories in the
-repository picker or clone dialog.
-
-### Pull requests
-
-Create a PR from a pushed branch, inspect CI checks and file patches, add inline comments/replies,
-approve, comment or request changes, and merge using an allowed method. Merge
-requests include the reviewed head SHA so a moved branch must be reviewed again.
-Checking out a PR preserves an existing local `pr/NUMBER` branch.
-
-When creating a PR, the repository's pull request template fills the description. With
-more than one, pick it from the template menu. A branch named after an issue, such as
-`12-gate-b7-is-stuck`, links that open issue: its title is used when the title is empty
-and `Closes #12` is added to the description. Remove the chip to unlink it.
-
-When an open PR's branch is behind its base, the PR says by how many commits and offers
-**Update branch**, which asks GitHub to merge the base into it. It sends the head you saw,
-so a branch that moved in the meantime is not updated.
-
-Tick **Viewed** beside a file to fold it away; the Files heading counts how many you
-have viewed. The marks are GitHub's own, so they match the website, and a file that
-changed after you viewed it says so. When reviews or checks are all that stand in the
-way and the repository allows it, **Merge when ready** asks GitHub to merge with the
-chosen method once they pass, for the head you reviewed. **Turn off auto-merge** cancels it.
-
-![Pull-request panel with reviewers, checks, conversation, review controls and merge actions](images/pull-request.png)
-
-After a merge, **Finish up** switches to the branch it went into and pulls it. It can
-also delete the merged branch, here and on GitHub, which is ticked for your own pull
-requests. Only a branch still at the merged commit is deleted. Commit or stash your changes first if it has to switch branches.
-
-Switch the list between open and closed pull requests, search their text, or show only
-**Mine** or those that need your review, yours or your team's. Found pull requests show
-their checks once opened. In an open one, edit the
-title and description, request or remove reviewers, mark a draft as ready or convert
-it back, or close it without merging. A closed pull request that was not merged can
-be reopened. Closed and merged pull requests still take comments.
-
-The review summary shows each reviewer's latest decision separately from people
-still asked to review. The conversation combines general comments and reviews in
-time order; inline comments appear in the file's diff. Up to 1,000 items of each
-kind load automatically. If a page fails, loaded messages remain visible and the
-list is marked incomplete. Files load 100 at a time with **Load more files**. Open
-the PR on GitHub for content beyond these limits.
-
-On a diff line, **Comment** posts straight away and **Add to review** keeps the comment
-until you approve, comment or request changes, then sends them all together. Pending
-comments stay on this device until sent, removed or you sign out. **Resolve** folds a
-finished thread; open it to read it or choose **Unresolve**.
-
-Edit or delete your own comments with the buttons in their heading. Review summaries can
-be edited but not deleted. Add an emoji reaction to descriptions and comments, and click
-yours again to take it back. Both also work in issues.
-
-Descriptions and comments show their Markdown formatting. `#12` and `@name` link to
-GitHub. Links to other sites show their address and ask before opening your browser.
-Images appear as links and are not downloaded.
-
-Markdown tables, read-only task lists, quotes and highlighted code blocks are
-supported. A checked task in a PR description is a display of its Markdown, not a
-control that updates GitHub. HTML and remote images are not embedded.
-
-### Issues
-
-The **Issues** tab lists open or closed issues. Search their text, or filter by label
-or assignee. Open an issue to set its labels and assign people. New issues can start from
-the repository's issue templates in `.github/ISSUE_TEMPLATE`. Create one, comment, close it as
-completed or not planned, or reopen it. Its title and description can be edited. **Create branch…** suggests a name from the
-issue, such as `12-gate-b7-is-stuck`. **Close with commit** adds `Closes #12` to the
-next commit's description; GitHub closes the issue when that commit reaches the
-default branch.
-
-### Releases
-
-The **Releases** tab lists releases with their notes and files. **New release** takes a tag
-GitHub already has, or creates one from a branch you choose when you publish. A tag that is
-only on your computer must be pushed first. **Generate notes** lists the merged pull
-requests since the last release or, when none were merged, up to 300 commits since then. Save a draft to finish later; only drafts can be deleted here, and files are
-added on GitHub.
-
-### Actions
-
-**Run workflow** in the **Actions** tab starts a workflow by hand. Choose a branch and
-fill in the workflow's inputs. Only workflows with a `workflow_dispatch` trigger are
-offered, and GitHub also needs the workflow on the default branch.
-
-The **Actions** tab lists workflow runs with their jobs and failed steps. Open a
-finished job's log, re-run all jobs, the failed jobs or one failed job, or cancel a
-run in progress. Unfinished runs update by themselves while the tab is open. Long
-logs show their last 512 KB; open the run on GitHub for the rest.
-
-Run polling checks every ten seconds while the page is visible and stops when
-you leave the Actions tab. Issue/run/job lists are paginated. Writes still require
-the appropriate repository permissions; the app reports GitHub errors rather than
-assuming that a visible action grants access.
-
-## Worktrees, submodules and Git LFS
-
-The linked-repository dialog lists worktrees, supports adding/opening/removing
-them, shows submodule status and opens, initializes or updates individual submodules
-or updates all recursively to recorded commits. Add a submodule by URL and a new
-relative folder. Removal asks for confirmation, stages the change and refuses
-modified or untracked files in the checkout; stored module history remains available.
-Commit the resulting .gitmodules and submodule changes.
-
-When Git LFS is installed, initialize it for this repository, inspect its tracking
-rules, track/untrack a pattern such as `*.psd`, or download its files. Commit
-.gitattributes to share the rules. Existing committed files need a separate
-migration; tracking a pattern does not rewrite history. GitKitten does not install
-the Git LFS executable.
-
-## Projects and activity
-
-Switch repositories from the **Current repository** menu, where a pin keeps one at
-the top and the three you last used are listed under **Recent**. The others are grouped by the organisation or personal account in their
-GitHub remote; those without a recognised GitHub remote appear under **Other repositories**.
-The clone dialog also groups available GitHub repositories by owner, and its filter
-matches both owner and repository names. Right-click a local repository to copy its path, open its folder or choose **Remove from
-GitKitten**, which takes it off the lists and out of workspaces without deleting its folder.
-If a repository's folder has moved, opening it offers **Locate…**, which keeps its pins,
-workspaces and unfinished commit message. Ctrl+K (⌘K) opens the command palette, which finds actions, branches and
-repositories as you type. **Workspaces…** in that
-menu groups recent repositories into named local workspaces. When the current
-repository belongs to a workspace, the menu lists that workspace's repositories
-first, then the other recent repositories. Fetch all of a workspace's repositories
-from the Workspaces dialog. Workspace fetch updates remote
-references and never pulls working files. A failed fetch is reported and the
-remaining repositories are still fetched.
-
-The account menu's **Activity log** shows the latest 200 user Git operations, including
-failed operations and hook output, with 10 entries per page. Search operations or
-repository paths, or filter by repository, operation and status. Background fetches
-are excluded. Operation metadata persists on this device; detailed output stays in
-memory for the current session. Clear the log from its dialog.
-**Open terminal**, also in the account menu, launches an external terminal in the current repository or worktree.
-In the browser sandbox this action is simulated and never launches a real program.
-
-## Open from a terminal or a link
-
-Drop a folder from your file manager onto the window to open it, or start GitKitten
-with a folder to open that repository. If GitKitten is already
-running, its window comes to the front and opens the folder.
+## Get around
+
+| To…                                             | Do this                                                    |
+| ----------------------------------------------- | ---------------------------------------------------------- |
+| Find any action, branch or repository           | **Ctrl+K** (**⌘K**) opens the command palette              |
+| Search the open diff, or history                | **Ctrl+F** (**⌘F**)                                        |
+| Go back or forward through commits and files    | **Alt+←/→** (**⌥←/→**) or the mouse's back/forward buttons |
+| Return to the previous repository               | **Ctrl+Tab** (also on macOS)                               |
+| See pull requests, reviews and mentions for you | Click the bell beside your avatar                          |
+| See every shortcut                              | **Ctrl+/** (**⌘/**)                                        |
+
+The command palette offers only actions that are available right now, and their usual
+confirmations still apply. **Previous repository** is in the palette too.
+
+**Back and forward** return to the commits, diffs and blame views you looked at in this
+repository, in the history view they were shown in. Views you passed for only a moment
+are skipped, as are rewritten commits and files with no changes left. The list resets
+when you open another repository.
+
+### Inbox
+
+The bell collects, across all your repositories:
+
+- pull requests waiting for your review;
+- your pull requests with failing checks or requested changes;
+- issues and pull requests that mention you or are assigned to you.
+
+Each item appears once, in its most pressing group. A dot marks unread items; opening
+one marks it read, and **Mark all as read** clears the rest. Read state is kept on this
+device. An item opens in GitKitten when its repository is among your recent ones,
+otherwise on GitHub.
+
+GitKitten asks GitHub for the inbox only when it starts, when you open the bell after
+half a minute or more, when you return to the window after a few minutes, and when you
+press refresh. It never polls on a timer.
+
+### Pins
+
+Pin repositories or branches to keep them at the top of their menus. To reorder pins,
+drag them, press **Alt+↑/↓** (**⌥↑/↓**) on a focused row, or right-click and choose
+**Move pin up** or **Move pin down**. Pins are kept on this device.
+
+## Open and organize repositories
+
+- **Open, clone or create** from the start screen or the **Current repository** menu.
+  **New repository** asks for a name and folder, and can add a README, one of GitHub's
+  `.gitignore` templates and a licence. Files already in the folder are kept, and the
+  new ones wait in **Changes** for your first commit.
+- **Drop a folder** from your file manager onto the window to open it.
+- **Cloning** also downloads submodules. If one is unavailable, the clone still opens
+  and a message says why; update it later from **Worktrees & submodules**.
+
+### The repository menu
+
+The three repositories you used last are listed under **Recent**. The others are
+grouped by the GitHub organisation or account in their remote; ones without a GitHub
+remote appear under **Other repositories**. The clone dialog groups GitHub repositories
+by owner the same way, and its filter matches owner and repository names.
+
+Arrows count the commits each repository has to pull and push, and a dot marks
+uncommitted changes, including new files. Returning to the window checks again.
+
+Right-click a repository to copy its path, open its folder, or **Remove from
+GitKitten**. Removing takes it off the lists and out of workspaces; the folder stays.
+If a folder has moved, opening it offers **Locate…**, which keeps its pins, workspaces
+and unfinished commit message.
+
+### Workspaces
+
+**Workspaces…** in the repository menu groups repositories into named sets. While the
+current repository is in a workspace, the menu lists that workspace first. The
+Workspaces dialog can fetch every repository in a workspace; a failure is reported and
+the rest are still fetched. Workspace fetches never change your working files.
+
+### Open from a terminal or a link
+
+Start GitKitten with a folder to open that repository. If GitKitten is already running,
+its window comes to the front and opens the folder.
 
 ```powershell
 # Windows, from the repository's folder (default install location)
@@ -495,71 +138,497 @@ open -a GitKitten .   # macOS
 gitkitten .           # Linux, DEB package
 ```
 
-On Windows and Linux, turn on **Open GitHub Desktop links** in Settings under **GitHub
-account** to have GitHub's **Open with GitHub Desktop** open GitKitten. Starting GitHub
-Desktop can take the links back. On every platform, installed packages also open links
-such as `gitkitten://openRepo/https://github.com/OWNER/REPO`.
+Installed packages also open links such as
+`gitkitten://openRepo/https://github.com/OWNER/REPO`. On Windows and Linux, turn on
+**Open GitHub Desktop links** under **Settings → GitHub account** to have GitHub's
+**Open with GitHub Desktop** button open GitKitten instead. Starting GitHub Desktop can
+take those links back.
 
 A link opens your clone if it is among your recent repositories, and otherwise the
-clone dialog. Links to a pull request show it. Links to a branch ask before switching.
+clone dialog. Links to a pull request show it; links to a branch ask before switching.
 
-## Settings and shortcuts
+### Activity log and terminal
 
-Diff text sizes are Small (10 px), Default (11 px), Large (13 px) and Larger
-(15 px). **Wrap long lines** applies to previews up to 2,000 lines; larger diffs
-retain horizontal scrolling. Changing display settings preserves commit selections.
+The account menu's **Activity log** lists your latest 200 Git operations, including
+failures and hook output, 10 per page. Search or filter by repository, operation and
+status. Background fetches are not listed. The list of operations is kept on this
+device; their detailed output lasts only for the current session. **Clear activity**
+empties it.
 
-Recent activity under 24 hours is shown as an age, such as **5 min ago** or
-**2 hours ago**; older entries use dates. The label reflects the time when the
-view is rendered.
+**Open terminal**, also in the account menu, opens your system terminal in the current
+repository or worktree.
 
-Open Settings from the account menu. Appearance follows the system by default;
-choose Light or Dark and an accent preset or custom hex colour. **Reduced motion**
-turns animations off; it follows the system until you change it. **Interface size**
-scales the whole window from 80% to 175%; **Ctrl+=**, **Ctrl+-** and **Ctrl+0** (⌘ on
-macOS) step it up, down and back to 100%. **Density** set to Compact tightens rows,
-including the history graph's. **Diff text size** and
-**Wrap long lines** change how diffs read. Appearance saves immediately. Git executable, external editor, GitHub server and signing have their
-own controls and save actions.
+## Commit changes
 
-**Notifications** has switches for review requests, failed checks on your pull
-requests, and workflow runs you started that succeed or fail. They appear in the app
-when it is in front and on your desktop otherwise. GitKitten asks GitHub about once a
-minute, every 15 seconds while one of your runs is under way, and every five minutes
-for recent projects that are not open. It must be running to notify you. Desktop
-notifications cannot report a click, so coming back to GitKitten within a minute of one
-opens what it was about: the pull request, or the workflow run in **Actions**. In-app
-notices close when clicked.
+1. Open the **Changes** tab. It lists changed files with their line counts; the header
+   totals every changed file, even ones hidden by a filter or left out of the commit.
+2. Click a file to see its diff. Tick the files you want to commit.
+3. To commit part of a file, use the checkboxes beside each hunk or changed line, or
+   drag down the gutter to pick several lines.
+4. Write a summary and, if you like, a description and co-authors.
+5. Click **Commit** (**Ctrl+Enter** / **⌘Enter**).
 
-Under **Finished actions**, **Successful actions** and **Failed actions** choose which
-results you hear about. To silence one workflow in one repository, open any of its runs
-in the **Actions** tab and choose **Mute workflow**. Settings lists muted workflows, and
-**Unmute** brings them back. Mutes are kept on this device and change nothing on GitHub.
-**Failed checks** covers a pull request's checks as a whole, so it can still report one
-whose muted workflow failed.
+![Split diff showing file selection, changed-line checkboxes and before-and-after code](images/split-diff.png)
 
-The master **Show notifications** switch disables all three kinds. The first check
-records existing items without notifying you about old activity; bursts may be
-grouped, and a failed PR check is not repeated as another failed-run alert. Workflow
-tracking follows up to ten recent projects. These are periodic checks rather than
-instant push delivery; desktop delivery also follows your operating system's
-notification settings.
+### How selection works
 
-**Git identity** sets the name and email on your commits in the **global Git
-configuration**. **Use GitHub details** fills in your GitHub name and no-reply address.
-A repository with its own name or email keeps it.
+- The checkboxes choose working-tree content. They are independent of what another Git
+  tool has staged, and staged content in unticked files is kept.
+- New, deleted, renamed and binary files are committed whole.
+- Unified and split views share one selection. The diff header's layout button keeps
+  your choice for the next diff.
+- **Hide whitespace** and the **Context** menu (3 lines, 20 lines or **Whole file**)
+  change only what you see. Picking hunks or lines needs whitespace shown and 3 lines
+  of context; switching back keeps your earlier picks. Whole-file views stay within the
+  preview limit and at most 100,000 context lines.
+- The buttons beside **Filter files** show the files as a flat list or in folders. In
+  folders, a folder's checkbox includes or excludes everything under it, and its menu
+  can discard or stash them. Click a folder, or press ← and →, to close and open it.
 
-Choose Cursor, PhpStorm, Visual Studio Code, WebStorm, Windsurf, Zed or an absolute
-custom editor program. JetBrains IDEs are found on the `PATH`, through Toolbox scripts or
-in their usual install folders. Opening a diff line works with all of these and with
-common custom editors such as Sublime Text, Notepad++, Vim and other JetBrains IDEs;
-others open at the top of the file.
-Commit signing changes **global Git configuration**, including commits made in a
-terminal, and supports GPG, SSH and X.509. Keys remain in the existing signing tools.
-To change to GitHub Enterprise Server, sign out first and save the HTTPS host and
-that server's public OAuth client ID with device flow enabled, then sign in again.
+### Writing the message
 
-Use **Ctrl** on Windows/Linux or **⌘** on macOS with these keys:
+- Type `#` to pick an issue or pull request, or `@` to pick a person. The co-authors
+  field suggests the history's authors and the repository's people on GitHub.
+- An icon in the summary field appears when the summary gets long.
+- When most recent commits follow Conventional Commits, buttons for common types such
+  as `feat` and `fix` appear while the summary has none. A scope is suggested when the
+  chosen files share one used before.
+- If Git's `commit.template` is set, a button inserts it, without its `#` comment lines.
+- The signature button adds a `Signed-off-by` trailer to your commits in this
+  repository. The shield skips the pre-commit and commit-msg hooks for one commit only.
+- An unfinished message is kept for each repository, across restarts, until you commit
+  it or sign out.
+
+Before committing, GitKitten warns about large files not stored in Git LFS. If the
+upstream has commits you do not have, a note above the commit button offers **Pull**.
+
+### Amend or undo the last commit
+
+The panel above the message shows your last commit with **Amend** and **Undo**. Amend
+loads that commit into the form; cancel to return to your draft. Both work only on
+commits you have not pushed.
+
+### Read diffs
+
+- **Ctrl+F** (**⌘F**) or the magnifying glass finds text in the open diff, ignoring
+  case. **Enter** and **Shift+Enter** step through up to 5,000 matches, including ones
+  scrolled out of view.
+- **Alt+↓/↑** (**⌥↓/↑**) moves between changes, and **Alt+Shift+↓/↑** between files.
+- Text size and line wrapping are in Settings. Diffs over 2,000 lines do not wrap, so
+  they stay quick.
+- Image diffs show both versions with their dimensions, file sizes and the difference
+  in bytes and percent.
+- On Linux, file names that are not valid UTF-8 appear with escapes such as
+  `caf\xE9.txt`. Git still gets the real name; copying the label does not change it.
+
+### Discard, restore and apply patches
+
+- **Right-click a file** to include or exclude it, stash or discard it, ignore it, see
+  its history or blame, copy its path, reveal it or open it in your editor.
+- **Right-click a changed line** to discard that line or hunk, or any line to open your
+  editor there. In an older commit, the line may have moved since.
+- **Discarding whole files** moves their current versions, untracked files included, to
+  the Recycle Bin or Trash. Discarding lines or hunks is permanent.
+- **In a past commit**, a file's menu offers **Restore this version…** or **Restore
+  deleted file…**. The version you have now goes to the Recycle Bin or Trash, and the
+  result appears in **Changes** to commit.
+- **Apply patch…** in the **Repository** tab applies a pasted patch or a `.patch` /
+  `.diff` file up to 5 MB to your working files, all or nothing.
+- **Stashes** can be previewed before you apply, pop or drop them.
+
+When GitKitten is closed while Git is working, it asks first: keep it open, close when
+Git is done, or close anyway.
+
+## History and branches
+
+The graph shows every branch with coloured lanes, lane headers and reference labels.
+Author nodes show avatars or initials. Older commits load as you scroll.
+
+![Repository tab listing branches, remotes, tags and stashes, beside history filtered to one author](images/history.png)
+
+### Search and filter history
+
+- **Find a commit** (**Ctrl+F** with no diff open) highlights matches in loaded history.
+- **Search all history** finds older commits by message, author or ID.
+- **Search changes** finds commits that added or removed some text (`git log -S`).
+- The **filter** button beside the search box shows **Author** and **Date** filters.
+  Commits that do not match are dimmed, and **Search all history** applies the same
+  filters. **Clear filters** removes them; they also reset when you open another
+  repository.
+
+### Commit details
+
+Select a commit to see its message, author and changed files.
+
+- Its GitHub checks are summed up beside the author; click the summary to list them.
+- GitHub's **Verified** badge shows when GitHub verified the signature. Otherwise a
+  signed commit is checked with the keys on this device and shows **Signed**,
+  **Expired key**, **Revoked key** or **Bad signature**. Hover the badge for the signer
+  and key. A question mark means the tools or key needed to check it are missing.
+- Right-click the author to open their GitHub profile or their commits here, or to copy
+  their name, email or username.
+- In **Blame**, right-click a line and choose **Blame before this change** to look
+  further back; the arrow returns. Commits listed in a `.git-blame-ignore-revs` file at
+  the top of the repository are skipped, and a note says so.
+- File history follows renames from HEAD or the selected branch, using Git's rename
+  detection.
+
+### Branches
+
+The **Repository** tab lists local branches, remotes, tags and stashes, and the
+toolbar's branch picker searches branches. The picker groups the default branch, recent
+branches and the rest, with their latest activity.
+
+- **Switching branch** shows that branch's history. **All history** at the top of the
+  local branches shows every branch again.
+- **Pull request badge.** When the current branch has an open pull request, its number
+  and check status appear beside the branch name. Click it to list the checks, re-run
+  GitHub Actions checks (only the failed jobs, if any failed) or open the pull request.
+- **Delete branch…** asks first and warns when the branch has commits not found on the
+  current branch, the default branch or a remote. Tick the box to delete the remote
+  copy too; it is off by default and never offered for the default branch. **Undo**
+  restores only the local branch.
+- **Hide in graph** on a branch label leaves that branch out of the history; remote
+  branches also offer **Hide all of origin's branches**. The current branch always
+  stays. The history heading counts hidden branches, and **Show all** brings them back.
+  Hidden branches are kept on this device and change nothing in Git.
+
+### Merge, rebase and cherry-pick
+
+- **Right-click a branch** to compare it with the current branch, merge it, rebase onto
+  it or create a branch from it. Comparison shows the branch's commits and changes
+  since the merge base, as a pull request would.
+- **Drag** a commit onto the current branch to cherry-pick it, or drag a branch to
+  merge it. GitKitten asks before either.
+- **Pick several commits** with Ctrl-click (Cmd-click) or Shift-click, then right-click
+  one to cherry-pick them all, oldest first. From the keyboard: **Shift+↑/↓** extends the
+  picks, **Space** adds or removes one, **Esc** clears them, and the Menu key or
+  **Shift+F10** opens the actions.
+- **Compare other things** directly, without a merge base: right-click a commit and
+  choose **Compare with working files**, pick two commits and choose **Compare 2
+  commits**, or right-click a tag and choose **Compare with** your current branch.
+- **Copy as patch** puts a commit on the clipboard as a `git format-patch` patch.
+
+**Merge preview.** After you pick a branch in the **Merge** dialog, a preview checks it
+against your current commit and reports a clean merge or the conflicting files. It
+updates when either branch moves. Uncommitted changes are not included. The preview
+needs Git 2.38 or later. It may leave unreachable Git objects, but changes no branches,
+files, staging or operation state. Finish any operation in progress first.
+
+**Branch protection.** When GitHub reports protection rules, such as required pull
+requests or status checks, GitKitten warns before you commit or push and offers to
+create a branch instead. Rules are checked every five minutes and when you switch
+branch. Offline, without permission, or on unpublished branches there may be no rules
+to show, so no warning does not mean a branch is unprotected. GitHub always enforces
+the real rules when you push.
+
+### Clean up local branches
+
+**Clean up branches…** lists local branches already merged into the default branch, or
+whose upstream has gone.
+
+- The default branch and branches checked out in any worktree are never listed.
+- Branches with commits of their own, including squash-merged ones, start unticked.
+  Check those carefully, especially when their upstream has gone.
+- If a ticked branch has moved since the list opened, nothing is deleted and the list
+  needs refreshing.
+- Remote branches are left alone. **Undo** can restore deleted branches in this session.
+
+## Fetch, pull and push
+
+The sync button offers **Publish**, **Pull**, **Push** or **Fetch**, whichever fits the
+branch. Its menu has the others.
+
+- **Pull** fast-forwards when it can, and otherwise merges. If Git's `pull.rebase` is
+  set, it rebases instead. **Pull (fast-forward only)** is in the sync menu.
+- **Uncommitted changes in the way?** **Stash, pull and reapply** puts them aside, pulls
+  and brings them back. If they conflict with the new commits, resolve the marked files
+  in **Changes**; the stash is kept until you drop it.
+- **Publishing** a repository with no remote creates it on GitHub, adds `origin` and
+  pushes.
+- **Force push** appears only when your branch has diverged from its upstream. It asks
+  first, and uses a lease on the remote commit you were shown.
+
+**Background fetches** update the open repository every five minutes and other recent
+repositories every fifteen. They never change your working files.
+
+**Progress and cancelling.** Clones, fetches, pulls and pushes show Git's current step
+and its percentage. The **X** beside the sync button, or **Cancel clone**, stops them:
+
+- A pull can be cancelled while it downloads, but not once it is merging or rebasing.
+- A cancelled clone removes what it downloaded.
+- Cancelling is not an undo: the server may already have received part or all of a
+  push. Refresh before retrying. If the network part has already finished, GitKitten
+  says it is too late and lets the local step complete.
+
+**Remotes and tags.** Manage remotes, and push or delete tags, from their menus.
+**Create tag…** makes a lightweight tag, or an annotated one when you add a message.
+Annotated tags are signed when Git is set up to sign tags.
+
+## Rewrite and recover history
+
+### Edit commits
+
+- **Amend** or **Undo** the last unpushed commit from the last-commit panel.
+- **Right-click a commit** to edit its message, squash, fixup, reorder or drop commits,
+  or reset to it while keeping your changes staged.
+- **Add selected changes to this commit…** folds the changes you have ticked into an
+  earlier unpushed commit. It and the commits after it are rewritten; working files and
+  unticked changes stay as they are. If later commits changed the same lines, nothing
+  happens and a message explains why. Commit hooks do not run.
+- **Pushed commits** can be reworded or rewritten only after you tick **Rewrite pushed
+  history** below the warning. This changes shared commit IDs and needs a force push
+  with lease afterwards.
+- Rebases keep merge commits. Plans that include merges keep their order.
+- Squash, fixup, reorder and drop need a clean working tree.
+
+### Undo an operation
+
+After a merge, pull, cherry-pick, revert, rebase, rewrite, message edit, reset, adding
+changes to a commit, or deleting branches or a tag, the history toolbar offers **Undo**
+(**Ctrl+Z** / **⌘Z** outside text fields). It moves the branch back with
+`git reset --keep`, so your working changes stay. It refuses once the result has been
+pushed or the branch has moved on, and only the latest operation in this session can be
+undone.
+
+### Recover lost commits
+
+**Recover lost commits…** in the **Repository** tab (and the command palette) lists
+commits Git's reflog still remembers but no branch or tag reaches, newest first. Each
+shows where it was last seen and what moved the branch away. Create a branch at one,
+cherry-pick it onto the current branch, or copy its SHA. Git eventually expires these
+entries, usually after 30 to 90 days.
+
+### Find a regression with bisect
+
+1. Right-click a commit you know is good and choose **Start bisect from here…**. The
+   current commit counts as bad.
+2. GitKitten checks out a commit in between. Test it, then mark it **Good**, **Bad** or
+   **Skip**.
+3. Repeat until the first bad commit is found, then **Finish bisect** to return to your
+   branch.
+
+## Resolve conflicts
+
+When a merge, rebase, cherry-pick or revert stops on conflicts:
+
+1. Open each conflicted file in **Changes**.
+2. Choose the current version, the incoming one or both, or edit the text yourself.
+3. Remove every conflict marker, then **Save and mark resolved**.
+4. When all files are resolved, continue the operation from the notice in **Changes**.
+   Merges can also be aborted; rebases, cherry-picks and reverts can also skip a commit.
+
+**Three-way view** shows Base, Current and Incoming side by side, with the editable
+result underneath. All four panes have syntax highlighting and line numbers; large or
+unrecognized files fall back to plain text.
+
+![Three-way conflict editor comparing Base, Current and Incoming above an editable resolved result](images/merge-editor.png)
+
+- **Colours** compare each side and the result with Base: green for additions, blue for
+  changes, red for removed lines and amber for overlapping changes or unresolved
+  conflicts. Gutter symbols and line counts go with the colours, and they update as you
+  edit. Large comparisons may highlight broader ranges.
+- **Previous/Next change** and **Previous/Next unresolved** move through the result.
+- **Sync scrolling** keeps the four panes aligned through added and removed lines; turn
+  it off to scroll them separately.
+- **Word highlights** marks the changed words within lines. Very large comparisons fall
+  back to whole-line highlights.
+
+GitKitten refuses to save a file that changed on disk after you opened it, in both
+views. Binary, symlinked or very large files offer whole-version choices or an external
+merge tool.
+
+Operations started in another tool are detected. Merges, rebases, cherry-picks and
+reverts can be continued or aborted here; others, such as `git am`, must be finished in
+that tool or a terminal.
+
+## GitHub pull requests, issues and Actions
+
+Open **Pull requests**, **View issues**, **View actions** or **View releases** from the
+**Repository** tab. The GitHub panel has a tab for each. Lists are paginated, and every
+change still needs the matching permission on GitHub; GitKitten reports GitHub's errors
+rather than assuming a button means you have access.
+
+### Pull requests
+
+![Pull-request panel with reviewers, checks, conversation, review controls and merge actions](images/pull-request.png)
+
+**Create** a pull request from a pushed branch.
+
+- The repository's pull request template fills the description. With more than one,
+  pick from the template menu.
+- A branch named after an issue, such as `12-gate-b7-is-stuck`, links that issue: its
+  title fills an empty title and `Closes #12` is added to the description. Remove the
+  chip to unlink it.
+
+**Find** pull requests by switching between open and closed, searching their text, or
+showing only **Mine** or those needing a review from you or your team.
+
+**Review** a pull request:
+
+- Inspect its checks and file changes. Files load 100 at a time with **Load more files**.
+- Tick **Viewed** to fold a file away. The marks are GitHub's own, so they match the
+  website, and a file that changed after you viewed it says so.
+- On a diff line, **Comment** posts straight away. **Add to review** keeps the comment
+  on this device until you approve, comment or request changes, then sends them all
+  together. Pending comments are removed if you sign out.
+- **Suggest a change** in a line comment starts a suggestion from that line's text.
+  Edit it to show what the line should become; GitHub shows it as a suggested change.
+- **Resolve** folds a finished thread; open it to read it or choose **Unresolve**.
+
+**Apply suggested changes.** When the pull request is open and its branch, or
+`pr/NUMBER`, is checked out, each suggestion offers **Apply to working file**. The
+change appears in **Changes** for your next commit. GitKitten applies it only when the
+lines around it still match what the pull request shows; otherwise, apply it by hand.
+
+**Merge** using any method the repository allows.
+
+- Merges send the head commit you reviewed, so a branch that moved must be reviewed
+  again.
+- **Merge when ready** asks GitHub to merge once the required reviews and checks pass,
+  for the head you reviewed. **Turn off auto-merge** cancels it.
+- When the branch is behind its base, **Update branch** asks GitHub to merge the base
+  into it. It sends the head you saw, so a branch that moved is left alone.
+- After merging, **Finish up** switches to the target branch and pulls it. It can also
+  delete the merged branch here and on GitHub, ticked by default for your own pull
+  requests, but only if the branch is still at the merged commit. Commit or stash your
+  changes first if it has to switch branches.
+
+**Manage** an open pull request: edit its title and description, request or remove
+reviewers, mark a draft ready or convert it back, or close it. Closed pull requests that
+were not merged can be reopened, and closed or merged ones still take comments.
+Checking out a pull request keeps any existing local `pr/NUMBER` branch.
+
+**Conversation.** The review summary shows each reviewer's latest decision separately
+from people still asked to review. General comments and reviews appear in time order;
+line comments appear in the file's diff. Up to 1,000 items of each kind load. If a page
+fails, what loaded stays visible and the list is marked incomplete. Open the pull
+request on GitHub for anything beyond these limits.
+
+**Comments and reactions.** Edit or delete your own comments from their heading;
+review summaries can be edited but not deleted. Add an emoji reaction to a description
+or comment, and click yours again to remove it. Both work in issues too.
+
+**Formatting.** Descriptions and comments show their Markdown: tables, quotes,
+highlighted code and task lists. Task lists are read-only. `#12` and `@name` link to
+GitHub. Links to other sites show their address and ask before opening your browser.
+Images appear as links and are not downloaded, and HTML is not embedded.
+
+### Issues
+
+- Switch between open and closed issues, search their text, or filter by label or
+  assignee.
+- Create an issue, starting from a template in `.github/ISSUE_TEMPLATE` if the
+  repository has one. Comment, edit the title and description, set labels and
+  assignees, close it as completed or not planned, or reopen it.
+- **Create branch…** suggests a name from the issue, such as `12-gate-b7-is-stuck`.
+- **Close with commit** adds `Closes #12` to your next commit's description. GitHub
+  closes the issue when that commit reaches the default branch.
+
+### Releases
+
+The **Releases** tab lists releases with their notes and files.
+
+- **New release** uses a tag GitHub already has, or creates one when you publish from a
+  branch you choose. A tag that exists only on your computer must be pushed first.
+- **Generate notes** lists the pull requests merged since the last release, or, when
+  there are none, up to 300 commits since then.
+- Save a draft to finish later. Only drafts can be deleted here, and files are added on
+  GitHub.
+
+### Actions
+
+![Actions tab with a failed run expanded to show its jobs, the failed step and re-run buttons](images/actions.png)
+
+The **Actions** tab lists workflow runs with their jobs and failed steps.
+
+- **Live progress.** Runs, jobs and steps in progress show their time counting up.
+  Unfinished runs refresh every ten seconds while the tab is open and the window is
+  visible; leaving the tab stops it. Open a running job to follow its steps until its
+  log is ready.
+- **Logs.** Open a finished job's log, shown in the colours the tools printed. Long logs
+  show their last 512 KB; open the run on GitHub for the rest.
+- **Re-run** all jobs, the failed jobs or one failed job, or **cancel** a run in progress.
+- **Run workflow** starts a workflow by hand: choose a branch and fill in its inputs.
+  Only workflows with a `workflow_dispatch` trigger are offered, and GitHub needs the
+  workflow on the default branch.
+
+### Notifications
+
+GitKitten can tell you about review requests, failed checks on your pull requests, and
+workflow runs you started that pass or fail. Turn each on or off in **Settings →
+Notifications**; **Show notifications** turns them all off.
+
+- Notices appear inside the app when it is in front, and on your desktop otherwise.
+  Desktop delivery also follows your system's notification settings.
+- Desktop notifications cannot report a click, so returning to GitKitten within a minute
+  of one opens what it was about. In-app notices close when clicked.
+- GitKitten asks GitHub about once a minute, every 15 seconds while one of your runs is
+  going, and every five minutes for up to ten recent repositories that are not open. It
+  must be running to notify you.
+- The first check only records what already exists, so you are not told about old
+  activity. Bursts may be grouped, and a failed check is not reported again as a failed
+  run.
+- **Successful actions** and **Failed actions** choose which results you hear about. To
+  silence one workflow, open any of its runs and choose **Mute workflow**; Settings
+  lists muted workflows with **Unmute**. Mutes are kept on this device. **Failed
+  checks** covers a pull request's checks as a whole, so it can still report a muted
+  workflow's failure.
+
+## Worktrees, submodules and Git LFS
+
+**Worktrees & submodules** in the **Repository** tab manages linked checkouts.
+
+- **Worktrees:** add, open or remove them.
+- **Submodules:** see their status, open them, initialize or update one, or update all
+  recursively to their recorded commits. Add one by URL into a new relative folder.
+  Removing asks first, stages the change, and refuses if the checkout has modified or
+  untracked files; its stored history is kept. Commit the resulting `.gitmodules` and
+  submodule changes.
+- **Git LFS** (installed separately): initialize it for this repository, see its
+  tracking rules, track or untrack a pattern such as `*.psd`, or download LFS files.
+  Commit `.gitattributes` to share the rules. Tracking a pattern does not convert files
+  already committed; that needs a separate migration.
+
+## Settings
+
+Open **Settings** from the account menu.
+
+**Appearance** saves as soon as you change it.
+
+- **Theme** follows the system by default; choose Light or Dark to fix it.
+- **Accent colour** is a preset or a custom hex colour.
+- **Reduced motion** turns animations off. It follows the system until you change it.
+- **Interface size** scales the window from 80% to 175%. **Ctrl+=**, **Ctrl+-** and
+  **Ctrl+0** (**⌘** on macOS) zoom in, out and back to 100%.
+- **Density: Compact** tightens rows, including the history graph's.
+- **Diff text size** is Small (10 px), Default (11 px), Large (13 px) or Larger (15 px).
+- **Wrap long lines** applies to diffs up to 2,000 lines; longer ones scroll sideways.
+  Neither setting changes your commit selection.
+
+**Git and tools** have their own **Save** buttons.
+
+- **Git identity** sets the name and email on your commits in your global Git
+  configuration. **Use GitHub details** fills in your GitHub name and no-reply address.
+  A repository with its own name or email keeps it.
+- **Editor:** Cursor, PhpStorm, Visual Studio Code, WebStorm, Windsurf, Zed, or a custom
+  program given by its full path. JetBrains IDEs are found on the `PATH`, through
+  Toolbox scripts or in their usual folders. Opening a diff line at its line number
+  works with all of these and with common custom editors such as Sublime Text,
+  Notepad++, Vim and other JetBrains IDEs; others open at the top of the file.
+- **Commit signing** supports GPG, SSH and X.509. It changes your global Git
+  configuration, so it also applies to commits made in a terminal. Keys stay in your
+  existing signing tools.
+- **Git executable** chooses which Git GitKitten runs.
+
+**GitHub account.** To use GitHub Enterprise Server, sign out, then save the server's
+HTTPS host and its public OAuth client ID (with device flow enabled), and sign in again.
+
+Times under 24 hours old show as an age, such as **5 min ago**; older ones show a date.
+
+## Keyboard shortcuts
+
+Use **Ctrl** on Windows and Linux, or **⌘** on macOS, with these keys:
 
 | Keys       | Action                                          |
 | ---------- | ----------------------------------------------- |
@@ -578,21 +647,24 @@ Use **Ctrl** on Windows/Linux or **⌘** on macOS with these keys:
 | =, -, 0    | Zoom in, zoom out, actual size                  |
 | /          | Show keyboard shortcuts                         |
 
-With **Alt** (⌥ on macOS), ↓ and ↑ move to the next or previous change in a diff, and
-Shift+↓ and Shift+↑ to the next or previous file. ← and → go back and forward through
-the commits and files you looked at; on macOS, so do ⌘[ and ⌘]. **Ctrl+Tab** returns to the
-previous repository on every system.
+With **Alt** (**⌥** on macOS):
 
-On macOS these actions, and others such as **New Repository…** (⌘N), **Clone
-Repository…** (⇧⌘O), **Fetch** (⇧⌘T) and **Show in Finder** (⇧⌘F), are also in the
-menu bar. Items that do not apply at the moment are greyed out.
+- **↓ / ↑** move to the next or previous change in a diff; add **Shift** for files.
+- **← / →** go back and forward through commits and files you viewed. On macOS, so do
+  **⌘[** and **⌘]**.
 
-Repository shortcuts need an open repository. Global repository actions do not
-run behind dialogs or context menus. Arrow keys navigate focused history and
-menus. Recent repositories, layout and per-repository views are remembered; an
-existing account session can reopen the last repository on launch.
+**Ctrl+Tab** returns to the previous repository on every system.
 
-For preview sizes, Git version requirements and supported operations, see the
-[current boundaries](development.md#current-boundaries). Native credentials,
-signing, terminal/file opening and updater installation require the desktop app;
-the browser sandbox simulates the supported workflows in memory.
+On macOS these actions, plus others such as **New Repository…** (⌘N), **Clone
+Repository…** (⇧⌘O), **Fetch** (⇧⌘T) and **Show in Finder** (⇧⌘F), are also in the menu
+bar. Items that do not apply right now are greyed out.
+
+Repository shortcuts need an open repository and do not run behind dialogs or menus.
+Arrow keys move through focused history rows and menus. Recent repositories, layout and
+each repository's view are remembered, and an existing session can reopen your last
+repository at launch.
+
+For preview sizes, Git version requirements and other limits, see
+[current limits](development.md#current-limits). Credentials, signing, opening files
+and terminals, and installing updates need the desktop app; the browser sandbox only
+simulates them.

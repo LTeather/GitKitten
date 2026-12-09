@@ -1,210 +1,194 @@
-# Architecture and implementation
+# Architecture
 
 [Developer guide](development.md) · [Repository rules](../AGENTS.md) · [Performance](performance.md) · [GitHub integration](github.md)
 
-React renders the interface and calls typed commands through `src/api.ts`.
-Tauri routes those commands to Rust services that invoke installed Git directly.
-Outside Tauri, the bridge uses an in-memory sandbox instead. Keep command contracts,
-serialized fields and sandbox behavior in step.
+This guide explains how GitKitten's parts fit together. For a file-by-file index, see
+the [code map in AGENTS.md](../AGENTS.md#code-map); for the rules each area must keep,
+see its [implementation conventions](../AGENTS.md#implementation-conventions).
+
+## Overview
+
+```text
+ React UI (src/components, src/hooks)
+        │  typed calls
+        ▼
+ src/api.ts ──────────── in the browser ──────────▶ src/sandbox/ (in-memory Git and GitHub)
+        │  Tauri IPC
+        ▼
+ src-tauri/src/lib.rs   (Tauri commands, settings, service wiring)
+        │
+        ├─▶ git.rs and focused services ──▶ installed git, with argument arrays
+        ├─▶ github.rs, github/* ──────────▶ GitHub REST and fixed GraphQL
+        └─▶ OS vault, watcher, notifications, updater
+```
+
+- React renders the interface and calls named commands through `src/api.ts`, typed by
+  `src/types.ts`. The UI never sends shell commands.
+- Tauri routes each command to a Rust service, which runs installed Git directly or
+  calls GitHub.
+- Outside Tauri, `src/main.tsx` installs the sandbox first, and the same bridge answers
+  from memory. Keep command contracts, serialized field names and sandbox behaviour in
+  step.
+
+## Frontend
+
+- **`App.tsx`** composes the window: toolbar, sidebar tabs (Changes and Repository),
+  history graph, diff and GitHub panels, dialogs. It owns commit drafts and the history
+  filter choice.
+- **Hooks** hold state with a lifecycle: `useRepository` (navigation, refresh and
+  mutations), `useCommitSelection`, `useRemoteStatus`, `useTransfer`, `useAlerts`,
+  `useGitHubAuth` and others.
+- **Pure modules** (`graph.ts`, `diff.ts`, `historyIndex.ts`, `mergeDiff.ts`,
+  `historyFilter.ts`, `suggestions.ts`, …) have adjacent Vitest tests. Prefer adding
+  logic there rather than in components.
+- **Shared components** keep the look consistent: `ChoicePicker` for menus, `ItemCard`,
+  `LabelChips`, `UserAvatar` and `Comment` for GitHub lists, `Fold` for sections that
+  unfold, and `SuggestField` for text GitHub reads (issue and people suggestions that
+  never take Ctrl/⌘+Enter).
+
+### Interface structure
+
+`ChangesPanel.tsx` owns working-file selection, the change totals, the compact commit
+composer and the last-commit/amend panel. Totals cover all changed files, even when the
+list is filtered or files are unticked.
+
+The repository picker and clone dialog group repositories by GitHub owner while keeping
+pins, workspaces, filtering and keyboard navigation. Commit drafts are stored per
+repository on this device; signing out clears them, an expired session does not.
+
+The command palette (`Ctrl+K` / `⌘K`) searches available actions, branches and
+repositories. It shares the `appMenu.ts` handler registry with the macOS menu bar, so
+enabling conditions and guards stay identical. Keyboard help comes from `shortcuts.ts`.
+
+## Backend
+
+`src-tauri/src/lib.rs` declares the Tauri commands and wires up services. The largest is
+`git.rs`, which runs Git and parses its output; focused modules sit beside it:
+
+- `selected_commit.rs`: commits from a temporary index;
+- `history_tools.rs`: operation undo, bisect, patches and Trash-backed discards;
+- `conflicts.rs`, `recovery.rs`, `branch_cleanup.rs`, `starter.rs`, `templates.rs`;
+- `transfer.rs`: progress and cancelling for network operations;
+- `repository_watch.rs`: debounced filesystem watching;
+- `github.rs` and `github/`: OAuth, the vault, REST calls and the fixed GraphQL queries;
+- `credentials.rs`: the authenticated ASKPASS bridge for Git transport;
+- `open_requests.rs`, `quitting.rs`, `background.rs`, `app_menu.rs`: app lifecycle.
 
 ## Repository operations
 
-Repository mutations share a lock keyed by the common Git directory, including
-linked worktrees. Reads disable optional Git locks, and filesystem watching is
-debounced. Frontend request generations reject stale repository, commit and diff
-responses.
+- **Locking.** Repository mutations share a lock keyed by the common Git directory, so
+  linked worktrees share it too. Refresh reads set `GIT_OPTIONAL_LOCKS=0`.
+- **Watching.** Filesystem notifications are debounced. The watcher reports
+  `working-files-changed` only when no Git file changed, which skips reading history;
+  anything uncertain is `repository-changed`.
+- **Stale results.** Frontend request generations reject responses for a repository,
+  commit or diff that is no longer selected.
+- **Commits.** Checkboxes select working-tree content, independently of Git's index.
+  `selected_commit.rs` validates fresh content, builds a temporary index, commits it
+  and reconciles the selected paths, keeping unticked staging and working files. A
+  commit that succeeds but fails reconciliation is reported and never retried
+  automatically.
+- **Discards.** Partial discards change only the working file; whole-file discards go
+  to the system Trash first.
+- **Guards.** Conflict editors reject stale saves and unresolved markers. History
+  rewrites, undo, force push and branch deletion revalidate the commits the user saw.
 
-Commit checkboxes select working-tree content independently of Git's index.
-`selected_commit.rs` validates fresh content, builds a temporary index, commits it
-and reconciles selected paths while retaining unchecked staging and working files.
-A successful commit followed by a reconciliation error must never be retried
-automatically. Partial discards change only the working file; whole-file discards
-go to the system Trash first.
+## History, diffs and search
 
-Conflict editors reject stale saves and unresolved markers. History rewrites,
-undo, force push and branch deletion revalidate the commits the user reviewed.
-Preserve the detailed invariants in [AGENTS.md](../AGENTS.md#implementation-conventions).
+- **Graph.** History loads in pages of 250. `historyIndex.ts` caches reference groups,
+  search matches and lane widths between scrolls; unchanged commit arrays are reused on
+  refresh. The graph and changed-file rows are memoized and virtualized.
+- **Filters.** `historyFilter.ts` holds the author and date filters. Loaded commits that
+  fail them are dimmed; **Search all history** sends the same filter to `search_history`,
+  which turns it into bounded, literal `git log` options.
+- **Signatures.** `commit_signature` reads the commit object and asks Git (`%G?`) how the
+  signature looks to this device's tools. It reports `good`, `untrusted`, `expired`,
+  `revoked`, `bad` or `unknown`, and returns nothing for unsigned commits. GitHub's own
+  **Verified** state takes precedence in the UI.
+- **Find.** `diffFind.ts` searches parsed lines, never rendered rows, literally and
+  case-insensitively, up to 5,000 matches.
+- **Display.** Text sizes are 10, 11 (default), 13 and 15 pixels. Wrapping is limited to
+  2,000 lines (`WRAP_LIMIT`) because wrapped rows cannot use fixed-height
+  virtualization. Display changes keep the original hunk and line identities.
+- **Merge editor.** `mergeDiff.ts`, `mergeNavigation.ts` and `wordDiff.ts` compare each
+  side with Base within bounds, map corresponding lines for synchronized scrolling and
+  add word highlights. `CodeEditor.tsx` and `MergeSource.tsx` draw text-only syntax
+  layers that never change the edited text.
 
-## Current interface structure
+See [performance checks](performance.md) before changing these paths.
 
-`ChangesPanel.tsx` owns working-file selection, aggregate additions/deletions,
-the compact commit composer and the subject-first last-commit/amend panel. Totals
-describe all changed files, even when the list is filtered or some are unticked.
-The repository picker and clone dialog group repositories by GitHub owner while
-preserving pins, workspaces, filtering and keyboard navigation.
+## Device-local preferences
 
-`ItemCard`, `LabelChips`, `UserAvatar` and `Comment` provide shared GitHub panel
-presentation. `SuggestField` offers issue and people suggestions without consuming
-the form's Ctrl/⌘+Enter shortcut. Commit drafts persist per repository on this device;
-explicit sign-out clears them, while an expired session does not.
+These live in local storage and never contain tokens:
 
-## Stylesheets
+- pins (`pins.ts`), at most 50 repositories and 50 refs per repository;
+- hidden branches (`hiddenRefs.ts`), passed to `history` as validated `--exclude` options;
+- inbox read state (`inbox.ts`), only item keys and times;
+- muted workflows (`mutes.ts`), commit drafts (`commitDraft.ts`) and pending review
+  comments (`reviewDraft.ts`);
+- view restoration (`session.ts`) and queued settings writes (`settingsStore.ts`).
 
-`src/styles/main.scss` is the single stylesheet entry point imported by
-`src/main.tsx`. It loads underscore-prefixed Sass partials with `@use`, in cascade
-order: `_base.scss` for global defaults, `_app.scss` for application styles, then
-`_theme.scss` for palettes and appearance overrides, then `_motion.scss` for motion
-tokens, transitions and animations. Keep runtime theme and accent
-values as CSS custom properties so appearance changes apply without recompiling.
+## Branch cleanup
 
-Vite compiles SCSS using the pinned `sass` development dependency. Production
-builds explicitly minify the generated CSS with Lightning CSS through
-`build.cssMinify` in `vite.config.ts`.
+`branch_cleanup.rs` lists local branches merged into the default branch or with a gone
+upstream. It excludes the default branch and branches checked out in any worktree, and
+shows unique-commit counts. Before deleting, it revalidates every selected name and OID
+against a fresh list while holding the repository lock. It is not a remote prune.
 
-## Navigation and display behavior
+## Avatars
 
-The command palette (`Ctrl+K` / `⌘K`) searches available actions, branches and
-repositories. It shares the `appMenu.ts` handler registry with the macOS menu bar,
-so enabling conditions and mutation guards must stay identical. The open diff
-handles Find before history does; keyboard help derives from `shortcuts.ts`.
-
-`diffFind.ts` searches parsed source/diff lines literally, case-insensitively, and
-stops at 5,000 matches. It must not search only virtualized DOM rows. Text sizes
-are 10, 11 (default), 13 and 15 pixels. Wrapping is limited to 2,000 lines because
-wrapped rows cannot use fixed-height virtualization; larger diffs keep sideways
-scrolling. Display changes retain original hunk and line selection identities.
-
-Pins in `pins.ts` are local preferences, bounded to 50 repositories and 50 refs
-per repository. Branch cleanup is handled in `branch_cleanup.rs`: list local
-branches merged into the default branch or with gone upstreams, exclude the default
-and checked-out branches, show unique-commit counts, then revalidate the selected
-names/OIDs against a fresh list before deleting. It is not a blanket remote prune.
-
-Motion follows the system until overridden in Settings. `useAppearance` sets the
-single root `data-motion` attribute; `_motion.scss` provides the global reduced
-mode. Scripted animations, such as folding sections, use `play` in `src/motion.ts`, which
-checks the same attribute. Diff display and motion settings save through the existing serialized queue.
-
-Graph avatars use one request at a time, up to 60 requests per repository/session,
-with 100 commits per request. Unresolved authors are tried through up to three
-published commits; failures wait a minute before retrying. Noreply emails carrying
-a GitHub account ID can provide the avatar URL directly. If commit-based lookup fails, a public-profile lookup may supply an avatar only
-when its email matches exactly; results are cached for the session. Missing or offline
-authors keep initials, and Enterprise images continue through the desktop data-URL path.
+Graph avatars are fetched one request at a time, up to 60 requests per repository and
+session, each covering 100 commits. Unresolved authors are retried through up to three
+published commits, and failures wait a minute. No-reply emails that carry a GitHub
+account ID give the avatar directly. If commit lookup fails, a public-profile lookup is
+used only when its email matches exactly. Results are cached for the session; missing or
+offline authors keep their initials. Enterprise images come through the desktop as data
+URLs.
 
 ## Transfers, opening requests and Git settings
 
-`transfer.rs` tracks one remote operation's lifecycle and emits phase, optional
-percentage and Git-reported size/speed. `useTransfer.ts` associates events with the
-operation and path. Percentages restart for each phase. Pull fetches first, then
-settles the transfer before the local merge/rebase. Once settled, cancellation
-must no longer stop the process or interrupt reference/index changes.
+- **Transfers.** `transfer.rs` tracks one network operation and emits its phase, an
+  optional percentage, and Git's reported size and speed. `useTransfer.ts` ties events to
+  the operation and path. Percentages restart for each phase.
+- **Pull** fetches first, then settles the transfer before the local merge or rebase.
+  Once settled, cancelling can no longer stop the process or interrupt ref and index
+  changes.
+- **Cancelling** stops the network process and its helpers; it cannot undo work the
+  server already accepted. A cancelled clone removes its destination only if that was
+  missing or empty beforehand. A failed submodule initialization leaves the main clone
+  usable and is reported.
+- **Opening requests.** Folders and `openRepo` links go through `open_requests.rs` and
+  the single-instance handler. The frontend waits for sign-in and explicit confirmation
+  before cloning or switching branches. Registering for GitHub Desktop links is opt-in,
+  and tests must never register handlers on the real system.
+- **Git settings.** Identity writes global `user.name` and `user.email` through fixed
+  commands; repository overrides still apply. Workflow dispatch inputs come from YAML
+  parsed as data with `yaml`, and only validated workflow, ref and input values are sent.
 
-Cancellation stops the remote process and helpers; it does not undo completed
-remote work. Clone cleanup is restricted to a destination absent or empty at the
-start. Recursive submodule downloads are part of cloning, but a failed submodule
-initialization leaves the successful main clone available and reports the failure.
-
-External folders and `openRepo` links go through `open_requests.rs` and the
-single-instance handler. The frontend waits for sign-in and explicit confirmation
-before cloning or switching branches. Scheme registration for GitHub Desktop links
-is opt-in; tests must not register handlers on the user's system.
-
-Git identity settings change global `user.name`/`user.email` through fixed backend
-commands. Repository-local overrides still apply. Workflow dispatch inputs come
-from YAML parsed as data with `yaml`, not a shell or workflow interpreter. The
-dispatch endpoint receives only validated workflow/ref/input values.
-
-For changes to these paths, use the existing `tests/ui/transfers.spec.ts`,
+For these paths, use the existing `tests/ui/transfers.spec.ts`,
 `tests/ui/opening.spec.ts` and `tests/ui/pull-requests.spec.ts` scenarios plus the
-relevant Rust tests. Cancellation and handler-registration tests must stay isolated
-from live credentials, real remotes and installed protocol associations.
+relevant Rust tests, isolated from live credentials, real remotes and installed
+protocol handlers.
 
-## Code layout
+## Styles and motion
 
-- `src/components/`: focused UI panels, dialogs and diff/graph renderers.
-- `src/hooks/useRepository.ts`: repository navigation, refreshing and mutation state.
-- `src/hooks/useCommitSelection.ts`, `src/fileSelection.ts`: file/hunk inclusion and
-  line/range selection. `src/menus.ts` and `src/sync.ts`: menu and sync actions.
-- `src/hooks/useRemoteStatus.ts`, `src/hooks/useAuthorAvatars.ts`: background fetches,
-  recent-project status and graph avatars.
-- `src/workflows.ts`, `src/branches.ts`, `src/dragging.ts`: publish/rewrite rules,
-  reference ordering and commit/branch drag operations.
-- `src/shortcuts.ts`, `src/editors.ts`, `src/coauthors.ts`: shared keyboard bindings,
-  validated editor choices and commit trailers.
-- `src/appearance.ts`, `src/styles/_theme.scss`: appearance and semantic colours.
-- `src/settingsStore.ts`: queued settings patches; `src/session.ts`: local view
-  restoration. Never place credentials in those browser preferences.
-- `src/syntax.ts`: tokenized source highlighting; `src/components/ImageComparison.tsx`:
-  before/after image rendering.
-- `src/sandbox/`: isolated in-memory Git/GitHub backend and seed data.
-- `src/api.ts` and `src/types.ts`: typed desktop bridge and shared frontend models.
-- `src/appMenu.ts`, `src-tauri/src/app_menu.rs`, `src/palette.ts`: fixed action IDs,
-  enabled handlers and cross-platform palette search.
-- `src/avatars.ts`: bounded sequential author lookups for visible published commits.
-- `src/pins.ts`, `src/components/CleanupDialog.tsx`, `src-tauri/src/branch_cleanup.rs`:
-  local pins and guarded branch cleanup.
-- `src/diffFind.ts`, `src/codeDisplay.ts`: full parsed-line search, change navigation,
-  text-size and wrapping limits.
-- `src/issues.ts`, `src/components/IssuesPanel.tsx`,
-  `src/components/ActionsPanel.tsx`: issues, run/job state and bounded log rendering.
-  `src/components/Pagination.tsx` supplies list navigation. Reads and writes remain
-  scoped to the selected remote; fixed backend actions validate IDs and payloads.
-- `src/markdown.ts`, `src/components/Markdown.tsx`: Markdown parsing, link rules and
-  rendering. `src/components/ToggleList.tsx`, `src/hooks/useRepositoryNames.ts`:
-  reviewer, label and assignee editing. `PeopleField.tsx` finds people by name.
-- `src/components/ItemCard.tsx`, `LabelChips.tsx`, `UserAvatar.tsx`, `Comment.tsx`: the
-  shared look of pull requests, issues and workflow runs.
-- `src/suggest.ts`, `src/components/SuggestField.tsx`: issue and people suggestions,
-  loaded when first needed and kept for five minutes. `CoAuthorField.tsx` adds the
-  history's authors to suggest co-authors, leaving out the user and those already added.
-- `src/alerts.ts`, `src/hooks/useAlerts.ts`, `src/components/NotificationSettings.tsx`:
-  what is new since the last check, polling and the notification switches.
-  `src/mutes.ts`: workflows muted on this device. Coming back to the window soon after
-  a desktop notification opens its pull request or run.
-- `src/inbox.ts`, `src/components/InboxButton.tsx`: the bell's on-demand search for
-  items needing the user, and the read state kept on this device.
-- `src/hiddenRefs.ts`: branches hidden from the graph, passed to `history` as exclusions.
-- `src/conventions.ts`: Conventional Commits types and scopes found in history, and the
-  per-repository sign-off choice.
-- `src-tauri/src/templates.rs`, `src/hooks/useTemplates.ts`,
-  `src/components/TemplatePicker.tsx`: pull request, issue and commit templates read at HEAD.
-- `src/workflowInputs.ts`, `src/components/RunWorkflow.tsx`: starting workflows by hand.
-- `src/openRequests.ts`, `src-tauri/src/open_requests.rs`: folders and links opened from
-  outside. `src/components/GitIdentity.tsx`: the global name and email.
-- `src/commitDraft.ts`: message loading/restoration and deduplicated issue-closing
-  trailers. Draft storage is owned by `App.tsx`, independently of persistent view
-  preferences.
-- `src/images.ts`: image byte sizes and percentage differences;
-  `src-tauri/src/paths.rs`, `src/paths.ts`: reversible path encoding/display.
-- `src/graph.ts` and `src/diff.ts`: pure graph/diff algorithms with unit tests.
-- `src/historyIndex.ts`: reference grouping, loaded search indexes, graph lane
-  widths and visible diff rows. Preserve original diff identities when virtualizing.
-- `src/mergeDiff.ts`, `src/mergeNavigation.ts`, `src/wordDiff.ts`: bounded comparisons
-  against Base, corresponding-line mapping, navigation and word highlights.
-- `src/components/CodeEditor.tsx`, `src/components/MergeSource.tsx`: editable and
-  read-only syntax layers, virtualized line numbers and merge-pane scrolling.
-- `src/components/ChoicePicker.tsx`: shared themed choice menus with accessible
-  labels, keyboard navigation and dismissal behavior.
-- `src/branchPolicy.ts`, `src/hooks/useBranchPolicy.ts`: branch-protection policy
-  lookup and advisory warnings; missing rules are not proof of an unprotected branch.
-- `src/activity.ts`, `src/components/WorkspaceDialog.tsx`: operation metadata and
-  local repository groups. Detailed operation output stays in memory.
-- `src-tauri/src/git.rs`: direct Git execution, structured parsing and serialized mutations.
-- `src-tauri/src/github.rs`: GitHub OAuth, API access and OS-vault storage.
-- `src-tauri/src/credentials.rs`: authenticated loopback ASKPASS bridge.
-- `src-tauri/src/selected_commit.rs`: temporary-index commits and index reconciliation.
-- `src-tauri/src/history_tools.rs`: guarded operation undo, bisect, bounded patch
-  import/export and Trash-backed whole-file discards. Tests redirect Trash into
-  temporary directories rather than using the real operating-system Trash.
-- `src-tauri/src/conflicts.rs`: conflict parsing, validation and guarded saves.
-- `src-tauri/src/image_preview.rs`, `src-tauri/src/file_actions.rs`: image limits and
-  validated file opening, ignore and discard operations.
-- `src-tauri/src/repository_watch.rs`: debounced worktree/Git directory notifications.
-- `src-tauri/src/lib.rs`: Tauri command contracts, settings and service wiring.
-- `src/productionWebview.ts`, `src-tauri/tauri.dev.conf.json`: release browser guards
-  and the development-only DevTools override.
-- `scripts/app-version.mjs`, `scripts/tauri.mjs`: the app version is the highest
-  stable `vMAJOR.MINOR.PATCH` tag in HEAD's history. `vite.config.ts` injects it
-  as `__APP_VERSION__`, and the npm `tauri`, `desktop` and `build:*` scripts pass
-  it to the Tauri CLI with `--config`, so local builds match the latest release.
-  Without Git or tags it falls back to `package.json`; tagged release builds
-  synchronize npm, Cargo and Tauri versions before packaging.
-- `tests/ui/`: browser tests with mocked desktop IPC plus real browser sandbox flows;
-  neither accesses live accounts or real repositories.
+`src/styles/main.scss` is the only stylesheet entry point, imported by `src/main.tsx`.
+It loads partials in cascade order: `_base.scss` (global defaults), `_app.scss`
+(application styles), `_theme.scss` (palettes and appearance) and `_motion.scss`
+(motion tokens and animations). Theme and accent values stay runtime CSS custom
+properties, so appearance changes need no recompiling. Vite compiles Sass with the
+pinned `sass` package, and production builds minify CSS with Lightning CSS
+(`build.cssMinify` in `vite.config.ts`).
 
-Use explicit operation names at the bridge; do not pass shell commands from the UI.
-Backend mutations acquire a lock keyed by the common Git directory, including
-linked worktrees. Frontend request generations prevent stale history/details from
-overwriting a newly selected repository or commit. Filesystem notifications are
-debounced; status reads disable optional Git locks to avoid refresh loops.
+Motion follows the system until overridden in Settings. `useAppearance` sets one root
+`data-motion` attribute, and `_motion.scss` uses it for the global reduced mode.
+Scripted animations go through `play` in `src/motion.ts`, which checks the same
+attribute. Display and motion settings save through the serialized settings queue.
+
+## App version
+
+`scripts/app-version.mjs` takes the highest stable `vMAJOR.MINOR.PATCH` tag reachable
+from HEAD, falling back to `package.json` without Git or tags. `vite.config.ts` injects
+it as `__APP_VERSION__`, and the npm `tauri`, `desktop` and `build:*` scripts pass it to
+the Tauri CLI (`scripts/tauri.mjs`), so local builds match the latest release. Release
+builds synchronize the npm, Cargo and Tauri versions before packaging.

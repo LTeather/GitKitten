@@ -91,6 +91,20 @@ Links on the selected GitHub host or github.com open through the existing GitHub
 opener; other HTTP(S) destinations require a confirmation displaying the address.
 PR and issue content share these rendering and link rules throughout the app.
 
+A fenced code block whose language is `suggestion` renders as the commented line (removed) and its replacement
+(added). Writing one only inserts a block into the comment text. Applying one is a
+local action, not a GitHub write: `src/suggestions.ts` builds a patch from the pull
+request's own patch, with up to three unchanged lines either side as context, and
+sends it through the existing `patch_apply` mutation. `git apply` therefore refuses it
+unless the working file still has those lines. It is offered only on open pull
+requests whose head branch, or `pr/NUMBER`, is checked out, and never when the shown
+patch has no context around the line.
+
+Workflow job logs keep the tools' colours. `logLines` in `src/issues.ts` reads only SGR
+(`ESC[…m`) colour and text-style codes into styled text spans and drops every other
+escape sequence; 256-colour and RGB values become validated hex colours. Logs are
+still rendered as text and keep their bounded tail.
+
 PR management uses fixed actions for edits, close/reopen, reviewer requests and
 draft changes; the draft action maps to one of two fixed GraphQL mutations.
 `github_comment` edits, deletes, reacts and resolves threads, `github_talk` reads one's own

@@ -58,14 +58,15 @@ labels. Keep lane colours meaningful independently of the chosen accent, and use
 the shared BranchPicker/ChoicePicker patterns for consistent menus and focus states.
 
 README screenshots use **Dark** mode and the **Default** accent, regardless of the
-capture machine's system appearance. Capture the current browser sandbox with
-invented sample data rather than a personal repository. See the
+capture machine's system appearance. `npm run screenshots` captures them from the
+browser sandbox's invented sample data, never a personal repository. See the
 [screenshot procedure](screenshots.md) for settings, views and validation.
 
 The public README uses a short feature list, a workspace image and an always-visible
-gallery for diffs, the three-way merge editor and GitHub pull requests. Keep the
-GitHub Desktop/GitKraken blend description concise; put detailed controls and
-operation limits in the user and developer guides.
+gallery: the split diff, branches with filtered history, the three-way merge editor,
+a pull request and GitHub Actions. Keep the GitHub Desktop/GitKraken blend
+description concise; put detailed controls and operation limits in the user and
+developer guides.
 
 PR screenshots include the app's Markdown styling, task lists, reviewer controls
 and state actions. Use the rendered sample description rather than compositing

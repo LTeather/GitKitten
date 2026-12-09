@@ -27,6 +27,7 @@
     "check": "tsc -b && vitest run",
     "brand": "node scripts/brand.mjs",
     "brand:installer": "node scripts/installer-brand.mjs",
+    "screenshots": "node scripts/screenshots.mjs",
     "format": "prettier --write src tests scripts *.json *.ts .github",
     "format:check": "prettier --check src tests scripts *.json *.ts .github"
   },

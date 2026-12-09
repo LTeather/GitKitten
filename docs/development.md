@@ -2,147 +2,181 @@
 
 [Public overview](../README.md) · [User guide](workflows.md) · [Repository guidance](../AGENTS.md)
 
-GitKitten is a local-first desktop Git client built with React 19, TypeScript,
-Vite, Rust and Tauri 2. Its product direction blends GitHub Desktop's focused
-change workflow with GitKraken's visual history and branch exploration.
+GitKitten is a local-first desktop Git client built with React 19, TypeScript, Vite,
+Rust and Tauri 2. It pairs GitHub Desktop's focused change workflow with GitKraken's
+visual history and branch exploration.
+
+Commands and paths in these guides are relative to the repository root.
 
 ## Find the right guide
 
-| Task                                                   | Guide                                                         |
-| ------------------------------------------------------ | ------------------------------------------------------------- |
-| Use the app                                            | [Everyday workflows](workflows.md)                            |
-| Find code and understand implementation rules          | [Architecture](architecture.md) and [AGENTS.md](../AGENTS.md) |
-| Configure OAuth or GitHub Enterprise                   | [GitHub integration](github.md)                               |
-| Build installers, configure signing or publish updates | [Packaging and releases](releases.md)                         |
-| Check graph and diff performance                       | [Performance](performance.md)                                 |
-| Update artwork or README screenshots                   | [Branding](branding.md) and [screenshots](screenshots.md)     |
-
-Commands and source paths below are relative to the repository root.
+| I want to…                                       | Read                                                      |
+| ------------------------------------------------ | --------------------------------------------------------- |
+| Use the app                                      | [User guide](workflows.md)                                |
+| Find code and learn how the parts fit            | [Architecture](architecture.md)                           |
+| Know the rules a change must follow              | [AGENTS.md](../AGENTS.md)                                 |
+| Configure OAuth or GitHub Enterprise             | [GitHub integration](github.md)                           |
+| Build installers, sign them or publish an update | [Packaging and releases](releases.md)                     |
+| Measure graph and diff performance               | [Performance](performance.md)                             |
+| Update artwork or README screenshots             | [Branding](branding.md) and [screenshots](screenshots.md) |
 
 ## Run locally
 
-Install Node.js 24+, a current stable Rust toolchain (1.94+), and Git 2.35+.
-Install the [Tauri platform prerequisites](https://v2.tauri.app/start/prerequisites/):
-MSVC build tools and WebView2 on Windows; Xcode command-line tools on macOS;
-WebKitGTK 4.1 and development libraries on Linux.
+### Prerequisites
+
+- Node.js 24 or later
+- Stable Rust 1.94 or later
+- Git 2.35 or later (2.38 or later for merge previews)
+- The [Tauri prerequisites](https://v2.tauri.app/start/prerequisites/) for your
+  platform: MSVC build tools and WebView2 on Windows, Xcode command-line tools on
+  macOS, WebKitGTK 4.1 and its development libraries on Linux
+
+### Desktop app
 
 ```sh
 npm ci
 npm run desktop
 ```
 
-Packaged builds disable the web inspector, browser context menu and inspection
-shortcuts. `npm run desktop` applies `src-tauri/tauri.dev.conf.json` to enable
-DevTools during development. Keep the `devtools` Cargo feature disabled for releases.
+`npm run desktop` applies `src-tauri/tauri.dev.conf.json`, which turns on DevTools.
+Packaged builds disable the web inspector, the browser context menu and inspection
+shortcuts; keep the `devtools` Cargo feature off for releases.
 
-`npm run dev` serves the browser sandbox: outside Tauri, `src/main.tsx` installs
-`src/sandbox/` before the app loads, answering every desktop command from an
-in-memory Git repository and GitHub server seeded with a sample project
-(`src/sandbox/seed.ts`). Sign-in completes instantly, switching
-projects takes 0.75 seconds so its loading state can be seen, "Open a repository" opens the
-sample, and supported commands run against the simulation; reload to reset its
-repositories, sign-in and settings. This is not a substitute for native integration
-tests: external file opening, real credentials, watchers and updates need desktop
-validation. The sandbox is a separate chunk the desktop app never loads.
-When you change a Tauri command or its
+The desktop app requires a GitHub sign-in before it opens any repository. Open, Clone
+and New stay disabled until the account is connected, and recent repositories and
+shortcuts follow the same rule. Signing out returns to the home screen. Git itself
+still authenticates through your SSH agent or Git credential helper.
+
+### Browser sandbox
+
+```sh
+npm run dev   # http://127.0.0.1:1420
+```
+
+Outside Tauri, `src/main.tsx` installs the sandbox in `src/sandbox/` before the app
+loads. It answers every desktop command from an in-memory Git repository and GitHub
+server seeded with a sample project (`src/sandbox/seed.ts`).
+
+- Sign-in completes at once, and **Open a repository** opens the sample.
+- Switching projects takes 0.75 seconds so the loading state can be seen.
+- Reloading resets repositories, sign-in and settings.
+- The sandbox is a separate chunk that the desktop app never loads.
+
+It is not a substitute for native testing: real credentials, external file opening,
+watchers and updates need the desktop app. When you change a Tauri command or its
 behaviour, update the simulation and `tests/ui/sandbox.spec.ts` to match.
-
-Real repository access requires the desktop app and GitHub sign-in. The home screen
-keeps Open, Clone and New disabled until the account is connected; recent repositories
-and keyboard shortcuts follow the same gate. Signing out returns to the home screen.
-Git transport still uses your configured SSH agent or Git credential helper.
 
 ## Build and validate
 
-Run the checks for the code you change. Frontend changes need TypeScript, Vitest
-and a production build; interactions also need the affected Playwright tests.
-Rust changes need formatting, tests and Clippy. Use disposable repositories and
-mock accounts; never test destructive app operations against this checkout.
+Run the checks for the code you change:
+
+- **Frontend changes:** `npm run check` and `npm run build`.
+- **Interaction changes:** also the affected Playwright tests.
+- **Rust changes:** formatting, tests and Clippy.
+- **Documentation only:** check commands and relative links, format the Markdown, and
+  look at any images. `npm run format:check` does not cover Markdown.
 
 | Check                               | Command                                                                     |
 | ----------------------------------- | --------------------------------------------------------------------------- |
 | Frontend types and unit tests       | `npm run check`                                                             |
 | Production frontend bundle          | `npm run build`                                                             |
 | Source and configuration formatting | `npm run format:check`                                                      |
-| Release/version scripts             | `node --test scripts/*.test.mjs`                                            |
+| Release and version scripts         | `node --test scripts/*.test.mjs`                                            |
 | Browser interactions                | `npm run test:ui`                                                           |
 | Rust formatting                     | `cargo fmt --manifest-path src-tauri/Cargo.toml --check`                    |
 | Rust tests                          | `cargo test --manifest-path src-tauri/Cargo.toml --locked`                  |
 | Rust linting                        | `cargo clippy --manifest-path src-tauri/Cargo.toml --locked -- -D warnings` |
 
-Install Chromium once with `npx playwright install chromium`. Browser tests cover
-mocked desktop IPC and the real UI running against the sandbox; keep both forms.
-For documentation-only edits, format the changed Markdown, validate commands and
-relative links, and visually inspect images. `npm run format:check` does not include
-Markdown documentation.
+Install Chromium once with `npx playwright install chromium`. Browser tests come in two
+kinds, and both are needed: tests with mocked desktop IPC, and tests that drive the real
+UI against the sandbox.
 
-CI does not run on ordinary pushes or pull requests. Run checks locally, or start
-**Build and test GitKitten** manually in Actions for checks and packaging on Windows
-x64, Apple Silicon macOS and Linux x64. The workflows use Node.js 26; use that
-runtime when reproducing their environment. Intel Mac support is paused.
+Use disposable repositories and mock accounts. Never test destructive operations
+against this checkout.
 
-For native packages, side-by-side test builds and updater configuration, follow
+### Continuous integration
+
+CI does not run on pushes or pull requests. Run checks locally, or start **Build and
+test GitKitten** by hand in GitHub Actions to check and package Windows x64, Apple
+Silicon macOS and Linux x64. The workflows use Node.js 26. Intel Mac builds are paused.
+
+For packages, side-by-side test builds and updates, see
 [packaging and releases](releases.md).
 
-## Performance validation
+### Performance
 
-See [performance checks](performance.md) for the existing measured workloads and
-their limits. `node scripts/benchmark.mjs` creates a temporary repository and runs
-local Git/frontend workloads without network access. `--baseline` compares the
-older repeated graph scans. Do not interpret these timings as desktop-wide memory
-measurements or product guarantees.
+[Performance checks](performance.md) describes the measured workloads.
+`node scripts/benchmark.mjs` creates a temporary repository and times Git and frontend
+work without network access; `--baseline` compares against the older graph scans. These
+timings are not memory measurements or product guarantees.
 
-When changing graph/diff virtualization, exercise
-`npm run test:ui -- tests/ui/repository-checks.spec.ts`. Merge editor changes also
-need the relevant `tests/ui/conflicts.spec.ts` checks: scrolling, navigation,
-syntax layers, word highlights and stale-save guards are part of the behavior.
+When changing graph or diff virtualization, run
+`npm run test:ui -- tests/ui/repository-checks.spec.ts`. Merge editor changes also need
+the relevant `tests/ui/conflicts.spec.ts` checks, which cover scrolling, navigation,
+syntax layers, word highlights and stale-save guards.
 
 ## File icons
 
 File lists use [Material Icon Theme](https://github.com/material-extensions/vscode-material-icon-theme)
-icons (MIT), pinned as the `material-icon-theme` dev dependency. Vite reads the
-package manifest and bundles SVG URLs directly from npm, including light variants.
-There are no copied SVGs or generated mappings to update or commit. Upgrade the
-package and run the frontend checks/build; the build includes its MIT licence in
-`dist/licenses/`. Interface controls retain their existing Lucide icons, imported from `lucide-react`.
+icons (MIT) from the pinned `material-icon-theme` dev dependency. A Vite plugin
+(`scripts/file-icons.mjs`) reads the package manifest and bundles the SVGs directly from
+npm, light variants included. There are no copied icons or generated maps to maintain:
+to update, upgrade the package and run the frontend checks and build. The build places
+the licence in `dist/licenses/`. Interface controls use Lucide icons from
+`lucide-react`.
 
-## Current boundaries
+## Current limits
 
-History loads in batches of 250, up to 50,000 commits. Search highlights the loaded
-prefix; Search all history makes a separate bounded query across repository history.
-Text diff previews are limited to 2 MB. Supported image previews are limited to
-10 MB per image; other binary content is not rendered.
+### History and previews
 
-File names that are not valid UTF-8 work on Linux, and are shown with escapes such as
+- History loads 250 commits at a time, up to 50,000. Search highlights loaded
+  commits; **Search all history** runs a separate bounded query.
+- Text diffs are previewed up to 2 MB, and images up to 10 MB each. Other binary
+  content is not shown.
+- Blame is limited to 2 MB.
+- File history uses a literal path and follows renames from HEAD or the selected
+  branch, as far as Git's rename detection allows.
+- Branch comparison is bounded and starts from the merge base, as a pull request does.
+  It is not a general repository-wide diff tool.
+
+### File names
+
+On Linux, file names that are not valid UTF-8 work and appear with escapes such as
 `caf\xE9.txt`. `src-tauri/src/paths.rs` maps each invalid byte to a private-use
-character and back, so names survive the trip through the frontend. The path of the
-repository folder itself must be UTF-8. Windows cannot represent such names: they
-are listed in history there, but their diffs cannot be opened.
+character and back, so names survive the trip through the frontend. The repository
+folder's own path must be UTF-8. Windows cannot represent such names: they appear in
+history there, but their diffs cannot be opened.
 
-File history uses a literal pathspec and follows renames from HEAD or the selected
-branch, subject to Git's rename detection. Blame is bounded
-to 2 MB. Branch comparison is bounded and uses merge-base changes, as a pull request
-does; it is not an unrestricted repository-wide diff tool.
+### Repository tools
 
-Worktrees support add/open/remove. Submodules expose status, open, add/remove and
-individual or recursive initialization/update. Removal refuses modified or
-untracked checkout files and retains stored module history. Git LFS must be
-installed separately; GitKitten can initialize it locally, manage tracking patterns
-and download LFS files. Tracking patterns do not migrate existing committed files.
+- **Worktrees:** add, open and remove.
+- **Submodules:** status, open, add, remove, and initialize or update one or all
+  recursively. Removal refuses modified or untracked files and keeps the stored module
+  history.
+- **Git LFS** must be installed separately. GitKitten can initialize it, manage tracking
+  patterns and download LFS files. Tracking a pattern does not migrate files already
+  committed.
 
-Interactive history edits require a clean working tree and a valid first-parent
-range. Pushed rewrites/rewording require explicit confirmation. Merges are preserved;
-plans spanning merges cannot reorder commits or change merge steps. Amend, undo
-and reset remain guarded against rewriting commits contained by remote branches.
-Force push is offered only for diverged tracking
-branches and uses the confirmed expected remote OID as a lease, with
-`--force-if-includes`; plain `--force` is never exposed.
+### History editing and pushing
 
-Enterprise requires a reachable HTTPS GitHub Enterprise Server and a public OAuth
-client registered there with device flow. Desktop integration and Git transport
-credentials still need native validation; simulated sandbox success does not prove
-real OAuth, signing, SSH, file actions, watchers or installer updates work.
+- Squash, fixup, reorder and drop need a clean working tree and a valid first-parent
+  range. Plans that span merges keep the merges and cannot reorder them.
+- Rewriting or rewording pushed commits needs explicit confirmation.
+- Amend, undo and reset refuse to rewrite commits a remote branch contains.
+- Force push is offered only for diverged tracking branches. It leases on the remote
+  commit the user confirmed and adds `--force-if-includes`; plain `--force` is never
+  available.
+
+### Operations started elsewhere
+
 Operations started in another tool are detected. Merges, rebases, cherry-picks and
 reverts can be continued or aborted in GitKitten; others, such as `git am`, must be
-completed in that tool or a terminal. Git is run with `GIT_EDITOR=true`, so
-continuing keeps each commit's existing message.
+finished in that tool. Git runs with `GIT_EDITOR=true`, so continuing keeps each
+commit's existing message.
+
+### GitHub and native features
+
+- GitHub Enterprise needs a reachable HTTPS GitHub Enterprise Server with a public OAuth
+  client registered with device flow.
+- Sandbox success does not prove that real OAuth, signing, SSH, file actions, watchers
+  or installer updates work; test those in the desktop app.

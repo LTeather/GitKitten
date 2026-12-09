@@ -234,14 +234,16 @@ export function createSandbox(): Sandbox {
     tabby,
   );
 
+  /** A job that started 20 seconds after its run was created at `created`. */
   const job = (
+    created: number,
     id: number,
     name: string,
     conclusion: 'success' | 'failure' | null = 'success',
     output: string[] = [],
   ): SandboxRun['jobs'][number] => {
     const status = conclusion ? 'completed' : 'in_progress';
-    const started = ago(4);
+    const started = created + 20_000;
     return {
       id,
       name,
@@ -256,6 +258,10 @@ export function createSandbox(): Sandbox {
       log: conclusion === 'failure' ? failingLog(name, output) : passingLog(name),
     };
   };
+  // When each workflow run was created. The newest is still running, so it began minutes ago.
+  const gatesRun = ago(0, 0.1);
+  const boardRun = ago(4, 20);
+  const renameRun = ago(5);
   const server: ServerRepo = {
     key: 'kitten/idle-airways',
     url: 'https://github.com/kitten/idle-airways.git',
@@ -448,8 +454,12 @@ export function createSandbox(): Sandbox {
         event: 'pull_request',
         branch: 'feature/gate-lights',
         sha: gateLights,
-        created: ago(0, 20),
-        jobs: [job(303, 'build'), job(302, 'lint'), job(301, 'e2e', null)],
+        created: gatesRun,
+        jobs: [
+          job(gatesRun, 303, 'build'),
+          job(gatesRun, 302, 'lint'),
+          job(gatesRun, 301, 'e2e', null),
+        ],
       },
       {
         id: 20_000_000_002,
@@ -459,14 +469,14 @@ export function createSandbox(): Sandbox {
         event: 'pull_request',
         branch: 'feature/flight-board',
         sha: badge,
-        created: ago(4, 20),
+        created: boardRun,
         jobs: [
-          job(202, 'build', 'failure', [
+          job(boardRun, 202, 'build', 'failure', [
             'src/components/StatusBadge.tsx:4:10',
             "\u001b[31merror\u001b[0m TS2322: Type 'string' is not assignable to type 'Status'.",
             "##[error]Type 'string' is not assignable to type 'Status'.",
           ]),
-          job(201, 'lint'),
+          job(boardRun, 201, 'lint'),
         ],
       },
       {
@@ -477,8 +487,8 @@ export function createSandbox(): Sandbox {
         event: 'push',
         branch: 'main',
         sha: rename,
-        created: ago(5),
-        jobs: [job(102, 'build'), job(101, 'lint')],
+        created: renameRun,
+        jobs: [job(renameRun, 102, 'build'), job(renameRun, 101, 'lint')],
       },
     ],
     checks: new Map([
