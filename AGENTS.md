@@ -116,6 +116,8 @@ branch exploration; preserve that direction and GitKitten's own branding.
 | `src/reviewDraft.ts`                                                                      | Line comments waiting to be sent with a review                         |
 | `src/components/CrashScreen.tsx`                                                          | What shows when the interface fails                                    |
 | `src/appMenu.ts`, `src-tauri/src/app_menu.rs`                                             | Fixed macOS menu actions shared with the command palette               |
+| `src-tauri/src/recovery.rs`, `src/components/RecoverDialog.tsx`                           | Commits only the reflog still reaches, and bringing them back          |
+| `src/fileTree.ts`                                                                         | Changed files grouped into folders, and the remembered layout          |
 
 ## Implementation conventions
 
@@ -169,7 +171,9 @@ branch exploration; preserve that direction and GitKitten's own branding.
   issue/mention links scoped to the selected GitHub host. HTML comments and unsafe
   URL schemes must not become executable or navigable content. PR draft changes
   use only the two fixed GraphQL mutations, never arbitrary queries from the UI. The only
-  other GraphQL is the fixed conversation query, thread resolving and review reactions in `github/comments.rs`.
+  other GraphQL is the fixed conversation query, thread resolving and review reactions in `github/comments.rs`,
+  and in `github.rs` the viewed-files query, the two viewed-file mutations and the two
+  auto-merge mutations. Enabling auto-merge sends the reviewed head SHA as `expectedHeadOid`.
 - Pending review comments (`src/reviewDraft.ts`) stay on this device, are sent in one review
   with the head SHA they were written for, and clear on sign-out. Releases never let GitHub
   create a tag unless the user chose its branch; only drafts can be deleted.
@@ -261,6 +265,9 @@ branch exploration; preserve that direction and GitKitten's own branding.
   working files, and refuses entirely when the changes do not fit one of them.
   A pull with `changes: "move"` stashes after fetching and keeps the stash whenever the
   changes cannot come back cleanly.
+- `lost_commits` reads only the HEAD and branch reflogs, never stashes or remote-tracking
+  refs, lists only commits no ref reaches, and changes nothing; bringing one back goes
+  through the ordinary branch-create or cherry-pick actions.
 - `file_restore` writes only the working file and moves the version it replaces to the
   Trash first. After a pull request merge, finishing up sends the merged commit as `base`
   with `branch_delete` and `remote_branch_delete`, so a branch that moved on is kept.

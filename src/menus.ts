@@ -22,8 +22,9 @@ export interface MenuActions {
   undoCommit: (commit: Commit) => void;
   /** Put the commit box into amend mode for this commit. */
   amendCommit: (commit: Commit) => void;
-  /** Show what `head` has that `base` lacks. */
-  compare: (base: string, head: string) => void;
+  /** Show what `head` has that `base` lacks; without `head`, the working files.
+   * `direct` compares from `base` itself rather than from the merge base. */
+  compare: (base: string, head: string | null, direct?: boolean) => void;
   /** Edit the message of an unpushed commit on the current branch. */
   rewordCommit: (commit: Commit) => void;
   /** Ask for a new name for a local branch. */
@@ -167,7 +168,11 @@ export function refMenu(
       ? [
           {
             label: `Compare with ${current}`,
-            onSelect: () => actions.compare(`refs/heads/${current}`, ref.name),
+            // A tag is a point in the past: show what the branch changed since then.
+            onSelect: () =>
+              kind === 'tag'
+                ? actions.compare(ref.name, `refs/heads/${current}`, true)
+                : actions.compare(`refs/heads/${current}`, ref.name),
           },
         ]
       : []),
@@ -565,6 +570,10 @@ export function commitMenu(
           { action: 'checkout_detached', value: commit.oid },
         ),
     },
+    {
+      label: 'Compare with working files',
+      onSelect: () => actions.compare(commit.oid, null, true),
+    },
     'separator',
     { label: 'Copy SHA', onSelect: () => actions.copy(commit.oid, 'commit SHA') },
     ...(actions.copyPatch
@@ -617,6 +626,15 @@ export function pickedMenu(
           { action: 'cherry_pick_many', oids: commits.map((commit) => commit.oid) },
         ),
     },
+    ...(commits.length === 2
+      ? [
+          {
+            label: 'Compare 2 commits',
+            // Oldest first: what changed from the first to the second.
+            onSelect: () => actions.compare(commits[0].oid, commits[1].oid, true),
+          },
+        ]
+      : []),
     {
       label: `Copy ${count.replace('commits', 'SHAs')}`,
       onSelect: () => actions.copy(commits.map((commit) => commit.oid).join('\n'), 'commit SHAs'),

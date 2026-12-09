@@ -3,6 +3,13 @@ import { chosenChanges, type CommitSelection } from '../hooks/useCommitSelection
 import { useChanged } from '../hooks/useChanged';
 import { useStableCallback } from '../hooks/useStableCallback';
 import { fileRange } from '../fileSelection';
+import {
+  storedLayout,
+  storeLayout,
+  treeRows,
+  type ChangesLayout,
+  type FolderRow,
+} from '../fileTree';
 import { parseCoAuthors, withCoAuthors } from '../coauthors';
 import { api } from '../api';
 import { inSandbox } from '../sandbox/flag';
@@ -15,8 +22,13 @@ import { SuggestField } from './SuggestField';
 import {
   Archive,
   Check,
+  ChevronRight,
   CircleCheck,
+  Folder,
+  FolderOpen,
+  FolderTree,
   Info,
+  List,
   Search,
   ShieldOff,
   TriangleAlert,
@@ -93,6 +105,23 @@ const SUMMARY_LIMIT = 72;
 const onRowControl = (target: EventTarget) =>
   target instanceof Element && !!target.closest('input, button:not(.change-file)');
 
+const NO_FOLDERS: ReadonlySet<string> = new Set();
+
+/** Move focus to the next or previous file or folder of the list. */
+function focusRow(from: Element, by: 1 | -1) {
+  const rows = [
+    ...(from
+      .closest('.changes-files')
+      ?.querySelectorAll<HTMLButtonElement>('.change-file, .folder-twist') ?? []),
+  ];
+  rows[rows.indexOf(from as HTMLButtonElement) + by]?.focus();
+}
+const focusFolder = (from: Element, path: string) =>
+  from
+    .closest('.changes-files')
+    ?.querySelector<HTMLButtonElement>(`.folder-twist[data-folder="${CSS.escape(path)}"]`)
+    ?.focus();
+
 export function ChangesPanel({
   snapshot,
   selection,
@@ -140,6 +169,32 @@ export function ChangesPanel({
   const visible = useMemo(
     () => snapshot.files.filter((file) => file.path.toLowerCase().includes(filter.toLowerCase())),
     [snapshot.files, filter],
+  );
+  const [layout, setLayout] = useState<ChangesLayout>(storedLayout);
+  const inFolders = layout === 'tree';
+  const chooseLayout = (next: ChangesLayout) => {
+    setLayout(next);
+    storeLayout(next);
+  };
+  // Closed folders belong to one repository; another one opens with every folder open.
+  const [closed, setClosed] = useState({ root: snapshot.root, paths: NO_FOLDERS });
+  const closedFolders = closed.root === snapshot.root ? closed.paths : NO_FOLDERS;
+  /** Open or close a folder; `open` left out switches it. */
+  function setFolder(path: string, open?: boolean) {
+    const paths = new Set(closedFolders);
+    if (open ?? paths.has(path)) paths.delete(path);
+    else paths.add(path);
+    setClosed({ root: snapshot.root, paths });
+  }
+  // Filtering opens every folder, so no match is hidden in a closed one.
+  const rows = useMemo(
+    () => (inFolders ? treeRows(visible, filter ? NO_FOLDERS : closedFolders) : null),
+    [inFolders, visible, filter, closedFolders],
+  );
+  /** The files in the order they are on screen, which ranges and arrow keys follow. */
+  const shown = useMemo(
+    () => (rows ? rows.flatMap((row) => (row.kind === 'file' ? [row.file] : [])) : visible),
+    [rows, visible],
   );
   // The kitten settles down when the last change goes and wakes up when the first one
   // comes, but not when another repository opens.
@@ -224,7 +279,7 @@ ${description.trimEnd()}`
 
   function selectRow(file: FileChange, shift: boolean, additive: boolean) {
     const range = fileRange(
-      visible.map((file) => file.path),
+      shown.map((file) => file.path),
       rowAnchor.current,
       file.path,
     );
@@ -258,289 +313,422 @@ ${description.trimEnd()}`
   const showBlame = useStableCallback(onBlame);
   const openRow = useStableCallback(openFile);
   const clickRow = useStableCallback(selectRow);
+  const toggleFolder = useStableCallback(setFolder);
   const { setMany } = selection;
   const { open: openMenu } = menus;
   // Thousands of files can change at once, and typing a message changes none of them.
-  const fileRows = useMemo(
-    () =>
-      visible.map((file) => {
-        const conflict = isConflicted(file);
-        return (
-          <div
-            className={`change-item ${selectedPath === file.path ? 'active' : ''} ${highlighted.has(file.path) ? 'row-selected' : ''}`}
-            key={file.path}
-            // The whole row opens the file, apart from its checkbox and conflict buttons.
+  const fileRows = useMemo(() => {
+    const selectableShown = shown.filter((file) => !isConflicted(file));
+    /** Actions that leave files out of their changes, shared by file and folder menus. */
+    const blockedBy = (chosen: FileChange[]) =>
+      (busy || !!snapshot.operation || chosen.some(isConflicted)) &&
+      'Wait for the current operation or resolve conflicts first.';
+    const fileRow = (file: FileChange, name: string, depth: number, parent: string | null) => {
+      const conflict = isConflicted(file);
+      return (
+        <div
+          className={`change-item ${selectedPath === file.path ? 'active' : ''} ${highlighted.has(file.path) ? 'row-selected' : ''}`}
+          key={file.path}
+          style={rows ? ({ '--depth': depth } as React.CSSProperties) : undefined}
+          // The whole row opens the file, apart from its checkbox and conflict buttons.
+          onClick={(event) => {
+            if (onRowControl(event.target)) return;
+            clickRow(file, event.shiftKey, event.ctrlKey || event.metaKey);
+            // The arrow keys carry on from the file, wherever its row was clicked.
+            event.currentTarget
+              .querySelector<HTMLElement>('.change-file')
+              ?.focus({ preventScroll: true });
+          }}
+          onDoubleClick={(event) => {
+            if (!onRowControl(event.target)) openRow(file);
+          }}
+          onContextMenu={(event) => {
+            const chosen = highlighted.has(file.path)
+              ? snapshot.files.filter((change) => highlighted.has(change.path))
+              : [file];
+            const paths = chosen.map((change) => change.path);
+            const multiple = paths.length > 1;
+            if (!highlighted.has(file.path)) {
+              setHighlighted(new Set(paths));
+              rowAnchor.current = file.path;
+            }
+            const disabled = blockedBy(chosen);
+            const copy = (text: string) =>
+              void navigator.clipboard
+                .writeText(text)
+                .catch(() => reportError('Could not copy the file path.'));
+            const external = (action: 'reveal' | 'editor' | 'open') =>
+              void api
+                .fileAction(snapshot.root, file.path, action)
+                .catch((error) => reportError(errorMessage(error)));
+            const externalDisabled = multiple
+              ? 'Choose one file to open.'
+              : inSandbox()
+                ? 'Available in the desktop app.'
+                : file.worktree === 'D' && 'This file has been deleted.';
+            const inFolder = file.path.includes('/');
+            const filename = file.path.split('/').pop() ?? '';
+            const extension =
+              filename.lastIndexOf('.') > 0 ? filename.slice(filename.lastIndexOf('.') + 1) : '';
+            const ignore = (action: string) => void mutateFiles({ action, paths });
+            const items: MenuItem[] = [
+              {
+                label: multiple ? `Discard changes in ${paths.length} files…` : 'Discard changes…',
+                danger: true,
+                disabled:
+                  disabled ||
+                  (chosen.some((change) => !!change.originalPath) &&
+                    'Discard renamed files explicitly.'),
+                onSelect: () =>
+                  confirmFiles(
+                    'Discard file changes?',
+                    `Discard all staged and unstaged changes to ${multiple ? `${paths.length} selected files` : displayPath(file.path)}? Your current versions, untracked files included, are moved to the ${trashName()} so you can recover them.`,
+                    { action: 'discard_file', paths },
+                  ),
+              },
+              {
+                label: multiple
+                  ? `Include ${paths.length} files in commit`
+                  : 'Include file in commit',
+                disabled,
+                onSelect: () => setMany(paths, true),
+              },
+              {
+                label: multiple
+                  ? `Exclude ${paths.length} files from commit`
+                  : 'Exclude file from commit',
+                disabled,
+                onSelect: () => setMany(paths, false),
+              },
+              'separator',
+              {
+                label: multiple
+                  ? 'Ignore selected files (add to .gitignore)'
+                  : 'Ignore file (add to .gitignore)',
+                disabled,
+                onSelect: () => ignore('ignore_file'),
+              },
+              {
+                label: 'Ignore folder (add to .gitignore)',
+                disabled:
+                  disabled ||
+                  (multiple && 'Choose one folder to ignore.') ||
+                  (!inFolder && 'This file is in the repository root.'),
+                onSelect: () => ignore('ignore_folder'),
+              },
+              {
+                label: extension
+                  ? `Ignore all .${extension} files (add to .gitignore)`
+                  : 'Ignore file extension',
+                disabled:
+                  disabled ||
+                  (multiple && 'Choose one extension to ignore.') ||
+                  (!extension && 'This file has no extension.'),
+                onSelect: () => ignore('ignore_extension'),
+              },
+              'separator',
+              {
+                label: multiple ? 'Copy selected file paths' : 'Copy file path',
+                onSelect: () =>
+                  copy(
+                    paths
+                      .map(
+                        (path) =>
+                          `${displayPath(snapshot.root).replace(/[\\/]$/, '')}/${displayPath(path)}`,
+                      )
+                      .join('\n'),
+                  ),
+              },
+              {
+                label: multiple ? 'Copy selected relative file paths' : 'Copy relative file path',
+                onSelect: () => copy(paths.map(displayPath).join('\n')),
+              },
+              'separator',
+              {
+                label: multiple ? `Stash ${paths.length} selected files…` : 'Stash file…',
+                disabled:
+                  (busy && 'Wait for the current action to finish.') ||
+                  (!!snapshot.operation && `Finish or abort the ${snapshot.operation} first.`),
+                onSelect: () => stashFiles?.(paths),
+              },
+              {
+                label: 'Show file history',
+                disabled:
+                  (multiple && 'Choose one file.') ||
+                  (file.index === '?' && 'New files have no history yet.'),
+                onSelect: () => showHistory?.(file.path),
+              },
+              {
+                label: 'Blame',
+                disabled:
+                  (multiple && 'Choose one file.') ||
+                  (file.index === '?' && 'New files have no history yet.') ||
+                  (file.worktree === 'D' && 'This file has been deleted.'),
+                onSelect: () => showBlame?.(file.path),
+              },
+              'separator',
+              {
+                label: 'Show in file manager',
+                disabled: externalDisabled,
+                onSelect: () => external('reveal'),
+              },
+              {
+                label: `Open in ${editorName}`,
+                disabled: externalDisabled,
+                onSelect: () => external('editor'),
+              },
+              {
+                label: 'Open with default program',
+                disabled: externalDisabled,
+                onSelect: () => external('open'),
+              },
+            ];
+            openMenu(event, `Actions for ${displayPath(file.path)}`, items);
+          }}
+        >
+          <input
+            type="checkbox"
+            aria-label={`Include ${displayPath(file.path)} in commit`}
+            ref={(element) => {
+              if (element) element.indeterminate = isPartial(file.path);
+            }}
+            data-tooltip={isPartial(file.path) ? 'Some changes selected' : undefined}
+            checked={!conflict && selected.has(file.path)}
+            disabled={busy || conflict}
             onClick={(event) => {
-              if (onRowControl(event.target)) return;
-              clickRow(file, event.shiftKey, event.ctrlKey || event.metaKey);
-              // The arrow keys carry on from the file, wherever its row was clicked.
-              event.currentTarget
-                .querySelector<HTMLElement>('.change-file')
-                ?.focus({ preventScroll: true });
+              const paths = event.shiftKey
+                ? fileRange(
+                    selectableShown.map((change) => change.path),
+                    checkboxAnchor.current,
+                    file.path,
+                  )
+                : [file.path];
+              setMany(paths, !selected.has(file.path));
+              if (!event.shiftKey) checkboxAnchor.current = file.path;
             }}
-            onDoubleClick={(event) => {
-              if (!onRowControl(event.target)) openRow(file);
-            }}
-            onContextMenu={(event) => {
-              const chosen = highlighted.has(file.path)
-                ? snapshot.files.filter((change) => highlighted.has(change.path))
-                : [file];
-              const paths = chosen.map((change) => change.path);
-              const multiple = paths.length > 1;
-              if (!highlighted.has(file.path)) {
-                setHighlighted(new Set(paths));
-                rowAnchor.current = file.path;
+            onChange={() => {}}
+          />
+          <button
+            className="change-file"
+            data-file={file.path}
+            data-tooltip={displayPath(
+              file.originalPath ? `${file.originalPath} → ${file.path}` : file.path,
+            )}
+            aria-pressed={highlighted.has(file.path)}
+            onKeyDown={(event) => {
+              // Alt with the arrows steps through changes and files.
+              if (event.altKey) return;
+              if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'a') {
+                event.preventDefault();
+                event.stopPropagation();
+                setHighlighted(new Set(shown.map((change) => change.path)));
+                return;
               }
-              const blocked = busy || !!snapshot.operation || chosen.some(isConflicted);
-              const disabled =
-                blocked && 'Wait for the current operation or resolve conflicts first.';
-              const copy = (text: string) =>
-                void navigator.clipboard
-                  .writeText(text)
-                  .catch(() => reportError('Could not copy the file path.'));
-              const external = (action: 'reveal' | 'editor' | 'open') =>
-                void api
-                  .fileAction(snapshot.root, file.path, action)
-                  .catch((error) => reportError(errorMessage(error)));
-              const externalDisabled = multiple
-                ? 'Choose one file to open.'
-                : inSandbox()
-                  ? 'Available in the desktop app.'
-                  : file.worktree === 'D' && 'This file has been deleted.';
-              const parent = file.path.includes('/')
-                ? file.path.slice(0, file.path.lastIndexOf('/'))
-                : '';
-              const filename = file.path.split('/').pop() ?? '';
-              const extension =
-                filename.lastIndexOf('.') > 0 ? filename.slice(filename.lastIndexOf('.') + 1) : '';
-              const ignore = (action: string) => void mutateFiles({ action, paths });
-              const items: MenuItem[] = [
-                {
-                  label: multiple
-                    ? `Discard changes in ${paths.length} files…`
-                    : 'Discard changes…',
-                  danger: true,
-                  disabled:
-                    disabled ||
-                    (chosen.some((change) => !!change.originalPath) &&
-                      'Discard renamed files explicitly.'),
-                  onSelect: () =>
-                    confirmFiles(
-                      'Discard file changes?',
-                      `Discard all staged and unstaged changes to ${multiple ? `${paths.length} selected files` : displayPath(file.path)}? Your current versions, untracked files included, are moved to the ${trashName()} so you can recover them.`,
-                      { action: 'discard_file', paths },
-                    ),
-                },
-                {
-                  label: multiple
-                    ? `Include ${paths.length} files in commit`
-                    : 'Include file in commit',
-                  disabled,
-                  onSelect: () => setMany(paths, true),
-                },
-                {
-                  label: multiple
-                    ? `Exclude ${paths.length} files from commit`
-                    : 'Exclude file from commit',
-                  disabled,
-                  onSelect: () => setMany(paths, false),
-                },
-                'separator',
-                {
-                  label: multiple
-                    ? 'Ignore selected files (add to .gitignore)'
-                    : 'Ignore file (add to .gitignore)',
-                  disabled,
-                  onSelect: () => ignore('ignore_file'),
-                },
-                {
-                  label: 'Ignore folder (add to .gitignore)',
-                  disabled:
-                    disabled ||
-                    (multiple && 'Choose one folder to ignore.') ||
-                    (!parent && 'This file is in the repository root.'),
-                  onSelect: () => ignore('ignore_folder'),
-                },
-                {
-                  label: extension
-                    ? `Ignore all .${extension} files (add to .gitignore)`
-                    : 'Ignore file extension',
-                  disabled:
-                    disabled ||
-                    (multiple && 'Choose one extension to ignore.') ||
-                    (!extension && 'This file has no extension.'),
-                  onSelect: () => ignore('ignore_extension'),
-                },
-                'separator',
-                {
-                  label: multiple ? 'Copy selected file paths' : 'Copy file path',
-                  onSelect: () =>
-                    copy(
-                      paths
-                        .map(
-                          (path) =>
-                            `${displayPath(snapshot.root).replace(/[\\/]$/, '')}/${displayPath(path)}`,
-                        )
-                        .join('\n'),
-                    ),
-                },
-                {
-                  label: multiple ? 'Copy selected relative file paths' : 'Copy relative file path',
-                  onSelect: () => copy(paths.map(displayPath).join('\n')),
-                },
-                'separator',
-                {
-                  label: multiple ? `Stash ${paths.length} selected files…` : 'Stash file…',
-                  disabled:
-                    (busy && 'Wait for the current action to finish.') ||
-                    (!!snapshot.operation && `Finish or abort the ${snapshot.operation} first.`),
-                  onSelect: () => stashFiles?.(paths),
-                },
-                {
-                  label: 'Show file history',
-                  disabled:
-                    (multiple && 'Choose one file.') ||
-                    (file.index === '?' && 'New files have no history yet.'),
-                  onSelect: () => showHistory?.(file.path),
-                },
-                {
-                  label: 'Blame',
-                  disabled:
-                    (multiple && 'Choose one file.') ||
-                    (file.index === '?' && 'New files have no history yet.') ||
-                    (file.worktree === 'D' && 'This file has been deleted.'),
-                  onSelect: () => showBlame?.(file.path),
-                },
-                'separator',
-                {
-                  label: 'Show in file manager',
-                  disabled: externalDisabled,
-                  onSelect: () => external('reveal'),
-                },
-                {
-                  label: `Open in ${editorName}`,
-                  disabled: externalDisabled,
-                  onSelect: () => external('editor'),
-                },
-                {
-                  label: 'Open with default program',
-                  disabled: externalDisabled,
-                  onSelect: () => external('open'),
-                },
-              ];
-              openMenu(event, `Actions for ${displayPath(file.path)}`, items);
+              // In folders, ← goes to the file's folder, as in a file tree.
+              if (rows && parent !== null && event.key === 'ArrowLeft') {
+                event.preventDefault();
+                focusFolder(event.currentTarget, parent);
+                return;
+              }
+              const current = shown.findIndex((change) => change.path === file.path);
+              const next =
+                event.key === 'Home'
+                  ? 0
+                  : event.key === 'End'
+                    ? shown.length - 1
+                    : event.key === 'ArrowUp'
+                      ? Math.max(0, current - 1)
+                      : event.key === 'ArrowDown'
+                        ? Math.min(shown.length - 1, current + 1)
+                        : -1;
+              if (next >= 0) {
+                event.preventDefault();
+                if (!rowAnchor.current) rowAnchor.current = file.path;
+                clickRow(shown[next], event.shiftKey, event.ctrlKey || event.metaKey);
+                event.currentTarget
+                  .closest('.changes-files')
+                  ?.querySelectorAll<HTMLButtonElement>('.change-file')
+                  [next]?.focus();
+              }
             }}
           >
-            <input
-              type="checkbox"
-              aria-label={`Include ${displayPath(file.path)} in commit`}
-              ref={(element) => {
-                if (element) element.indeterminate = isPartial(file.path);
-              }}
-              data-tooltip={isPartial(file.path) ? 'Some changes selected' : undefined}
-              checked={!conflict && selected.has(file.path)}
-              disabled={busy || conflict}
-              onClick={(event) => {
-                const paths = event.shiftKey
-                  ? fileRange(
-                      selectable.map((change) => change.path),
-                      checkboxAnchor.current,
-                      file.path,
-                    )
-                  : [file.path];
-                setMany(paths, !selected.has(file.path));
-                if (!event.shiftKey) checkboxAnchor.current = file.path;
-              }}
-              onChange={() => {}}
-            />
-            <button
-              className="change-file"
-              data-file={file.path}
-              data-tooltip={displayPath(
-                file.originalPath ? `${file.originalPath} → ${file.path}` : file.path,
-              )}
-              aria-pressed={highlighted.has(file.path)}
-              onKeyDown={(event) => {
-                // Alt with the arrows steps through changes and files.
-                if (event.altKey) return;
-                if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'a') {
-                  event.preventDefault();
-                  event.stopPropagation();
-                  setHighlighted(new Set(visible.map((change) => change.path)));
-                  return;
-                }
-                const current = visible.findIndex((change) => change.path === file.path);
-                const next =
-                  event.key === 'Home'
-                    ? 0
-                    : event.key === 'End'
-                      ? visible.length - 1
-                      : event.key === 'ArrowUp'
-                        ? Math.max(0, current - 1)
-                        : event.key === 'ArrowDown'
-                          ? Math.min(visible.length - 1, current + 1)
-                          : -1;
-                if (next >= 0) {
-                  event.preventDefault();
-                  if (!rowAnchor.current) rowAnchor.current = file.path;
-                  clickRow(visible[next], event.shiftKey, event.ctrlKey || event.metaKey);
-                  event.currentTarget
-                    .closest('.changes-files')
-                    ?.querySelectorAll<HTMLButtonElement>('.change-file')
-                    [next]?.focus();
-                }
-              }}
-            >
-              <FileIcon path={file.path} />
-              <span className="change-file-name">{displayPath(file.path)}</span>
-            </button>
-            <LineCounts additions={file.additions} deletions={file.deletions} />
-            {conflict && (
-              <>
-                <button
-                  data-tooltip="Open external merge tool"
-                  aria-label="Open external merge tool"
-                  disabled={busy}
-                  onClick={() => void mutateFiles({ action: 'mergetool', paths: [file.path] })}
-                >
-                  <Wrench size={13} />
-                </button>
-                <button
-                  data-tooltip="Mark resolved"
-                  aria-label="Mark resolved"
-                  disabled={busy}
-                  onClick={() => void mutateFiles({ action: 'stage', paths: [file.path] })}
-                >
-                  <Check size={13} />
-                </button>
-              </>
-            )}
-            <FileStatusIcon file={file} />
-          </div>
-        );
-      }),
-    [
-      visible,
-      selectable,
-      snapshot,
-      selected,
-      isPartial,
-      setMany,
-      highlighted,
-      selectedPath,
-      busy,
-      editorName,
-      openMenu,
-      mutateFiles,
-      confirmFiles,
-      reportError,
-      stashFiles,
-      showHistory,
-      showBlame,
-      openRow,
-      clickRow,
-    ],
-  );
+            <FileIcon path={file.path} />
+            <span className="change-file-name">{displayPath(name)}</span>
+          </button>
+          <LineCounts additions={file.additions} deletions={file.deletions} />
+          {conflict && (
+            <>
+              <button
+                data-tooltip="Open external merge tool"
+                aria-label="Open external merge tool"
+                disabled={busy}
+                onClick={() => void mutateFiles({ action: 'mergetool', paths: [file.path] })}
+              >
+                <Wrench size={13} />
+              </button>
+              <button
+                data-tooltip="Mark resolved"
+                aria-label="Mark resolved"
+                disabled={busy}
+                onClick={() => void mutateFiles({ action: 'stage', paths: [file.path] })}
+              >
+                <Check size={13} />
+              </button>
+            </>
+          )}
+          <FileStatusIcon file={file} />
+        </div>
+      );
+    };
+    const folderRow = (folder: FolderRow<FileChange>) => {
+      const where = displayPath(folder.path);
+      const choosable = folder.files.filter((file) => !isConflicted(file));
+      const all = choosable.length > 0 && choosable.every((file) => selected.has(file.path));
+      const some = choosable.some((file) => selected.has(file.path));
+      const mixed = (some && !all) || choosable.some((file) => isPartial(file.path));
+      const paths = folder.files.map((file) => file.path);
+      const count = `${paths.length} ${paths.length === 1 ? 'file' : 'files'}`;
+      const disabled = blockedBy(folder.files);
+      return (
+        <div
+          className="change-item change-folder"
+          key={`folder ${folder.path}`}
+          style={{ '--depth': folder.depth } as React.CSSProperties}
+          // Like a file's row, the whole row opens and closes the folder.
+          onClick={(event) => {
+            if (onRowControl(event.target)) return;
+            toggleFolder(folder.path);
+            event.currentTarget
+              .querySelector<HTMLElement>('.folder-twist')
+              ?.focus({ preventScroll: true });
+          }}
+          onContextMenu={(event) =>
+            openMenu(event, `Actions for ${where}`, [
+              {
+                label: `Include ${count} in commit`,
+                disabled,
+                onSelect: () => setMany(paths, true),
+              },
+              {
+                label: `Exclude ${count} from commit`,
+                disabled,
+                onSelect: () => setMany(paths, false),
+              },
+              'separator',
+              {
+                label: `Discard changes in ${count}…`,
+                danger: true,
+                disabled:
+                  disabled ||
+                  (folder.files.some((change) => !!change.originalPath) &&
+                    'Discard renamed files explicitly.'),
+                onSelect: () =>
+                  confirmFiles(
+                    'Discard file changes?',
+                    `Discard all staged and unstaged changes to ${count} in ${where}? Your current versions, untracked files included, are moved to the ${trashName()} so you can recover them.`,
+                    { action: 'discard_file', paths },
+                  ),
+              },
+              {
+                label: `Stash ${count}…`,
+                disabled:
+                  (busy && 'Wait for the current action to finish.') ||
+                  (!!snapshot.operation && `Finish or abort the ${snapshot.operation} first.`),
+                onSelect: () => stashFiles?.(paths),
+              },
+              'separator',
+              {
+                label: 'Copy folder path',
+                onSelect: () =>
+                  void navigator.clipboard
+                    .writeText(where)
+                    .catch(() => reportError('Could not copy the folder path.')),
+              },
+            ])
+          }
+        >
+          <button
+            className="folder-twist"
+            data-folder={folder.path}
+            aria-expanded={folder.open}
+            aria-label={`${where}, ${count}`}
+            onClick={() => toggleFolder(folder.path)}
+            // As in a file tree: → opens a folder, then goes into it; ← closes it,
+            // then goes out to the folder around it.
+            onKeyDown={(event) => {
+              if (event.altKey) return;
+              const { key, currentTarget } = event;
+              if (key === 'ArrowDown' || key === 'ArrowUp')
+                focusRow(currentTarget, key === 'ArrowDown' ? 1 : -1);
+              else if (key === 'ArrowRight')
+                if (folder.open) focusRow(currentTarget, 1);
+                else toggleFolder(folder.path, true);
+              else if (key === 'ArrowLeft')
+                if (folder.open) toggleFolder(folder.path, false);
+                else if (folder.parent !== null) focusFolder(currentTarget, folder.parent);
+                else return;
+              else return;
+              event.preventDefault();
+            }}
+          >
+            <ChevronRight size={13} aria-hidden="true" />
+          </button>
+          <input
+            type="checkbox"
+            aria-label={`Include every file in ${where} in commit`}
+            ref={(element) => {
+              if (element) element.indeterminate = mixed;
+            }}
+            checked={all}
+            disabled={busy || !choosable.length}
+            onChange={() =>
+              setMany(
+                choosable.map((file) => file.path),
+                !all,
+              )
+            }
+          />
+          {folder.open ? (
+            <FolderOpen className="folder-icon" size={15} aria-hidden="true" />
+          ) : (
+            <Folder className="folder-icon" size={15} aria-hidden="true" />
+          )}
+          <span className="change-folder-name" data-tooltip={where}>
+            {displayPath(folder.name)}
+          </span>
+          <LineCounts {...totalLines(folder.files)} />
+          <span className="change-status" aria-hidden="true" />
+        </div>
+      );
+    };
+    return rows
+      ? rows.map((row) =>
+          row.kind === 'file' ? fileRow(row.file, row.name, row.depth, row.parent) : folderRow(row),
+        )
+      : visible.map((file) => fileRow(file, file.path, 0, null));
+  }, [
+    rows,
+    shown,
+    visible,
+    snapshot,
+    selected,
+    isPartial,
+    setMany,
+    highlighted,
+    selectedPath,
+    busy,
+    editorName,
+    openMenu,
+    mutateFiles,
+    confirmFiles,
+    reportError,
+    stashFiles,
+    showHistory,
+    showBlame,
+    openRow,
+    clickRow,
+    toggleFolder,
+  ]);
 
   return (
     <div className="changes-panel">
@@ -554,6 +742,24 @@ ${description.trimEnd()}`
             onChange={(event) => setFilter(event.target.value)}
           />
         </label>
+        <div className="layout-switch" role="group" aria-label="Show changed files">
+          <button
+            aria-label="As a list"
+            data-tooltip="Show as a list"
+            aria-pressed={!inFolders}
+            onClick={() => chooseLayout('list')}
+          >
+            <List size={14} />
+          </button>
+          <button
+            aria-label="In folders"
+            data-tooltip="Show in folders"
+            aria-pressed={inFolders}
+            onClick={() => chooseLayout('tree')}
+          >
+            <FolderTree size={14} />
+          </button>
+        </div>
       </div>
       <label
         className="changes-select-all"
@@ -662,7 +868,9 @@ ${description.trimEnd()}`
           )}
         </div>
       )}
-      <div className={`changes-files checklist${waking ? ' waking' : ''}`}>
+      <div
+        className={`changes-files checklist${inFolders ? ' changes-tree' : ''}${waking ? ' waking' : ''}`}
+      >
         {waking && (
           <div className="changes-clean" aria-hidden="true">
             <SleepingKitten mood="waking" />

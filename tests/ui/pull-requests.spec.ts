@@ -133,6 +133,64 @@ for (const [pull, reason] of [
   });
 }
 
+test('turns auto-merge on and off when reviews or checks are still missing', async ({ page }) => {
+  const detail = await openDetail(page, {
+    pull: { mergeable_state: 'blocked' },
+    allowAutoMerge: true,
+  });
+  await expect(detail.locator('.pr-blocker')).toContainText('Required reviews or checks');
+  await expect(detail.getByRole('button', { name: 'Merge pull request' })).toHaveCount(0);
+  await detail.getByRole('button', { name: 'Merge when ready' }).click();
+  await expect(toast(page, 'GitHub will merge this once reviews and checks pass')).toBeVisible();
+
+  const auto = detail.getByRole('group', { name: 'Auto-merge' });
+  await expect(auto).toContainText('Auto-merge is on (Squash and merge)');
+  await expect(detail.getByRole('button', { name: 'Merge when ready' })).toHaveCount(0);
+  await auto.getByRole('button', { name: 'Turn off auto-merge' }).click();
+  await expect(toast(page, 'Turned off auto-merge')).toBeVisible();
+  await expect(detail.getByRole('button', { name: 'Merge when ready' })).toBeVisible();
+  expect((await writes(page)).map((write: any) => write.request)).toEqual([
+    { action: 'auto_merge', number: 7, enable: true, method: 'squash', sha: 'c'.repeat(40) },
+    { action: 'auto_merge', number: 7, enable: false },
+  ]);
+});
+
+test('offers no auto-merge where the repository does not allow it', async ({ page }) => {
+  const detail = await openDetail(page, { pull: { mergeable_state: 'blocked' } });
+  await expect(detail.locator('.pr-blocker')).toBeVisible();
+  await expect(detail.getByRole('button', { name: 'Merge when ready' })).toHaveCount(0);
+});
+
+test('marks files viewed, folds them and counts them', async ({ page }) => {
+  const detail = await openDetail(page);
+  const file = 'src/components/FlightBoard.tsx';
+  await expect(detail.locator('.pr-viewed-count')).toHaveText('0 of 1 viewed');
+  await detail.getByRole('button', { name: new RegExp(file) }).click();
+  await expect(detail.locator('.patch-view')).toBeVisible();
+
+  await detail.getByRole('checkbox', { name: `Viewed ${file}` }).check();
+  await expect(detail.locator('.pr-viewed-count')).toHaveText('1 of 1 viewed');
+  await expect(detail.locator('.patch-view')).toHaveCount(0);
+  await detail.getByRole('checkbox', { name: `Viewed ${file}` }).uncheck();
+  await expect(detail.locator('.pr-viewed-count')).toHaveText('0 of 1 viewed');
+  expect((await writes(page)).map((write: any) => write.request)).toEqual([
+    { action: 'viewed', number: 7, path: file, viewed: true },
+    { action: 'viewed', number: 7, path: file, viewed: false },
+  ]);
+});
+
+test('says when a viewed file changed and undoes a mark GitHub refuses', async ({ page }) => {
+  const file = 'src/components/FlightBoard.tsx';
+  const detail = await openDetail(page, {
+    viewed: { viewed: [], dismissed: [file], complete: true },
+  });
+  await expect(detail.locator('.pr-file-changed')).toHaveText('Changed');
+  await page.evaluate(() => Object.assign((window as any).__gitkittenTest, { failViewed: true }));
+  await detail.getByRole('checkbox', { name: `Viewed ${file}` }).click();
+  await expect(page.getByRole('alert')).toContainText('Viewed marks are unavailable');
+  await expect(detail.getByRole('checkbox', { name: `Viewed ${file}` })).not.toBeChecked();
+});
+
 test('shows who reviewed and the whole conversation', async ({ page }) => {
   const at = (index: number) => new Date(Date.UTC(2026, 10, 1) + index * 60_000).toISOString();
   const detail = await openDetail(page, {

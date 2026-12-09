@@ -51,3 +51,60 @@ test('keyboard range selection and select-all respect the visible file list', as
   await page.locator('.change-file').click({ modifiers: ['Meta'] });
   await expect(page.locator('.change-item.row-selected')).toHaveCount(0);
 });
+
+test('changed files show in folders that choose, open and close together', async ({ page }) => {
+  await openWorkspace(page);
+  await page.getByRole('button', { name: 'In folders', exact: true }).click();
+  const folders = page.locator('.change-folder');
+  const fileBoxes = page.locator('.change-item:not(.change-folder) > input[type=checkbox]');
+  await expect(folders.locator('.change-folder-name')).toHaveText([
+    'src',
+    'components',
+    'hooks',
+    'styles',
+  ]);
+  await expect(page.locator('.change-file-name')).toHaveText([
+    'FlightBoard.tsx',
+    'useDepartures.ts',
+    'terminal.css',
+    'README.md',
+  ]);
+  await page.screenshot({ path: 'test-results/changes-in-folders.png' });
+
+  // A folder's checkbox chooses every file under it, and shows when only some are chosen.
+  const src = page.getByRole('checkbox', { name: 'Include every file in src in commit' });
+  await src.click();
+  await expect(fileBoxes.and(page.locator(':checked'))).toHaveCount(1);
+  await page
+    .getByRole('checkbox', { name: 'Include src/hooks/useDepartures.ts in commit' })
+    .click();
+  await expect(src).not.toBeChecked();
+  expect(await src.evaluate((box) => (box as HTMLInputElement).indeterminate)).toBe(true);
+  expect(await page.evaluate(() => (window as any).__gitkittenTest.mutations)).toEqual([]);
+
+  // Arrow keys close and open folders, and ← goes from a file to its folder.
+  await page.locator('.change-file').nth(1).focus();
+  await page.keyboard.press('ArrowLeft');
+  const hooks = page.getByRole('button', { name: 'src/hooks, 1 file', exact: true });
+  await expect(hooks).toBeFocused();
+  await page.keyboard.press('ArrowLeft');
+  await expect(hooks).toHaveAttribute('aria-expanded', 'false');
+  await expect(page.locator('.change-file')).toHaveCount(3);
+  await page.keyboard.press('ArrowRight');
+  await expect(page.locator('.change-file')).toHaveCount(4);
+  await page.getByRole('button', { name: 'src, 3 files', exact: true }).click();
+  await expect(page.locator('.change-file-name')).toHaveText(['README.md']);
+
+  // Filtering opens the folders holding a match.
+  await page.getByRole('textbox', { name: 'Filter changed files' }).fill('terminal');
+  await expect(page.locator('.change-file-name')).toHaveText(['terminal.css']);
+
+  // The layout is remembered on this device.
+  const layout = () => page.evaluate(() => localStorage.getItem('gitkitten.changes-layout'));
+  expect(await layout()).toBe('tree');
+  await page.getByRole('button', { name: 'As a list', exact: true }).click();
+  expect(await layout()).toBe('list');
+  await expect(page.locator('.change-folder')).toHaveCount(0);
+  // The filter is still on, and the list shows whole paths again.
+  await expect(page.locator('.change-file-name')).toHaveText(['src/styles/terminal.css']);
+});

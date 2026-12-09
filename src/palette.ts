@@ -20,6 +20,10 @@ export const paletteActions: Partial<Record<MenuAction, PaletteAction>> = {
   rename_branch: { label: 'Rename current branch…' },
   merge: { label: 'Merge into current branch…' },
   cleanup_branches: { label: 'Clean up branches…', words: 'delete merged stale prune old' },
+  recover_commits: {
+    label: 'Recover lost commits…',
+    words: 'reflog restore undo reset deleted branch orphan dangling',
+  },
   stash: { label: 'Stash all changes…', words: 'shelve save' },
   create_pull: { label: 'Create pull request…', words: 'pr open new' },
   undo: { label: 'Undo last operation…', shortcut: 'undo', words: 'revert back' },

@@ -553,3 +553,42 @@ test('background fetches show a project with commits to pull', async ({ page }) 
   await expect(sync.getByRole('img', { name: '2 commits to pull' })).toBeVisible();
   expect(errors).toEqual([]);
 });
+
+test('brings back a commit that an undo left behind', async ({ page }) => {
+  await openSample(page);
+  const header = page.locator('.changes-select-all');
+  const discardAll = async () => {
+    await header.click({ button: 'right' });
+    await page.getByRole('menuitem', { name: 'Discard all changes…' }).click();
+    await page.getByRole('button', { name: 'Confirm' }).click();
+    await expect(page.getByText('No local changes.')).toBeVisible();
+  };
+  await discardAll();
+  await page
+    .getByRole('group', { name: 'Last commit' })
+    .getByRole('button', { name: 'Undo' })
+    .click();
+  await expect(toast(page, 'Undid the commit.')).toBeVisible();
+  await discardAll();
+  await expect(page.getByRole('button', { name: /Add an arrivals board/ })).toHaveCount(0);
+
+  await page.getByRole('tab', { name: 'Repository', exact: true }).click();
+  await page.getByRole('button', { name: 'Recover lost commits…' }).click();
+  const dialog = page.getByRole('dialog', { name: 'Recover lost commits' });
+  await expect(dialog.locator('.recover-list > li')).toHaveCount(1);
+  await expect(dialog).toContainText('Add an arrivals board');
+  await expect(dialog).toContainText('Last on main');
+  await dialog.screenshot({ path: 'test-results/recover-lost-commits.png' });
+  await dialog.getByRole('button', { name: /^Create branch at / }).click();
+  await page.getByRole('dialog').getByRole('textbox').fill('recovered/arrivals');
+  await page.getByRole('button', { name: 'Continue' }).click();
+  await expect(page.getByLabel('Current branch', { exact: true })).toContainText(
+    'recovered/arrivals',
+  );
+  await expect(page.getByRole('button', { name: /Add an arrivals board/ })).toBeVisible();
+
+  // It is on a branch again, so it is no longer lost.
+  await page.getByRole('tab', { name: 'Repository', exact: true }).click();
+  await page.getByRole('button', { name: 'Recover lost commits…' }).click();
+  await expect(dialog).toContainText('No lost commits.');
+});

@@ -203,3 +203,46 @@ test('pushes a new tag with the branch, like GitHub Desktop', async ({ page }) =
   await expect(toast(page, 'Pushed to remote with tag v0.9.0.')).toBeVisible();
   await expect(sync).toContainText('Fetch origin');
 });
+
+test('compares two commits, a tag and a commit with the working files', async ({ page }) => {
+  const errors = await openSample(page);
+  const summary = page.locator('.compare-summary');
+  const files = page.getByRole('region', { name: 'Compared files' });
+
+  // A commit against the working files counts edits not yet committed.
+  await page
+    .getByRole('button', { name: /Keep gate assignments in sync/ })
+    .click({ button: 'right' });
+  await page.getByRole('menuitem', { name: 'Compare with working files' }).click();
+  await expect(page.getByRole('heading', { name: 'Compare changes' })).toBeVisible();
+  await expect(summary).toContainText(
+    /Your working files compared with [0-9a-f]{7}, \d+ commits later/,
+  );
+  await expect(page.getByRole('button', { name: 'Swap sides' })).toHaveCount(0);
+  await files.getByRole('button').first().click();
+  await expect(page.getByRole('region', { name: 'File diff' })).toBeVisible();
+  await page.getByRole('button', { name: 'Close comparison' }).click();
+
+  // Two picked commits, from the older to the newer.
+  await page.getByRole('button', { name: /Start the airport simulator/ }).click();
+  await page
+    .getByRole('button', { name: /Keep gate assignments in sync/ })
+    .click({ modifiers: ['Control'] });
+  await page
+    .getByRole('button', { name: /Keep gate assignments in sync/ })
+    .click({ button: 'right' });
+  await page.getByRole('menuitem', { name: 'Compare 2 commits' }).click();
+  await expect(page.locator('.compare-refs')).toContainText(/[0-9a-f]{7}since[0-9a-f]{7}/);
+  await expect(summary).toContainText(/has 2 commits that [0-9a-f]{7} does not/);
+  await page.getByRole('button', { name: 'Swap sides' }).click();
+  await expect(summary).toContainText(/is 2 commits behind it/);
+
+  // A tag shows what the branch changed since it.
+  await page.getByRole('tab', { name: 'Repository', exact: true }).click();
+  await page.locator('.branch-row', { hasText: 'v0.8.0' }).first().click({ button: 'right' });
+  await page.getByRole('menuitem', { name: 'Compare with main' }).click();
+  await expect(page.locator('.compare-refs')).toContainText('mainsincev0.8.0');
+  await expect(summary).toContainText('main has');
+  await page.screenshot({ path: 'test-results/compare-tag.png' });
+  expect(errors).toEqual([]);
+});

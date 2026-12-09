@@ -8,6 +8,7 @@ import { isTyping, matchesShortcut, shortcutsBlocked, type shortcuts } from './s
 import { paletteActions, type PaletteItem } from './palette';
 import { CommandPalette } from './components/CommandPalette';
 import { CleanupDialog } from './components/CleanupDialog';
+import { RecoverDialog } from './components/RecoverDialog';
 import { FolderDrop } from './components/FolderDrop';
 import { CodeDisplayContext, codeDisplay } from './codeDisplay';
 import {
@@ -129,6 +130,7 @@ import {
   shortRef,
   type Appearance,
   type Commit,
+  type ComparisonTarget,
   type CommitDetails,
   type Diff,
   type Environment,
@@ -172,8 +174,18 @@ export default function App() {
   const [appearancePreview, setAppearancePreview] = useState<Appearance | null>(null);
   const appearance = appearancePreview ?? environment.settings;
   useAppearance(appearance);
-  const { codeSize, wrapLines } = appearance;
-  const code = useMemo(() => codeDisplay({ codeSize, wrapLines }), [codeSize, wrapLines]);
+  const { codeSize, wrapLines, splitDiff } = appearance;
+  const code = useMemo(
+    () =>
+      codeDisplay({ codeSize, wrapLines, splitDiff }, (split) =>
+        // Display choices save on their own, apart from unsaved Git settings.
+        settingsStore.current!.update({ splitDiff: split }).catch((error) => {
+          reportError(`Could not save the diff layout: ${errorMessage(error)}`);
+          throw error;
+        }),
+      ),
+    [codeSize, wrapLines, splitDiff],
+  );
   const [environmentLoaded, setEnvironmentLoaded] = useState(false);
   const toast = useToast();
   const menus = useContextMenu();
@@ -270,10 +282,11 @@ export default function App() {
   // Bumped to open the GitHub panel's new pull request form.
   const [pullRequestForm, setPullRequestForm] = useState(0);
   const [linkedOpen, setLinkedOpen] = useState(false);
-  const [comparing, setComparing] = useState<{ base: string; head: string } | null>(null);
+  const [comparing, setComparing] = useState<ComparisonTarget | null>(null);
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [cleaning, setCleaning] = useState(false);
+  const [recovering, setRecovering] = useState(false);
   // A listed repository whose folder could not be found.
   const [missing, setMissing] = useState<string | null>(null);
   const pins = usePins();
@@ -961,12 +974,12 @@ export default function App() {
       if (snapshot) setRewriting(rewriteRange(commit, snapshot, commits));
     },
     createPullRequest: () => startPullRequest(),
-    compare: (base, head) => {
+    compare: (base, head, direct) => {
       setSelected(null);
       setFile(null);
       setGithubVisible(false);
       setSidebarTab('changes');
-      setComparing({ base, head });
+      setComparing({ base, head, direct });
     },
     undoCommit: (commit) =>
       void (async () => {
@@ -1244,6 +1257,7 @@ export default function App() {
     (ref) => ref.current && ref.name.startsWith('refs/heads/'),
   );
   const cleanUpBranches = idle && !snapshot.operation && (() => setCleaning(true));
+  const recoverCommits = !!snapshot && (() => setRecovering(true));
   /** What the command palette offers, from the state when it is open. */
   function paletteItems(): PaletteItem[] {
     const actions = availableActions().flatMap((action): PaletteItem[] => {
@@ -1291,6 +1305,7 @@ export default function App() {
   useMenuActions({
     palette: () => setPaletteOpen(true),
     cleanup_branches: cleanUpBranches,
+    recover_commits: recoverCommits,
     settings: () => setDialog({ kind: 'settings' }),
     new_repository: initializeRepository,
     open: chooseRepository,
@@ -1682,6 +1697,7 @@ export default function App() {
                         onLinked={() => setLinkedOpen(true)}
                         onApplyPatch={() => setPatching(true)}
                         onCleanup={() => setCleaning(true)}
+                        onRecover={() => setRecovering(true)}
                       />
                     </div>
                     <div
@@ -1773,15 +1789,21 @@ export default function App() {
                         />
                       ) : comparing ? (
                         <CompareView
-                          key={`${comparing.base}..${comparing.head}`}
+                          key={`${comparing.base}..${comparing.head ?? ''} ${!!comparing.direct}`}
                           path={repo.path}
                           base={comparing.base}
                           head={comparing.head}
+                          direct={comparing.direct}
                           selectedPath={file?.source === 'compare' ? file.file.path : undefined}
                           onFile={setFile}
                           onCommit={setSelected}
                           onSwap={() =>
-                            setComparing({ base: comparing.head, head: comparing.base })
+                            comparing.head !== null &&
+                            setComparing({
+                              ...comparing,
+                              base: comparing.head,
+                              head: comparing.base,
+                            })
                           }
                           onClose={() => {
                             setComparing(null);
@@ -2340,6 +2362,36 @@ export default function App() {
               onClose={closeDialog}
               onSubmit={submitDialog}
               onValue={setDialogValue}
+            />
+          )}
+          {recovering && snapshot && (
+            <RecoverDialog
+              path={repo.path}
+              busy={!!repo.busy || !!snapshot.operation}
+              onBranch={(commit) => {
+                setRecovering(false);
+                input(
+                  'branch_create',
+                  `Create branch at ${commit.oid.slice(0, 7)}`,
+                  'recovered-work',
+                  commit.oid,
+                );
+              }}
+              onCherryPick={(commit) => {
+                setRecovering(false);
+                confirm(
+                  'Cherry-pick lost commit?',
+                  `Apply ${commit.oid.slice(0, 7)} (${commit.subject}) as a new commit on ${snapshot.branch}? If it conflicts, resolve the files and continue, or abort.`,
+                  { action: 'cherry_pick', value: commit.oid },
+                );
+              }}
+              onCopy={(oid) =>
+                void navigator.clipboard
+                  .writeText(oid)
+                  .then(() => toast.success('Copied the commit SHA.'))
+                  .catch(() => reportError('Could not copy to the clipboard.'))
+              }
+              onClose={() => setRecovering(false)}
             />
           )}
           {cleaning && snapshot && (

@@ -12,6 +12,7 @@ mod image_preview;
 mod open_requests;
 mod paths;
 mod quitting;
+mod recovery;
 mod repository_watch;
 mod selected_commit;
 mod starter;
@@ -54,6 +55,9 @@ pub struct Settings {
     code_size: Option<u8>,
     #[serde(default)]
     wrap_lines: bool,
+    /// Whether diffs show the old and new versions side by side.
+    #[serde(default)]
+    split_diff: bool,
     /// Which editor "Open in editor" uses: a known editor or a chosen program.
     #[serde(default = "default_editor")]
     editor: String,
@@ -208,6 +212,15 @@ async fn stale_branches(
 ) -> Result<branch_cleanup::StaleBranches> {
     let git = state.git.clone();
     blocking(move || git.stale_branches(&path)).await
+}
+/// Commits the reflog remembers that no branch, tag or remote reaches.
+#[tauri::command]
+async fn lost_commits(
+    state: State<'_, AppState>,
+    path: String,
+) -> Result<Vec<recovery::LostCommit>> {
+    let git = state.git.clone();
+    blocking(move || git.lost_commits(&path)).await
 }
 #[tauri::command]
 async fn merge_preflight(
@@ -389,10 +402,11 @@ async fn compare(
     state: State<'_, AppState>,
     path: String,
     base: String,
-    head: String,
+    head: Option<String>,
+    direct: Option<bool>,
 ) -> Result<git::Comparison> {
     let git = state.git.clone();
-    blocking(move || git.compare(&path, &base, &head)).await
+    blocking(move || git.compare(&path, &base, head.as_deref(), direct.unwrap_or(false))).await
 }
 #[tauri::command]
 async fn linked(state: State<'_, AppState>, path: String) -> Result<git::Linked> {
@@ -706,6 +720,16 @@ async fn github_pull(
     request: github::PullAction,
 ) -> Result<Value> {
     state.github.write(&owner, &repo, request).await
+}
+/// Which files of a pull request the signed-in person marked as viewed.
+#[tauri::command]
+async fn github_viewed_files(
+    state: State<'_, AppState>,
+    owner: String,
+    repo: String,
+    number: u32,
+) -> Result<Value> {
+    state.github.viewed_files(&owner, &repo, number).await
 }
 #[tauri::command]
 async fn github_issue(
@@ -1081,6 +1105,7 @@ pub fn run() {
             merge_count,
             merge_preflight,
             stale_branches,
+            lost_commits,
             github_branch_policy,
             github_branch_pull,
             blame,
@@ -1108,6 +1133,7 @@ pub fn run() {
             github_sign_out,
             github_get,
             github_pull,
+            github_viewed_files,
             github_issue,
             github_comment,
             github_talk,
@@ -1162,7 +1188,7 @@ mod appearance_tests {
         assert_eq!(settings.theme, ThemeMode::System);
         assert_eq!(settings.accent_color, default_accent());
         assert_eq!(settings.reduced_motion, None);
-        assert!(settings.code_size.is_none() && !settings.wrap_lines);
+        assert!(settings.code_size.is_none() && !settings.wrap_lines && !settings.split_diff);
         assert_eq!(settings.recent_repositories, vec!["/repo"]);
         assert!(settings.notifications && settings.notify_reviews);
         assert!(settings.notify_checks && settings.notify_actions);
@@ -1184,7 +1210,7 @@ mod appearance_tests {
     #[test]
     fn appearance_round_trips_and_validates_accent() {
         let settings: Settings = serde_json::from_str(
-            r##"{"theme":"light","accentColor":"#ABCDEF","reducedMotion":false,"codeSize":13,"wrapLines":true}"##,
+            r##"{"theme":"light","accentColor":"#ABCDEF","reducedMotion":false,"codeSize":13,"wrapLines":true,"splitDiff":true}"##,
         )
         .unwrap();
         let json = serde_json::to_value(&settings).unwrap();
@@ -1192,6 +1218,7 @@ mod appearance_tests {
         assert_eq!(json["reducedMotion"], false);
         assert_eq!(json["codeSize"], 13);
         assert_eq!(json["wrapLines"], true);
+        assert_eq!(json["splitDiff"], true);
         assert_eq!(normalize_accent(&settings.accent_color), "#abcdef");
         assert_eq!(normalize_accent("invalid"), default_accent());
         assert_eq!(normalize_accent("#é1234"), default_accent());

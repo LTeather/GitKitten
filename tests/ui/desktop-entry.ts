@@ -2,7 +2,14 @@
 import { mockIPC } from '@tauri-apps/api/mocks';
 import { emit } from '@tauri-apps/api/event';
 import { demoCommits, demoSnapshot } from '../../src/demo';
-import type { Commit, Mutation, Reference, Settings, StaleBranches } from '../../src/types';
+import type {
+  Commit,
+  Mutation,
+  Reference,
+  Settings,
+  StaleBranches,
+  LostCommit,
+} from '../../src/types';
 
 const previewSource = `import React from 'react';
 interface Props { title: string }
@@ -169,6 +176,7 @@ const state = {
   /** A plain pull fails because of local changes. */
   blockedPull: false,
   staleBranches: { base: 'main', branches: [] } as StaleBranches,
+  lostCommits: [] as LostCommit[],
   dragFiles: (event: 'enter' | 'leave' | 'drop', paths: string[]) =>
     emit(`tauri://drag-${event}`, { paths, position: { x: 0, y: 0 } }),
   emitQuit: (running: string[]) => emit('quit-blocked', running),
@@ -181,6 +189,10 @@ const state = {
   lineComments: [] as unknown[],
   discussion: [] as unknown[],
   pullFiles: null as unknown[] | null,
+  /** Files marked viewed on the pull request, and those changed since. */
+  viewed: { viewed: [] as string[], dismissed: [] as string[], complete: true },
+  allowAutoMerge: false,
+  failViewed: false,
   failedResource: '',
   stashRemoved: false,
   stashDiffDelay: 0,
@@ -494,6 +506,8 @@ mockIPC(
         return;
       case 'stale_branches':
         return state.staleBranches;
+      case 'lost_commits':
+        return state.lostCommits;
       case 'mutate':
         state.mutations.push(args.request as Mutation);
         await state.mutateHold;
@@ -639,6 +653,7 @@ mockIPC(
             allow_merge_commit: false,
             allow_squash_merge: true,
             allow_rebase_merge: false,
+            allow_auto_merge: state.allowAutoMerge,
           };
         if (args.resource === 'pull')
           return {
@@ -856,6 +871,8 @@ mockIPC(
         return null;
       case 'github_job_log':
         return state.jobLog;
+      case 'github_viewed_files':
+        return structuredClone(state.viewed);
       case 'github_pull': {
         const request = args.request as Record<string, unknown>;
         state.pullWrites.push({
@@ -870,6 +887,20 @@ mockIPC(
         if (request.action === 'close') state.pull = { ...state.pull, state: 'closed' };
         if (request.action === 'reopen') state.pull = { ...state.pull, state: 'open' };
         if (request.action === 'draft') state.pull = { ...state.pull, draft: request.draft };
+        if (request.action === 'auto_merge')
+          state.pull = {
+            ...state.pull,
+            auto_merge: request.enable ? { merge_method: request.method } : null,
+          };
+        if (request.action === 'viewed' && state.failViewed)
+          throw { code: 'github_access', message: 'Viewed marks are unavailable.' };
+        if (request.action === 'viewed') {
+          const others = state.viewed.viewed.filter((path) => path !== request.path);
+          state.viewed = {
+            ...state.viewed,
+            viewed: request.viewed ? [...others, request.path as string] : others,
+          };
+        }
         if (request.action === 'reviewer')
           state.pull = {
             ...state.pull,

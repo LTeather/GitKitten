@@ -18,6 +18,7 @@ import {
   FolderGit2,
   FolderTree,
   FileDiff,
+  LifeBuoy,
   Github,
   Trash2,
 } from 'lucide-react';
@@ -39,6 +40,8 @@ interface Props {
   onRemotes?: () => void;
   onLinked?: () => void;
   onApplyPatch?: () => void;
+  /** Find commits no branch has any more, as after a reset. */
+  onRecover?: () => void;
   /** Choose merged and abandoned local branches to delete. */
   onCleanup?: () => void;
 }
@@ -108,6 +111,7 @@ export function Sidebar({
   onRemotes,
   onLinked,
   onApplyPatch,
+  onRecover,
   onCleanup,
 }: Props) {
   const pins = usePins().branches[snapshot.root] ?? [];
@@ -205,6 +209,12 @@ export function Sidebar({
         <button className="nav-item" onClick={onApplyPatch}>
           <FileDiff size={16} />
           Apply patch…
+        </button>
+      )}
+      {onRecover && (
+        <button className="nav-item" onClick={onRecover}>
+          <LifeBuoy size={16} />
+          Recover lost commits…
         </button>
       )}
       <Section

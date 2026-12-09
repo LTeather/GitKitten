@@ -22,6 +22,7 @@ export function normalizeAppearance(value: Partial<Appearance>): Appearance {
     reducedMotion: typeof value.reducedMotion === 'boolean' ? value.reducedMotion : undefined,
     codeSize: codeSizes.some(([size]) => size === value.codeSize) ? value.codeSize : undefined,
     wrapLines: value.wrapLines === true,
+    splitDiff: value.splitDiff === true,
   };
 }
 export function luminance(hex: string) {

@@ -9,9 +9,12 @@ import { displayPath } from '../paths';
 
 interface Props {
   path: string;
-  /** The branch changes would go into, and the branch being compared. */
+  /** The branch changes would go into, and the branch being compared; no head means
+   * the working files. */
   base: string;
-  head: string;
+  head: string | null;
+  /** Compare from `base` itself rather than the merge base, as for commits or tags. */
+  direct?: boolean;
   selectedPath?: string;
   onFile: (file: FileSelection) => void;
   onCommit: (oid: string) => void;
@@ -19,11 +22,18 @@ interface Props {
   onClose: () => void;
 }
 
-/** What one branch has that another lacks, as a pull request would show it. */
+/** A branch or tag by its short name, and a commit by its short SHA. */
+const named = (ref: string) => (/^[0-9a-f]{40}$/.test(ref) ? ref.slice(0, 7) : shortRef(ref));
+
+/**
+ * What one branch has that another lacks, as a pull request would show it; or,
+ * directly, what changed between two commits, a tag, or a commit and the working files.
+ */
 export function CompareView({
   path,
   base,
   head,
+  direct = false,
   selectedPath,
   onFile,
   onCommit,
@@ -37,31 +47,41 @@ export function CompareView({
     setComparison(null);
     setError('');
     void api
-      .compare(path, base, head)
+      .compare(path, base, head, direct)
       .then((value) => current && setComparison(value))
       .catch((reason) => current && setError(errorMessage(reason)));
     return () => {
       current = false;
     };
-  }, [path, base, head]);
-  const range = comparison?.mergeBase ? `${comparison.mergeBase}..${comparison.head}` : null;
+  }, [path, base, head, direct]);
+  const range = comparison?.from
+    ? `${comparison.from}..${comparison.working ? '' : comparison.head}`
+    : null;
   const plural = (count: number, word: string) => `${count} ${word}${count === 1 ? '' : 's'}`;
+  const [from, to] = [named(base), head === null ? 'Working files' : named(head)];
+  const branches = !direct && head !== null;
   return (
     <div className="compare-view">
       <div className="inspector-title">
         <GitCompareArrows size={17} />
-        <h3>Compare branches</h3>
+        <h3>{branches ? 'Compare branches' : 'Compare changes'}</h3>
         <button aria-label="Close comparison" data-tooltip="Close comparison" onClick={onClose}>
           <X size={16} />
         </button>
       </div>
       <div className="compare-refs">
-        <code>{shortRef(head)}</code>
-        <span>into</span>
-        <code>{shortRef(base)}</code>
-        <button aria-label="Swap branches" data-tooltip="Swap branches" onClick={onSwap}>
-          <ArrowLeftRight size={14} />
-        </button>
+        <code>{to}</code>
+        <span>{branches ? 'into' : 'since'}</span>
+        <code>{from}</code>
+        {head !== null && (
+          <button
+            aria-label={branches ? 'Swap branches' : 'Swap sides'}
+            data-tooltip={branches ? 'Swap branches' : 'Swap sides'}
+            onClick={onSwap}
+          >
+            <ArrowLeftRight size={14} />
+          </button>
+        )}
       </div>
       {error ? (
         <p className="subtle-empty" role="alert">
@@ -72,9 +92,11 @@ export function CompareView({
       ) : (
         <>
           <p className="compare-summary" role="status">
-            {comparison.ahead.length || comparison.behind.length
-              ? `${shortRef(head)} has ${plural(comparison.ahead.length, 'commit')} that ${shortRef(base)} does not, and is ${plural(comparison.behind.length, 'commit')} behind it.`
-              : `${shortRef(head)} and ${shortRef(base)} are the same.`}
+            {comparison.working
+              ? `Your working files compared with ${from}, ${plural(comparison.ahead.length, 'commit')} later.`
+              : comparison.ahead.length || comparison.behind.length
+                ? `${to} has ${plural(comparison.ahead.length, 'commit')} that ${from} does not, and is ${plural(comparison.behind.length, 'commit')} behind it.`
+                : `${to} and ${from} are the same.`}
             {!comparison.mergeBase && ' They share no history.'}
           </p>
           <div className="section-heading">
@@ -96,7 +118,9 @@ export function CompareView({
                 </small>
               </button>
             ))}
-            {!comparison.ahead.length && <p className="subtle-empty">No commits to bring in.</p>}
+            {!comparison.ahead.length && (
+              <p className="subtle-empty">{branches ? 'No commits to bring in.' : 'No commits.'}</p>
+            )}
           </div>
           <div className="section-heading">
             <span>

@@ -1,5 +1,5 @@
 // The places someone looked at in a repository, for going back and forward.
-import type { Commit, FileSelection } from './types';
+import type { Commit, ComparisonTarget, FileSelection } from './types';
 
 /** What is on screen: part of the history, and the commit or file opened from it. */
 export interface Place {
@@ -8,7 +8,7 @@ export interface Place {
   /** How much history was read, so a commit further down can be found again. */
   loaded: number;
   commit: string | null;
-  comparing: { base: string; head: string } | null;
+  comparing: ComparisonTarget | null;
   file: FileSelection | null;
   blame: { file: string; oid?: string } | null;
 }
@@ -32,7 +32,7 @@ export const placeKey = ({ reference, historyFile, commit, comparing, file, blam
     reference,
     historyFile,
     commit,
-    comparing && [comparing.base, comparing.head],
+    comparing && [comparing.base, comparing.head, !!comparing.direct],
     file && [file.file.path, file.source, file.oid],
     blame && [blame.file, blame.oid],
   ]);

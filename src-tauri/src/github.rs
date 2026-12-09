@@ -651,6 +651,19 @@ impl GitHub {
         if let PullAction::Draft { number, draft } = action {
             return self.set_draft(owner, repo, number, draft).await;
         }
+        // GitHub offers these only through GraphQL: fixed mutations, given the
+        // pull request's ID.
+        if let Some((number, query, mut variables)) = graphql_plan(&action)? {
+            variables["id"] = Value::String(self.pull_node_id(owner, repo, number).await?);
+            let value = self
+                .send(
+                    client()
+                        .post(graphql_url(&host()))
+                        .json(&json!({"query":query,"variables":variables})),
+                )
+                .await?;
+            return graphql_result(value);
+        }
         let (method, path, body) = write_plan(owner, repo, &action)?;
         self.send(
             client()
@@ -663,23 +676,53 @@ impl GitHub {
     /// Mark a pull request ready for review, or a draft again. The REST API
     /// cannot, so this sends one of two fixed GraphQL mutations.
     async fn set_draft(&self, owner: &str, repo: &str, number: u32, draft: bool) -> Result<Value> {
-        let pull = self
-            .get("pull", 1, Some(owner), Some(repo), Some(u64::from(number)))
-            .await?;
-        let id = pull["node_id"].as_str().ok_or_else(|| {
-            AppError::new(
-                "github_response",
-                "GitHub did not identify this pull request.",
-            )
-        })?;
+        let id = self.pull_node_id(owner, repo, number).await?;
         let value = self
             .send(
                 client()
                     .post(graphql_url(&host()))
-                    .json(&draft_mutation(id, draft)),
+                    .json(&draft_mutation(&id, draft)),
             )
             .await?;
         graphql_result(value)
+    }
+
+    /// The GraphQL ID of a pull request, which its mutations need.
+    async fn pull_node_id(&self, owner: &str, repo: &str, number: u32) -> Result<String> {
+        let pull = self
+            .get("pull", 1, Some(owner), Some(repo), Some(u64::from(number)))
+            .await?;
+        pull["node_id"].as_str().map(str::to_owned).ok_or_else(|| {
+            AppError::new(
+                "github_response",
+                "GitHub did not identify this pull request.",
+            )
+        })
+    }
+
+    /// The files of a pull request the signed-in person marked as viewed, and those
+    /// that changed since. One fixed query, read in pages up to GitHub's file limit.
+    pub async fn viewed_files(&self, owner: &str, repo: &str, number: u32) -> Result<Value> {
+        repo_path(Some(owner), Some(repo))?;
+        pull_number(Some(u64::from(number)))?;
+        let mut viewed = vec![];
+        let mut dismissed = vec![];
+        let mut after = Value::Null;
+        for _ in 0..VIEWED_PAGES {
+            let value = self
+                .send(client().post(graphql_url(&host())).json(&json!({
+                    "query": VIEWED_QUERY,
+                    "variables": {"owner":owner,"repo":repo,"number":number,"after":after},
+                })))
+                .await?;
+            let files = &graphql_result(value)?["repository"]["pullRequest"]["files"];
+            let (more, next) = viewed_page(files, &mut viewed, &mut dismissed);
+            if !more {
+                return Ok(json!({"viewed":viewed,"dismissed":dismissed,"complete":true}));
+            }
+            after = next;
+        }
+        Ok(json!({"viewed":viewed,"dismissed":dismissed,"complete":false}))
     }
 
     /// Search one repository's issues by words, label and assignee.
@@ -1288,6 +1331,103 @@ pub enum PullAction {
         number: u32,
         draft: bool,
     },
+    /// Mark one file as viewed by the signed-in person, or not.
+    Viewed {
+        number: u32,
+        path: String,
+        viewed: bool,
+    },
+    /// Let GitHub merge once reviews and checks pass, or stop it from doing so.
+    AutoMerge {
+        number: u32,
+        enable: bool,
+        #[serde(default)]
+        method: String,
+        /// The head commit the user reviewed; GitHub refuses if it moved.
+        #[serde(default)]
+        sha: String,
+    },
+}
+
+const VIEWED_PAGES: usize = 30;
+const VIEWED_QUERY: &str = "query($owner: String!, $repo: String!, $number: Int!, $after: String) { repository(owner: $owner, name: $repo) { pullRequest(number: $number) { files(first: 100, after: $after) { nodes { path viewerViewedState } pageInfo { hasNextPage endCursor } } } } }";
+
+/// Collect one page of viewed states; returns whether there are more, and from where.
+fn viewed_page(
+    files: &Value,
+    viewed: &mut Vec<String>,
+    dismissed: &mut Vec<String>,
+) -> (bool, Value) {
+    for file in files["nodes"].as_array().into_iter().flatten() {
+        let Some(path) = file["path"].as_str() else {
+            continue;
+        };
+        match file["viewerViewedState"].as_str() {
+            Some("VIEWED") => viewed.push(path.into()),
+            Some("DISMISSED") => dismissed.push(path.into()),
+            _ => {}
+        }
+    }
+    let info = &files["pageInfo"];
+    let next = info["endCursor"].clone();
+    (
+        info["hasNextPage"].as_bool() == Some(true) && next.is_string(),
+        next,
+    )
+}
+
+/// The fixed GraphQL mutation for a pull action that needs one, with its variables
+/// but for the pull request's ID; None for actions sent through the REST API.
+fn graphql_plan(action: &PullAction) -> Result<Option<(u32, &'static str, Value)>> {
+    let invalid = |message: &str| Err(AppError::new("invalid_request", message));
+    Ok(match action {
+        PullAction::Viewed {
+            number,
+            path,
+            viewed,
+        } => {
+            pull_number(Some(u64::from(*number)))?;
+            if path.is_empty() || path.len() > 4096 || path.contains('\0') {
+                return invalid("Choose a file in this pull request.");
+            }
+            let query = if *viewed {
+                "mutation($id: ID!, $path: String!) { markFileAsViewed(input: {pullRequestId: $id, path: $path}) { pullRequest { id } } }"
+            } else {
+                "mutation($id: ID!, $path: String!) { unmarkFileAsViewed(input: {pullRequestId: $id, path: $path}) { pullRequest { id } } }"
+            };
+            Some((*number, query, json!({"path":path})))
+        }
+        PullAction::AutoMerge {
+            number,
+            enable,
+            method,
+            sha,
+        } => {
+            pull_number(Some(u64::from(*number)))?;
+            if !*enable {
+                return Ok(Some((
+                    *number,
+                    "mutation($id: ID!) { disablePullRequestAutoMerge(input: {pullRequestId: $id}) { pullRequest { number } } }",
+                    json!({}),
+                )));
+            }
+            let method = match method.as_str() {
+                "merge" => "MERGE",
+                "squash" => "SQUASH",
+                "rebase" => "REBASE",
+                _ => return invalid("Choose merge, squash or rebase."),
+            };
+            if sha.len() != 40 || !sha.bytes().all(|b| b.is_ascii_hexdigit()) {
+                return invalid("Reload the pull request before turning on auto-merge.");
+            }
+            Some((
+                *number,
+                "mutation($id: ID!, $method: PullRequestMergeMethod!, $head: GitObjectID!) { enablePullRequestAutoMerge(input: {pullRequestId: $id, mergeMethod: $method, expectedHeadOid: $head}) { pullRequest { number } } }",
+                json!({"method":method,"head":sha}),
+            ))
+        }
+        _ => None,
+    })
 }
 
 /// A GitHub login; app accounts end in `[bot]`.
@@ -1695,8 +1835,10 @@ fn write_plan(
                 json!({"reviewers":[login]}),
             ))
         }
-        // Sent through GraphQL by `set_draft`.
-        PullAction::Draft { .. } => invalid("Choose a pull request."),
+        // Sent through GraphQL by `set_draft` and `graphql_plan`.
+        PullAction::Draft { .. } | PullAction::Viewed { .. } | PullAction::AutoMerge { .. } => {
+            invalid("Choose a pull request.")
+        }
     }
 }
 
@@ -2395,6 +2537,56 @@ mod tests {
         assert_eq!(mutation["variables"]["id"], "PR_\"x");
         assert!(graphql_result(json!({"data":null,"errors":[{"message":"No access"}]})).is_err());
         assert!(graphql_result(json!({"data":{"ok":true}})).is_ok());
+        let viewed = |path: &str, viewed| PullAction::Viewed {
+            number: 4,
+            path: path.into(),
+            viewed,
+        };
+        let (number, query, variables) =
+            graphql_plan(&viewed("src/a b.rs", true)).unwrap().unwrap();
+        assert_eq!(number, 4);
+        assert!(query.contains("markFileAsViewed") && !query.contains("unmark"));
+        assert_eq!(variables, json!({"path":"src/a b.rs"}));
+        assert!(graphql_plan(&viewed("a", false))
+            .unwrap()
+            .unwrap()
+            .1
+            .contains("unmarkFileAsViewed"));
+        assert!(graphql_plan(&viewed("", true)).is_err());
+        let auto = |enable, method: &str, sha: &str| PullAction::AutoMerge {
+            number: 4,
+            enable,
+            method: method.into(),
+            sha: sha.into(),
+        };
+        let sha = "a".repeat(40);
+        let (_, query, variables) = graphql_plan(&auto(true, "squash", &sha)).unwrap().unwrap();
+        assert!(query.contains("enablePullRequestAutoMerge") && query.contains("expectedHeadOid"));
+        assert_eq!(variables, json!({"method":"SQUASH","head":sha}));
+        assert!(graphql_plan(&auto(true, "octopus", &sha)).is_err());
+        assert!(graphql_plan(&auto(true, "merge", "abc")).is_err());
+        let (_, query, _) = graphql_plan(&auto(false, "", "")).unwrap().unwrap();
+        assert!(query.contains("disablePullRequestAutoMerge"));
+        assert!(graphql_plan(&PullAction::Close { number: 4 })
+            .unwrap()
+            .is_none());
+        assert!(write_plan("o", "r", &viewed("a", true)).is_err());
+        let (mut seen, mut changed) = (vec![], vec![]);
+        let page = json!({"nodes":[
+            {"path":"a","viewerViewedState":"VIEWED"},
+            {"path":"b","viewerViewedState":"DISMISSED"},
+            {"path":"c","viewerViewedState":"UNVIEWED"}
+        ],"pageInfo":{"hasNextPage":true,"endCursor":"next"}});
+        assert_eq!(
+            viewed_page(&page, &mut seen, &mut changed),
+            (true, json!("next"))
+        );
+        assert_eq!(
+            (seen, changed),
+            (vec!["a".to_owned()], vec!["b".to_owned()])
+        );
+        let last = json!({"nodes":[],"pageInfo":{"hasNextPage":false,"endCursor":null}});
+        assert!(!viewed_page(&last, &mut vec![], &mut vec![]).0);
         assert_eq!(
             graphql_url("github.example.com"),
             "https://github.example.com/api/graphql"

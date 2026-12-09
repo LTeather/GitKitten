@@ -40,6 +40,7 @@ export const menuActions = [
   'stash',
   'merge',
   'cleanup_branches',
+  'recover_commits',
   'create_pull',
   'help',
   'website',

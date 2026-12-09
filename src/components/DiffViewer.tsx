@@ -83,8 +83,17 @@ export function DiffViewer({
   onDiscardLines,
   editor,
 }: Props) {
-  const { size, rowHeight, wrap } = useCodeDisplay();
-  const [split, setSplit] = useState(false);
+  const { size, rowHeight, wrap, split: savedSplit, onSplit } = useCodeDisplay();
+  // The new layout shows at once; a failed save goes back to the saved one.
+  const [pendingSplit, setPendingSplit] = useState<boolean | null>(null);
+  const split = pendingSplit ?? savedSplit;
+  const setSplit = (next: boolean) => {
+    setPendingSplit(next);
+    if (onSplit)
+      void onSplit(next)
+        .catch(() => undefined)
+        .finally(() => setPendingSplit(null));
+  };
   const viewer = useRef<HTMLElement>(null);
   const content = useRef<HTMLDivElement>(null);
   // The first row in view: scrolling within a row changes nothing to render.

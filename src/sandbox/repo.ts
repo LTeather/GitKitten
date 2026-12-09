@@ -9,6 +9,7 @@ import type {
   Diff,
   FileChange,
   Linked,
+  LostCommit,
   Mutation,
   Snapshot,
   StaleBranch,
@@ -181,8 +182,46 @@ const sameTree = (a: Tree, b: Tree) => {
   return keys.length === Object.keys(b).length && keys.every((key) => a[key] === b[key]);
 };
 
+/** Where local branches used to point, like the branch logs GitKitten reads for lost commits. */
+interface BranchMove {
+  oid: string;
+  reference: string;
+  when: number;
+}
+/** Refs that note where a branch was whenever it moves or is deleted. */
+class TrackedRefs extends Map<string, string> {
+  moves: BranchMove[] = [];
+  /** Start from existing refs, which have not moved yet. */
+  static from(refs: Map<string, string>) {
+    const tracked = new TrackedRefs();
+    for (const [name, oid] of refs) Map.prototype.set.call(tracked, name, oid);
+    return tracked;
+  }
+  set(name: string, oid: string) {
+    this.note(name, oid);
+    return super.set(name, oid);
+  }
+  delete(name: string) {
+    this.note(name, null);
+    return super.delete(name);
+  }
+  private note(name: string, next: string | null) {
+    const before = this.get(name);
+    if (!before || before === next || !name.startsWith('refs/heads/')) return;
+    this.moves.push({ oid: before, reference: name.slice('refs/heads/'.length), when: Date.now() });
+    this.moves.splice(0, this.moves.length - 500);
+  }
+}
+
 export class SandboxRepo {
-  refs = new Map<string, string>();
+  private tracked = new TrackedRefs();
+  /** Branches, tags and remote branches. Any map given is tracked from then on. */
+  get refs(): Map<string, string> {
+    return this.tracked;
+  }
+  set refs(refs: Map<string, string>) {
+    this.tracked = refs instanceof TrackedRefs ? refs : TrackedRefs.from(refs);
+  }
   head: { branch: string } | { detached: string } = { branch: 'main' };
   index: Tree = {};
   worktree: Tree = {};
@@ -561,8 +600,16 @@ export class SandboxRepo {
   }
 
   /** Compare two branches like a pull request: commits each lacks, and head's files. */
-  compare(base: string, head: string): Comparison {
-    const [from, to] = [this.resolve(base), this.resolve(head)];
+  /**
+   * Compare like git.rs: from the merge base, or `direct`ly from `base`; without
+   * `head`, the working files against `base`, with HEAD's commits.
+   */
+  compare(base: string, head: string | null, direct = false): Comparison {
+    const working = head === null;
+    const [from, to] = [
+      this.resolve(base),
+      working ? (this.headOid() ?? fail('fatal: You have no commits yet.')) : this.resolve(head),
+    ];
     const listed = (oids: string[]) =>
       oids
         .map((oid) => this.store.get(oid))
@@ -576,10 +623,11 @@ export class SandboxRepo {
           subject: subject(commit.message),
         }));
     const mergeBase = this.store.mergeBase(from, to);
-    const before = mergeBase ? this.store.get(mergeBase).tree : {};
-    const after = this.store.get(to).tree;
+    const start = direct || working ? from : mergeBase;
+    const before = start ? this.store.get(start).tree : {};
+    const after = working ? this.worktree : this.store.get(to).tree;
     const files: FileChange[] = [];
-    if (mergeBase)
+    if (start)
       for (const path of [...new Set([...Object.keys(before), ...Object.keys(after)])].sort()) {
         const [old, now] = [before[path] ?? null, after[path] ?? null];
         if (old === now) continue;
@@ -595,6 +643,8 @@ export class SandboxRepo {
       base: from,
       head: to,
       mergeBase,
+      from: start,
+      working,
       ahead: listed(this.store.only(to, from)),
       behind: listed(this.store.only(from, to)),
       files,
@@ -718,9 +768,11 @@ export class SandboxRepo {
         case 'unstaged':
           return preview(file, this.index[file] ?? null, this.worktree[file] ?? null);
         case 'compare': {
+          // "<from>.." compares the working file.
           const [from, to] = (oid ?? '').split('..');
-          if (!from || !to) return fail('Choose what to compare.', 'invalid_request');
-          const [before, after] = [this.store.get(from).tree, this.store.get(to).tree];
+          if (!from || to === undefined) return fail('Choose what to compare.', 'invalid_request');
+          const before = this.store.get(from).tree;
+          const after = to ? this.store.get(to).tree : this.worktree;
           return preview(file, before[file] ?? null, after[file] ?? null);
         }
         case 'stash':
@@ -907,6 +959,27 @@ export class SandboxRepo {
     }
   }
   /** Local branches that were merged, or whose branch on the remote is gone. */
+  /** Commits a branch used to point at that no ref, HEAD included, reaches any more. */
+  lostCommits(): LostCommit[] {
+    const { moves } = this.tracked;
+    const tips = [...this.refs.values(), this.headOid() ?? []].flat();
+    const reachable = new Set(tips.flatMap((tip) => [...this.store.ancestors(tip)]));
+    const lost = new Map<string, BranchMove>();
+    for (const move of [...moves].reverse())
+      if (!reachable.has(move.oid) && !lost.has(move.oid)) lost.set(move.oid, move);
+    return [...lost.values()].slice(0, 200).map(({ oid, reference, when }) => {
+      const commit = this.store.get(oid);
+      return {
+        oid,
+        subject: commit.message.split('\n')[0],
+        author: commit.author,
+        date: new Date(commit.date).toISOString(),
+        seen: new Date(when).toISOString(),
+        reference,
+        left: null,
+      };
+    });
+  }
   staleBranches(): StaleBranches {
     const named = (name: string) => this.refs.has(`refs/heads/${name}`);
     const base = this.remote?.defaultBranch ?? ['main', 'master'].find(named) ?? null;

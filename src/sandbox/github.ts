@@ -5,6 +5,7 @@ import { sampleAvatar, sampleUser } from './avatars';
 import type {
   Check,
   CreatedRepository,
+  MergeMethod,
   PullAction,
   PullRequestComment,
   PullRequestReview,
@@ -54,6 +55,10 @@ export interface SandboxPull {
   reviewers?: string[];
   /** Line comments, in GitHub's REST shape. */
   comments?: PullRequestComment[];
+  /** Files the viewer marked as viewed. */
+  viewed?: string[];
+  /** Merged by GitHub once nothing blocks it. */
+  autoMerge?: MergeMethod;
 }
 export interface SandboxIssue {
   number: number;
@@ -261,6 +266,9 @@ export class GitHubServer {
       },
       user: sampleUser(pull.user),
       updated_at: new Date(pull.updated).toISOString(),
+      auto_merge: pull.autoMerge
+        ? { merge_method: pull.autoMerge, enabled_by: sampleUser(this.viewer.login) }
+        : null,
     };
   }
   private files(repo: ServerRepo, pull: SandboxPull) {
@@ -313,6 +321,7 @@ export class GitHubServer {
           allow_merge_commit: true,
           allow_squash_merge: true,
           allow_rebase_merge: true,
+          allow_auto_merge: true,
         };
       case 'labels':
         return page > 1 ? [] : (repo.labels ?? []).map(labelled);
@@ -948,6 +957,14 @@ export class GitHubServer {
     };
   }
 
+  /** The files the viewer marked as viewed; the sandbox never changes them behind it. */
+  viewedFiles(owner: string, name: string, number: number) {
+    const pull =
+      this.repo(owner, name).pulls.find((item) => item.number === number) ??
+      rejected('Not Found', 404);
+    return { viewed: [...(pull.viewed ?? [])], dismissed: [], complete: true };
+  }
+
   write(owner: string, name: string, request: PullAction) {
     const repo = this.repo(owner, name);
     const now = Date.now();
@@ -1003,6 +1020,23 @@ export class GitHubServer {
     if (request.action === 'draft') {
       Object.assign(pull, { draft: request.draft, updated: now });
       return { pullRequest: { isDraft: pull.draft } };
+    }
+    if (request.action === 'viewed') {
+      if (!this.files(repo, pull).some((file) => file.filename === request.path))
+        rejected('Could not resolve to a file in the pull request', 422);
+      const others = (pull.viewed ?? []).filter((path) => path !== request.path);
+      pull.viewed = request.viewed ? [...others, request.path] : others;
+      return { pullRequest: { id: `PR_${pull.number}` } };
+    }
+    if (request.action === 'auto_merge') {
+      if (request.enable) {
+        if (pull.draft) rejected('Pull request is in draft state', 422);
+        if (this.tips(repo, pull).head !== request.sha)
+          rejected('Head branch was modified. Review and try again', 409, 'github_rejected');
+      }
+      pull.autoMerge = request.enable ? request.method : undefined;
+      pull.updated = now;
+      return { pullRequest: { autoMergeRequest: pull.autoMerge ? {} : null } };
     }
     if (request.action === 'reviewer') {
       if (request.login === pull.user)

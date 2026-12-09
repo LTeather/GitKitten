@@ -67,6 +67,7 @@ const BRANCH: &[Item] = &[
     ("stash", "Stash All Changes…", "Cmd+Shift+S"),
     ("merge", "Merge into Current Branch…", "Cmd+Shift+M"),
     ("cleanup_branches", "Clean Up Branches…", ""),
+    ("recover_commits", "Recover Lost Commits…", ""),
     LINE,
     ("create_pull", "Create Pull Request…", ""),
 ];

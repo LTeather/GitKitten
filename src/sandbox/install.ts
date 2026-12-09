@@ -158,6 +158,8 @@ export function installSandbox() {
           return repoAt(args.path).mergeCount(String(args.reference));
         case 'stale_branches':
           return repoAt(args.path).staleBranches();
+        case 'lost_commits':
+          return repoAt(args.path).lostCommits();
         case 'merge_preflight':
           requireSignIn();
           return repoAt(args.path).mergePreflight(String(args.target));
@@ -203,7 +205,11 @@ export function installSandbox() {
           if (args.path) repoAt(args.path);
           return;
         case 'compare':
-          return repoAt(args.path).compare(String(args.base), String(args.head));
+          return repoAt(args.path).compare(
+            String(args.base),
+            args.head == null ? null : String(args.head),
+            !!args.direct,
+          );
         case 'linked':
           return repoAt(args.path).linked();
         case 'search_history':
@@ -281,6 +287,9 @@ export function installSandbox() {
         case 'github_checks':
           requireSignIn();
           return github.checks(String(args.owner), String(args.repo), String(args.sha));
+        case 'github_viewed_files':
+          requireSignIn();
+          return github.viewedFiles(String(args.owner), String(args.repo), Number(args.number));
         case 'github_create_repository':
           requireSignIn();
           return github.createRepository(

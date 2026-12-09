@@ -8,6 +8,8 @@ export interface Appearance {
   /** Text size of diffs in pixels, and whether their long lines wrap. */
   codeSize?: number;
   wrapLines?: boolean;
+  /** Whether diffs show old and new side by side. */
+  splitDiff?: boolean;
 }
 
 export interface Settings extends Appearance {
@@ -175,7 +177,7 @@ export type DiffSource =
   | 'untracked'
   | 'working'
   | 'commit'
-  /** Between two commits; `oid` is "<merge base>..<head>". */
+  /** Between two commits; `oid` is "<from>..<head>", or "<from>.." for working files. */
   | 'compare'
   | 'conflict'
   | 'stash';
@@ -229,6 +231,19 @@ export interface StaleBranch {
   /** Commits that neither the default branch nor any remote branch has. */
   unmerged: number;
 }
+/** A commit the reflog remembers that no branch, tag or remote reaches any more. */
+export interface LostCommit {
+  oid: string;
+  subject: string;
+  author: string;
+  /** When it was committed, and when HEAD or a branch last pointed at it (ISO 8601). */
+  date: string;
+  seen: string;
+  /** HEAD, or the branch whose log remembers it. */
+  reference: string;
+  /** What moved away from it, as Git logged it, such as `reset: moving to HEAD~1`. */
+  left?: string | null;
+}
 export interface StaleBranches {
   /** The default branch they were compared with, when there is one. */
   base: string | null;
@@ -238,10 +253,21 @@ export interface StaleBranches {
  * Two branches compared like a pull request: commits only `head` has (ahead),
  * commits only `base` has (behind), and the files `head` changed since they forked.
  */
+/** What is being compared: `head` with `base`, or the working files when `head` is null. */
+export interface ComparisonTarget {
+  base: string;
+  head: string | null;
+  /** From `base` itself rather than the merge base, as for commits and tags. */
+  direct?: boolean;
+}
 export interface Comparison {
   base: string;
   head: string;
   mergeBase: string | null;
+  /** The commit the files are compared from: the merge base, or `base` itself. */
+  from: string | null;
+  /** The files are the working files rather than `head`'s. */
+  working: boolean;
   ahead: Commit[];
   behind: Commit[];
   files: FileChange[];

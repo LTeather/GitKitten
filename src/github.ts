@@ -55,6 +55,8 @@ export interface GitHubRepository {
   allow_merge_commit?: boolean;
   allow_squash_merge?: boolean;
   allow_rebase_merge?: boolean;
+  /** Whether pull requests may merge themselves once reviews and checks pass. */
+  allow_auto_merge?: boolean;
 }
 
 export interface GitHubUser {
@@ -76,6 +78,8 @@ export interface PullRequest {
   /** Null while GitHub is still computing it. */
   mergeable?: boolean | null;
   mergeable_state?: string;
+  /** Set while GitHub will merge it once reviews and checks pass. */
+  auto_merge?: { merge_method: MergeMethod; enabled_by?: GitHubUser | null } | null;
   additions?: number;
   deletions?: number;
   changed_files?: number;
@@ -314,6 +318,11 @@ export type PullAction =
   | { action: 'reopen'; number: number }
   | { action: 'reviewer'; number: number; login: string; remove: boolean }
   | { action: 'draft'; number: number; draft: boolean }
+  /** Mark a file as viewed by the signed-in person, or not. */
+  | { action: 'viewed'; number: number; path: string; viewed: boolean }
+  /** Let GitHub merge the reviewed head once reviews and checks pass, or stop it. */
+  | { action: 'auto_merge'; number: number; enable: true; method: MergeMethod; sha: string }
+  | { action: 'auto_merge'; number: number; enable: false }
   | {
       action: 'comment';
       number: number;
@@ -348,6 +357,26 @@ export const mergeLabel: Record<MergeMethod, string> = {
 };
 
 /** Why a pull request cannot be merged right now, or null when it can. */
+/** Files of a pull request marked viewed, and those changed since they were. */
+export interface ViewedFiles {
+  viewed: string[];
+  dismissed: string[];
+  /** False when the pull request has more files than were read. */
+  complete: boolean;
+}
+
+/**
+ * Whether GitHub could merge the pull request by itself once reviews and checks
+ * pass: open, ready, without conflicts, and allowed in the repository.
+ */
+export const canAutoMerge = (pr: PullRequest, repo: GitHubRepository | null) =>
+  !!repo?.allow_auto_merge &&
+  !pr.merged &&
+  pr.state !== 'closed' &&
+  !pr.draft &&
+  pr.mergeable !== false &&
+  !!pr.head.sha;
+
 export function mergeBlocker(pr: PullRequest): string | null {
   if (pr.merged) return 'Already merged.';
   if (pr.state === 'closed') return 'This pull request is closed.';

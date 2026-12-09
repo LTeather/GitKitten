@@ -66,7 +66,8 @@ Its header totals additions and deletions across all changed files, including
 files hidden by a filter or left out of the commit. Filter paths, click a file to preview it, and tick
 the files you want in the commit. Use the diff's hunk or changed-line checkboxes
 to choose smaller changes, or drag down the gutter to select several lines.
-Unified and split views share the selection.
+Unified and split views share the selection, and the diff header's button keeps the
+layout you chose for the next diff.
 
 ![Split diff showing file selection, changed-line checkboxes and before-and-after code](images/split-diff.png)
 
@@ -85,6 +86,12 @@ description/co-authors, then commit. Click the co-authors field or type a name t
 choose from the history's authors and the repository's people on GitHub. GitKitten warns before committing large files
 not stored in Git LFS. An unfinished message is kept on this device for each
 repository, also after a restart, until you commit it or sign out.
+
+The buttons beside **Filter files** show changed files as a list of paths or in their
+folders; GitKitten remembers your choice on this device. In folders, a folder's checkbox
+includes or excludes every file under it, and its menu can discard or stash them. Click
+a folder, or press ← and →, to close and open it. A filter opens every folder holding a
+match.
 
 The last-commit panel shows the subject first, with its time, **Amend** and **Undo**
 below. Amend loads that commit into the composer; cancel to return to your new draft.
@@ -174,6 +181,11 @@ Space adds or removes the selected commit, Esc clears them, and the Menu key or
 Shift+F10 opens the actions. **Copy as patch** puts a commit on the
 clipboard as a `git format-patch` patch.
 
+To compare other things, right-click a commit and choose **Compare with working files**,
+pick two commits and choose **Compare 2 commits**, or right-click a tag and choose
+**Compare with** your current branch. These compare the two directly rather than from a
+merge base; changing nothing.
+
 File history follows renames from HEAD or the selected branch, using Git's rename
 detection. After you pick a branch in the **Merge** dialog, a preview above the
 merge button checks it against your current committed tip and reports either a
@@ -259,6 +271,12 @@ outside text fields). It moves the branch back with `git reset --keep`, so worki
 changes are kept, and it refuses once the result has been pushed or the branch has
 moved on. Only the latest operation of the current session can be undone.
 
+For anything older, **Recover lost commits…** in the sidebar (also in the command
+palette) lists commits that Git's reflog still remembers but no branch or tag reaches,
+newest first, with where each was last seen and what moved the branch away. Create a
+branch at one, cherry-pick it onto the current branch or copy its SHA. Git expires
+these reflog entries eventually, usually after 30 to 90 days.
+
 ### Find a regression with bisect
 
 To find the commit that introduced a problem, right-click a commit known to be good
@@ -304,6 +322,12 @@ Create a PR from a pushed branch, inspect CI checks and file patches, add inline
 approve, comment or request changes, and merge using an allowed method. Merge
 requests include the reviewed head SHA so a moved branch must be reviewed again.
 Checking out a PR preserves an existing local `pr/NUMBER` branch.
+
+Tick **Viewed** beside a file to fold it away; the Files heading counts how many you
+have viewed. The marks are GitHub's own, so they match the website, and a file that
+changed after you viewed it says so. When reviews or checks are all that stand in the
+way and the repository allows it, **Merge when ready** asks GitHub to merge with the
+chosen method once they pass, for the head you reviewed. **Turn off auto-merge** cancels it.
 
 ![Pull-request panel with reviewers, checks, conversation, review controls and merge actions](images/pull-request.png)
 

@@ -21,6 +21,7 @@ import { useChanged } from '../hooks/useChanged';
 import { useGrowth } from '../hooks/useFold';
 import { api } from '../api';
 import {
+  canAutoMerge,
   checksSummary,
   commentThreads,
   conversation,
@@ -39,6 +40,7 @@ import {
   type PullRequestFile,
   type PullRequestReview,
   type ReviewEvent,
+  type ViewedFiles,
   branchPlaces,
   avatarsOf,
 } from '../github';
@@ -159,6 +161,8 @@ export function PullRequestDetail({
   const pendingChanged = (id: number, body: string | null) =>
     changePending((review) => changeComment(review, id, body));
   const [open, setOpen] = useState<Set<string>>(new Set());
+  // Files the signed-in person marked as viewed; null while unknown.
+  const [viewed, setViewed] = useState<ViewedFiles | null>(null);
   const [loadError, setLoadError] = useState('');
   const [review, setReview] = useState('');
   const methods = mergeMethods(repository);
@@ -190,6 +194,11 @@ export function PullRequestDetail({
         setPr(pr);
         setFiles(files);
         setFilePage({ page: 1, more: files.length >= PAGE_SIZE });
+        // Viewed marks are extra: without them, the files simply show no marks.
+        void api
+          .githubViewedFiles(remote.owner, remote.repo, number)
+          .then((value) => current === request.current && setViewed(value))
+          .catch(() => current === request.current && setViewed(null));
         setChecks(null);
         // Checks are extra too, and need the head commit the pull request named.
         if (pr.head.sha)
@@ -271,6 +280,38 @@ export function PullRequestDetail({
       return false;
     } finally {
       setBusy('');
+    }
+  }
+
+  /** Mark a file viewed, which also folds it away, or not; undone if GitHub refuses. */
+  async function markViewed(path: string, mark: boolean) {
+    const current = request.current;
+    const change = (state: ViewedFiles | null, on: boolean): ViewedFiles | null =>
+      state && {
+        ...state,
+        viewed: on
+          ? [...state.viewed.filter((item) => item !== path), path]
+          : state.viewed.filter((item) => item !== path),
+        dismissed: state.dismissed.filter((item) => item !== path),
+      };
+    const before = viewed;
+    setViewed((state) => change(state, mark));
+    if (mark)
+      setOpen((files) => {
+        const next = new Set(files);
+        next.delete(path);
+        return next;
+      });
+    try {
+      await api.githubPull(remote.owner, remote.repo, {
+        action: 'viewed',
+        number,
+        path,
+        viewed: mark,
+      });
+    } catch (error) {
+      if (current === request.current) setViewed(before);
+      onError(errorMessage(error));
     }
   }
 
@@ -406,6 +447,8 @@ export function PullRequestDetail({
   );
   const own = !!viewer && viewer === pr.user.login;
   const blocker = mergeBlocker(pr);
+  // GitHub can merge it itself once reviews and checks pass.
+  const autoMerge = !!blocker && !pr.auto_merge && canAutoMerge(pr, repository);
   // Someone asked again is listed as a reviewer, until they answer.
   const standing = reviewStates(reviews).filter(
     ({ login }) => !pr.requested_reviewers?.some((person) => person.login === login),
@@ -521,6 +564,11 @@ export function PullRequestDetail({
 
         <div className="section-heading">
           Files <b>{pr.changed_files ?? files?.length ?? '…'}</b>
+          {viewed && files && (
+            <span className="pr-viewed-count">
+              {viewed.viewed.length} of {pr.changed_files ?? files.length} viewed
+            </span>
+          )}
           {unresolved > 0 && (
             <span className="check-summary pending">{count(unresolved, 'unresolved thread')}</span>
           )}
@@ -533,31 +581,50 @@ export function PullRequestDetail({
           const expanded = open.has(file.filename);
           const said = comments.filter((item) => item.path === file.filename).length;
           const waiting = pending.comments.filter((item) => item.path === file.filename);
+          const seen = !!viewed?.viewed.includes(file.filename);
           return (
-            <div className="pr-file" key={file.filename}>
-              <button
-                aria-expanded={expanded}
-                onClick={() =>
-                  setOpen((current) => {
-                    const next = new Set(current);
-                    if (expanded) next.delete(file.filename);
-                    else next.add(file.filename);
-                    return next;
-                  })
-                }
-              >
-                {expanded ? <ChevronDown size={13} /> : <ChevronRight size={13} />}
-                <FileIcon path={file.filename} />
-                <span className="pr-file-name">{file.filename}</span>
-                <span className="file-added">+{file.additions}</span>
-                <span className="file-removed">−{file.deletions}</span>
-                {said > 0 && (
-                  <span className="pr-file-comments" aria-label={`${said} comments`}>
-                    <MessageSquare size={11} aria-hidden="true" />
-                    {said}
-                  </span>
+            <div className={`pr-file${seen ? ' viewed' : ''}`} key={file.filename}>
+              <div className="pr-file-row">
+                <button
+                  aria-expanded={expanded}
+                  onClick={() =>
+                    setOpen((current) => {
+                      const next = new Set(current);
+                      if (expanded) next.delete(file.filename);
+                      else next.add(file.filename);
+                      return next;
+                    })
+                  }
+                >
+                  {expanded ? <ChevronDown size={13} /> : <ChevronRight size={13} />}
+                  <FileIcon path={file.filename} />
+                  <span className="pr-file-name">{file.filename}</span>
+                  <span className="file-added">+{file.additions}</span>
+                  <span className="file-removed">−{file.deletions}</span>
+                  {said > 0 && (
+                    <span className="pr-file-comments" aria-label={`${said} comments`}>
+                      <MessageSquare size={11} aria-hidden="true" />
+                      {said}
+                    </span>
+                  )}
+                  {viewed?.dismissed.includes(file.filename) && (
+                    <span className="pr-file-changed" data-tooltip="Changed since you viewed it">
+                      Changed
+                    </span>
+                  )}
+                </button>
+                {viewed && (
+                  <label className="pr-file-viewed">
+                    <input
+                      type="checkbox"
+                      aria-label={`Viewed ${file.filename}`}
+                      checked={seen}
+                      onChange={(event) => void markViewed(file.filename, event.target.checked)}
+                    />
+                    Viewed
+                  </label>
                 )}
-              </button>
+              </div>
               {expanded &&
                 (file.patch ? (
                   <PatchView
@@ -724,7 +791,34 @@ export function PullRequestDetail({
                     </button>
                   )}
                 </>
-              ) : (
+              ) : null}
+              {pr.auto_merge && (
+                <div className="pr-auto-merge" role="group" aria-label="Auto-merge">
+                  <p className="pr-note">
+                    Auto-merge is on ({mergeLabel[pr.auto_merge.merge_method]}). GitHub merges it
+                    once reviews and checks pass.
+                  </p>
+                  <button
+                    disabled={!!busy}
+                    onClick={() =>
+                      void send(
+                        'auto',
+                        () =>
+                          api.githubPull(remote.owner, remote.repo, {
+                            action: 'auto_merge',
+                            number,
+                            enable: false,
+                          }),
+                        'Turned off auto-merge.',
+                      )
+                    }
+                  >
+                    {busy === 'auto' && <Spinner />}
+                    Turn off auto-merge
+                  </button>
+                </div>
+              )}
+              {(!blocker || autoMerge) && (
                 <label>
                   Merge method
                   <ChoicePicker
@@ -738,6 +832,29 @@ export function PullRequestDetail({
                     }}
                   />
                 </label>
+              )}
+              {autoMerge && (
+                <button
+                  className="primary"
+                  disabled={!!busy || !pr.head.sha}
+                  onClick={() =>
+                    void send(
+                      'auto',
+                      () =>
+                        api.githubPull(remote.owner, remote.repo, {
+                          action: 'auto_merge',
+                          number,
+                          enable: true,
+                          method,
+                          sha: pr.head.sha ?? '',
+                        }),
+                      'GitHub will merge this once reviews and checks pass.',
+                    )
+                  }
+                >
+                  {busy === 'auto' ? <Spinner /> : <GitMerge size={14} />}
+                  Merge when ready
+                </button>
               )}
               {confirming && !blocker ? (
                 <div className="pr-confirm" role="group" aria-label="Confirm merge">
@@ -775,13 +892,16 @@ export function PullRequestDetail({
                   </div>
                 </div>
               ) : (
-                <button
-                  className="primary"
-                  disabled={!!busy || !!blocker || !pr.head.sha}
-                  onClick={() => setConfirming(true)}
-                >
-                  <GitMerge size={14} /> Merge pull request
-                </button>
+                !autoMerge &&
+                !pr.auto_merge && (
+                  <button
+                    className="primary"
+                    disabled={!!busy || !!blocker || !pr.head.sha}
+                    onClick={() => setConfirming(true)}
+                  >
+                    <GitMerge size={14} /> Merge pull request
+                  </button>
+                )
               )}
             </div>
           </>

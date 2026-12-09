@@ -19,6 +19,7 @@ import type {
   Signing,
   Snapshot,
   StaleBranches,
+  LostCommit,
   StarterFiles,
   StashDetails,
 } from './types';
@@ -30,6 +31,7 @@ import type {
   PullAction,
   PullFilter,
   PullRequest,
+  ViewedFiles,
 } from './github';
 import type { OpenRequest } from './openRequests';
 import type { Alerts, StartedRun } from './alerts';
@@ -77,6 +79,7 @@ export const api = {
     invoke<number>('merge_count', { path, reference }),
   /** Local branches that were merged or whose remote branch is gone. */
   staleBranches: (path: string) => invoke<StaleBranches>('stale_branches', { path }),
+  lostCommits: (path: string) => invoke<LostCommit[]>('lost_commits', { path }),
   mergePreflight: (path: string, target: string) =>
     invoke<MergePreflight>('merge_preflight', { path, target }),
   branchPolicy: (owner: string, repo: string, branch: string) =>
@@ -112,8 +115,9 @@ export const api = {
   /** Follow changes in one repository, or in none. */
   watch: (path: string | null) => invoke<void>('watch_repository', { path }),
   /** What `head` has that `base` lacks, and its changed files. */
-  compare: (path: string, base: string, head: string) =>
-    invoke<Comparison>('compare', { path, base, head }).then(sortFiles),
+  /** `head` null compares the working files; `direct` skips the merge base. */
+  compare: (path: string, base: string, head: string | null, direct = false) =>
+    invoke<Comparison>('compare', { path, base, head, direct }).then(sortFiles),
   /** Linked worktrees, submodules and Git LFS status. */
   linked: (path: string) => invoke<Linked>('linked', { path }),
   /** Commit signing from the global Git configuration. */
@@ -147,6 +151,9 @@ export const api = {
     }),
   githubPull: <T>(owner: string, repo: string, request: PullAction) =>
     invoke<T>('github_pull', { owner, repo, request }),
+  /** The pull request's files the signed-in person marked as viewed. */
+  githubViewedFiles: (owner: string, repo: string, number: number) =>
+    invoke<ViewedFiles>('github_viewed_files', { owner, repo, number }),
   githubIssue: <T>(owner: string, repo: string, request: IssueAction) =>
     invoke<T>('github_issue', { owner, repo, request }),
   /** Edit, delete or react to a comment, or resolve a review thread. */

@@ -15,12 +15,13 @@ export const DEFAULT_CODE_SIZE = 11;
  */
 export const WRAP_LIMIT = 2000;
 
-export const codeDisplay = ({
-  codeSize,
-  wrapLines,
-}: Pick<Appearance, 'codeSize' | 'wrapLines'>) => {
+export const codeDisplay = (
+  { codeSize, wrapLines, splitDiff }: Pick<Appearance, 'codeSize' | 'wrapLines' | 'splitDiff'>,
+  /** Saves the side-by-side choice; without it, the choice lasts while the diff is open. */
+  onSplit?: (split: boolean) => Promise<void>,
+) => {
   const size = codeSize ?? DEFAULT_CODE_SIZE;
-  return { size, rowHeight: size + 9, wrap: !!wrapLines };
+  return { size, rowHeight: size + 9, wrap: !!wrapLines, split: !!splitDiff, onSplit };
 };
 export type CodeDisplay = ReturnType<typeof codeDisplay>;
 

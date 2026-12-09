@@ -763,10 +763,21 @@ impl GitService {
 
     /// Compare `head` with `base` like a pull request would: the commits each
     /// has that the other lacks, and the files `head` changed since they forked.
-    pub fn compare(&self, path: &str, base: &str, head: &str) -> Result<Comparison> {
+    /// Compare `head` with `base`: like a pull request, from their merge base, or
+    /// `direct`ly from `base`, as for two commits or a tag. Without `head`, the
+    /// working files are compared with `base`, and the commits are HEAD's.
+    pub fn compare(
+        &self,
+        path: &str,
+        base: &str,
+        head: Option<&str>,
+        direct: bool,
+    ) -> Result<Comparison> {
         let root = self.root(path)?;
         validate_ref(base)?;
-        validate_ref(head)?;
+        if let Some(head) = head {
+            validate_ref(head)?;
+        }
         let resolve = |name: &str| {
             self.text(
                 &root,
@@ -775,7 +786,8 @@ impl GitService {
             .map_err(|_| AppError::new("invalid_ref", format!("{name} is not a branch or commit.")))
         };
         let base_oid = resolve(base)?;
-        let head_oid = resolve(head)?;
+        let head_oid = resolve(head.unwrap_or("HEAD"))?;
+        let working = head.is_none();
         let commits = |range: &str| -> Result<Vec<Commit>> {
             Ok(parse_history(&self.run(
                 &root,
@@ -797,20 +809,26 @@ impl GitService {
             .text(&root, &["merge-base", &base_oid, &head_oid])
             .ok()
             .filter(|oid| !oid.is_empty());
+        let from = if direct || working {
+            Some(base_oid.clone())
+        } else {
+            merge_base.clone()
+        };
+        // The working files are the other side when there is no head.
+        let ends = |from: &str, first: &[&'static str]| -> Vec<String> {
+            let mut args: Vec<String> = first.iter().map(|arg| (*arg).to_owned()).collect();
+            args.push(from.to_owned());
+            if !working {
+                args.push(head_oid.clone());
+            }
+            args.push("--".into());
+            args
+        };
         let mut files = Vec::new();
-        if let Some(from) = &merge_base {
-            let names = self.run(
-                &root,
-                &[
-                    "diff",
-                    "--name-status",
-                    "--no-renames",
-                    "-z",
-                    from,
-                    &head_oid,
-                    "--",
-                ],
-            )?;
+        if let Some(from) = &from {
+            let args = ends(from, &["diff", "--name-status", "--no-renames", "-z"]);
+            let args: Vec<&str> = args.iter().map(String::as_str).collect();
+            let names = self.run(&root, &args)?;
             let fields: Vec<_> = names.split(|byte| *byte == 0).collect();
             for pair in fields
                 .chunks(2)
@@ -825,18 +843,9 @@ impl GitService {
                     deletions: None,
                 });
             }
-            if let Ok(stats) = self.run(
-                &root,
-                &[
-                    "diff",
-                    "--numstat",
-                    "--no-renames",
-                    "-z",
-                    from,
-                    &head_oid,
-                    "--",
-                ],
-            ) {
+            let args = ends(from, &["diff", "--numstat", "--no-renames", "-z"]);
+            let args: Vec<&str> = args.iter().map(String::as_str).collect();
+            if let Ok(stats) = self.run(&root, &args) {
                 apply_line_stats(&mut files, &parse_numstat(&stats));
             }
         }
@@ -844,6 +853,8 @@ impl GitService {
             base: base_oid,
             head: head_oid,
             merge_base,
+            from,
+            working,
             ahead,
             behind,
             files,
@@ -1196,24 +1207,29 @@ impl GitService {
             return Ok(diff_preview(&bytes));
         }
         if source == "compare" {
-            // "<base>..<head>": the change from the merge base to the compared tip.
+            // "<from>..<head>": the change from the merge base, or another commit, to
+            // the compared tip. "<from>.." compares the working file with `from`.
             let range = oid.unwrap_or_default();
             let (base, head) = range
                 .split_once("..")
                 .ok_or_else(|| AppError::new("invalid_request", "Choose what to compare."))?;
             validate_oid(base)?;
-            validate_oid(head)?;
+            if !head.is_empty() {
+                validate_oid(head)?;
+            }
             let literal = format!(":(literal){file}");
-            let bytes = run_diff(&[
+            let mut args = vec![
                 "diff",
                 "--no-ext-diff",
                 "--no-textconv",
                 "--no-renames",
                 base,
-                head,
-                "--",
-                &literal,
-            ])?;
+            ];
+            if !head.is_empty() {
+                args.push(head);
+            }
+            args.extend(["--", &literal]);
+            let bytes = run_diff(&args)?;
             return Ok(diff_preview(&bytes));
         }
         if let Some(mime) = crate::image_preview::mime_type(file) {
@@ -3279,6 +3295,10 @@ pub struct Comparison {
     pub base: String,
     pub head: String,
     pub merge_base: Option<String>,
+    /// The commit the files are compared from: the merge base, or `base` itself.
+    pub from: Option<String>,
+    /// The files are the working files rather than `head`'s.
+    pub working: bool,
     pub ahead: Vec<Commit>,
     pub behind: Vec<Commit>,
     pub files: Vec<FileChange>,
@@ -5721,7 +5741,7 @@ b
         git.run(dir.path(), &["switch", "main"]).unwrap();
         commit("bird", "tweet\n");
 
-        let compared = git.compare(path, "main", "feature").unwrap();
+        let compared = git.compare(path, "main", Some("feature"), false).unwrap();
         let subjects = |commits: &[Commit]| -> Vec<String> {
             commits
                 .iter()
@@ -5747,10 +5767,43 @@ b
             .diff(path, "cat", "compare", Some("main..feature"))
             .is_err());
         assert_eq!(
-            git.compare(path, "main", "missing").unwrap_err().code,
+            git.compare(path, "main", Some("missing"), false)
+                .unwrap_err()
+                .code,
             "invalid_ref"
         );
-        assert!(git.compare(path, "main", "--output=x").is_err());
+        assert!(git
+            .compare(path, "main", Some("--output=x"), false)
+            .is_err());
+
+        // Directly, main's bird counts too, as a change feature lacks.
+        let direct = git.compare(path, "main", Some("feature"), true).unwrap();
+        assert_eq!(direct.from.as_deref(), Some(direct.base.as_str()));
+        let files: Vec<_> = direct
+            .files
+            .iter()
+            .map(|file| (file.path.as_str(), file.index.as_str()))
+            .collect();
+        assert_eq!(files, [("bird", "D"), ("cat", "M"), ("dog", "A")]);
+
+        // Against the working files, edits not yet committed are included.
+        std::fs::write(dir.path().join("bird"), "tweet\nchirp\n").unwrap();
+        let first = git
+            .text(dir.path(), &["rev-list", "--max-parents=0", "HEAD"])
+            .unwrap();
+        let working = git.compare(path, &first, None, false).unwrap();
+        assert!(working.working);
+        assert_eq!(subjects(&working.ahead), ["tweet"]);
+        let bird = working
+            .files
+            .iter()
+            .find(|file| file.path == "bird")
+            .unwrap();
+        assert_eq!((bird.index.as_str(), bird.additions), ("A", Some(2)));
+        let diff = git
+            .diff(path, "bird", "compare", Some(&format!("{first}..")))
+            .unwrap();
+        assert!(diff.text.contains("+chirp"));
     }
     #[test]
     fn identity_round_trips_through_a_config_file() {

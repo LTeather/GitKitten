@@ -35,3 +35,24 @@ test('working changes fill the main section and closing restores history', async
   await expect(page.getByRole('textbox', { name: 'Find a commit' })).toBeFocused();
   await expect(diff).toBeHidden();
 });
+
+test('the side-by-side choice is saved and kept for the next diff', async ({ page }) => {
+  await openWorkspace(page, { mode: 'syntax-preview' });
+  const file = page.getByRole('button', { name: 'src/Settings.tsx', exact: true });
+  const diff = page.getByRole('region', { name: 'File diff' });
+  await file.click();
+  await diff.getByRole('button', { name: 'Split diff', exact: true }).click();
+  await expect(diff.locator('.split-row')).not.toHaveCount(0);
+  await expect
+    .poll(() => page.evaluate(() => (window as any).__gitkittenTest.settings.splitDiff))
+    .toBe(true);
+  await page.getByRole('button', { name: 'Close diff' }).click();
+  await file.click();
+  await expect(diff.locator('.split-row')).not.toHaveCount(0);
+
+  // A layout that cannot be saved goes back to the saved one.
+  await page.evaluate(() => ((window as any).__gitkittenTest.saveSettingsError = true));
+  await diff.getByRole('button', { name: 'Unified diff', exact: true }).click();
+  await expect(page.getByText(/Could not save the diff layout/).first()).toBeVisible();
+  await expect(diff.locator('.split-row')).not.toHaveCount(0);
+});

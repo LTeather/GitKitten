@@ -2182,8 +2182,83 @@ summary::-webkit-details-marker {
 }
 /* GitHub Desktop-style working tree checklist. */
 .changes-filter {
+  display: flex;
+  align-items: stretch;
+  gap: 6px;
   padding: 10px 14px;
   border-bottom: 1px solid var(--line);
+}
+.changes-filter > .search-field {
+  flex: 1;
+}
+/* List or folders: two joined buttons beside the filter, the chosen one lit. */
+.layout-switch {
+  display: flex;
+  flex-shrink: 0;
+  border: 1px solid var(--tone-303949);
+  border-radius: 6px;
+  overflow: hidden;
+}
+.layout-switch button {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: var(--tone-131822);
+  color: var(--tone-71819b);
+}
+.layout-switch button + button {
+  border-left: 1px solid var(--tone-303949);
+}
+.layout-switch button:hover:not([aria-pressed='true']) {
+  background: var(--hover-0c);
+  color: var(--tone-bdc8da);
+}
+.layout-switch button[aria-pressed='true'] {
+  color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 22%, var(--tone-131822));
+}
+/* Each folder level steps in; files also clear the width of a folder's arrow. */
+.changes-tree .change-item {
+  padding-left: calc(14px + var(--depth, 0) * 14px + 25px);
+}
+.changes-tree .change-folder {
+  padding-left: calc(14px + var(--depth, 0) * 14px);
+}
+.change-item > .folder-twist {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 16px;
+  height: 16px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--tone-8592a7);
+  flex-shrink: 0;
+}
+.folder-twist svg {
+  transition: transform var(--motion-fast) var(--ease-out);
+}
+.folder-twist[aria-expanded='true'] svg {
+  transform: rotate(90deg);
+}
+.folder-icon {
+  flex-shrink: 0;
+  color: var(--accent);
+}
+.change-folder-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 10px;
+  font-weight: 600;
+  color: var(--tone-c8d0df);
 }
 .changes-select-all {
   display: flex;
@@ -2284,7 +2359,7 @@ input[type='checkbox']:disabled {
 /* Keep the icon close to its file name in every file list. */
 .change-file,
 .historical-file,
-.pr-file > button {
+.pr-file-row > button {
   gap: 5px;
 }
 .change-file > .change-file-name {
@@ -3234,12 +3309,47 @@ span.line-toggle {
   font-weight: 500;
   letter-spacing: 0;
 }
-.pr-file > button {
-  width: 100%;
+.pr-file-row {
+  display: flex;
+  align-items: center;
+}
+.pr-file-row > button {
+  flex: 1;
+  min-width: 0;
   justify-content: flex-start;
-  padding: 5px 14px;
+  padding: 5px 8px 5px 14px;
   border-radius: 0;
   font-size: 10px;
+}
+/* Viewed files fade, as on GitHub, and their box stays at the end of the row. */
+.pr-file-viewed {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  flex-shrink: 0;
+  padding: 0 14px 0 6px;
+  font-size: 10px;
+  color: var(--muted);
+  cursor: pointer;
+}
+.pr-file.viewed .pr-file-name {
+  color: var(--muted);
+}
+.pr-file-changed {
+  font-size: 9px;
+  color: var(--tone-dfbe83);
+  white-space: nowrap;
+}
+.pr-viewed-count {
+  margin-left: 8px;
+  font-weight: 500;
+  letter-spacing: 0;
+  color: var(--muted);
+}
+.pr-auto-merge {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
 }
 .pr-file-name {
   flex: 1;
@@ -6686,6 +6796,66 @@ button.blame-commit:hover {
   font-size: 11px;
   line-height: 1.5;
   color: var(--tone-dfbe83);
+}
+
+/* Lost commits: what each was and where it was left, with ways to bring it back. */
+.recover-dialog {
+  width: min(620px, calc(100vw - 48px));
+}
+.recover-filter {
+  margin: 0 24px 10px;
+  width: calc(100% - 48px);
+}
+.recover-list {
+  list-style: none;
+  margin: 0;
+  padding: 4px 12px;
+  max-height: 360px;
+  overflow-y: auto;
+  border-top: 1px solid var(--line);
+  > li {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    padding: 8px 12px;
+    border-radius: 6px;
+    &:hover {
+      background: var(--hover-08);
+    }
+  }
+  > li.subtle-empty:hover {
+    background: none;
+  }
+  .recover-commit {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+  }
+  strong {
+    font-size: 12px;
+    font-weight: 550;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  small {
+    font-size: 10px;
+    color: var(--muted);
+  }
+  code {
+    color: var(--tone-c3cad8);
+  }
+}
+.recover-actions {
+  display: flex;
+  gap: 6px;
+  flex-shrink: 0;
+  button {
+    padding: 4px 8px;
+    font-size: 10px;
+  }
 }
 
 /* A folder dragged over the window from the file manager. */
