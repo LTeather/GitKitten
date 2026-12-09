@@ -762,6 +762,35 @@ impl GitHub {
         })
     }
 
+    /// Pull requests and issues waiting for the signed-in person: review requests,
+    /// their own pull requests that failed checks or need changes, mentions and
+    /// assignments. Read only when the inbox is opened, never polled.
+    pub async fn inbox(&self) -> Result<Inbox> {
+        let find = |query: &'static str| async move {
+            let value = self
+                .send(client().get(search_url(query, 1, INBOX_SIZE)?))
+                .await?;
+            Ok::<_, AppError>(inbox_items(&value))
+        };
+        let [reviews, failing, changes, mentions, assigned] = INBOX_QUERIES;
+        Ok(Inbox {
+            reviews: find(reviews).await?,
+            failing: find(failing).await?,
+            changes: find(changes).await?,
+            mentions: find(mentions).await?,
+            assigned: find(assigned).await?,
+        })
+    }
+
+    /// How many commits the base branch has that the pull request's head lacks.
+    pub async fn behind(&self, owner: &str, repo: &str, base: &str, head: &str) -> Result<u64> {
+        let path = behind_path(owner, repo, base, head)?;
+        let value = self
+            .send(client().get(format!("{}{path}", api_base(&host()))))
+            .await?;
+        Ok(value["behind_by"].as_u64().unwrap_or(0))
+    }
+
     /// The latest workflow runs an account started in a repository.
     pub async fn started_runs(&self, owner: &str, repo: &str, login: &str) -> Result<Vec<Run>> {
         let url = started_runs_path(owner, repo, login)?;
@@ -1337,6 +1366,12 @@ pub enum PullAction {
         path: String,
         viewed: bool,
     },
+    /// Merge the base branch's newer commits into the pull request's branch, on
+    /// GitHub, only while its head is still the commit the user saw.
+    UpdateBranch {
+        number: u32,
+        sha: String,
+    },
     /// Let GitHub merge once reviews and checks pass, or stop it from doing so.
     AutoMerge {
         number: u32,
@@ -1616,6 +1651,57 @@ pub struct Alerts {
     reviews: Vec<Alert>,
     failing: Vec<Alert>,
 }
+/// Something on GitHub waiting for the signed-in person.
+#[derive(Debug, Serialize, PartialEq)]
+pub struct InboxItem {
+    /// `owner/name`.
+    repo: String,
+    number: u64,
+    title: String,
+    /// A pull request rather than an issue.
+    pull: bool,
+    /// When it last changed (ISO 8601).
+    updated: String,
+    author: Option<String>,
+}
+/// What needs the signed-in person's attention, newest first in each list.
+#[derive(Debug, Serialize, PartialEq)]
+pub struct Inbox {
+    reviews: Vec<InboxItem>,
+    failing: Vec<InboxItem>,
+    changes: Vec<InboxItem>,
+    mentions: Vec<InboxItem>,
+    assigned: Vec<InboxItem>,
+}
+/// Each list of the inbox and the search that fills it.
+const INBOX_QUERIES: [&str; 5] = [
+    "is:open is:pr archived:false review-requested:@me",
+    "is:open is:pr archived:false author:@me status:failure",
+    "is:open is:pr archived:false author:@me review:changes_requested",
+    "is:open archived:false mentions:@me",
+    "is:open archived:false assignee:@me",
+];
+const INBOX_SIZE: u32 = 30;
+fn inbox_items(value: &Value) -> Vec<InboxItem> {
+    value["items"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|item| {
+            let (rest, name) = item["repository_url"].as_str()?.rsplit_once('/')?;
+            let owner = rest.rsplit('/').next()?;
+            Some(InboxItem {
+                repo: format!("{owner}/{name}"),
+                number: item["number"].as_u64()?,
+                title: item["title"].as_str()?.to_owned(),
+                pull: item.get("pull_request").is_some_and(|pull| !pull.is_null()),
+                updated: item["updated_at"].as_str().unwrap_or_default().to_owned(),
+                author: item["user"]["login"].as_str().map(str::to_owned),
+            })
+        })
+        .collect()
+}
+
 fn alert_items(value: &Value) -> Vec<Alert> {
     value["items"]
         .as_array()
@@ -1646,6 +1732,40 @@ fn valid_branch(value: &str) -> bool {
 }
 
 const REVIEW_COMMENTS: usize = 100;
+
+/// A full hexadecimal commit ID.
+fn is_commit_id(value: &str) -> bool {
+    value.len() == 40 && value.bytes().all(|b| b.is_ascii_hexdigit())
+}
+
+/// A branch name for a URL path: its slashes kept, everything else unusual escaped.
+fn branch_in_path(branch: &str) -> String {
+    branch
+        .bytes()
+        .map(|b| {
+            if b.is_ascii_alphanumeric() || b"-._~/".contains(&b) {
+                (b as char).to_string()
+            } else {
+                format!("%{b:02X}")
+            }
+        })
+        .collect()
+}
+
+/// The comparison that says how many commits `base` has that `head` lacks.
+fn behind_path(owner: &str, repo: &str, base: &str, head: &str) -> Result<String> {
+    let base_path = repo_path(Some(owner), Some(repo))?;
+    if !valid_branch(base) || !is_commit_id(head) {
+        return Err(AppError::new(
+            "invalid_request",
+            "Reload the pull request to compare its branch.",
+        ));
+    }
+    Ok(format!(
+        "{base_path}/compare/{}...{head}?per_page=1",
+        branch_in_path(base)
+    ))
+}
 
 /// Check the commit, file and line that a comment is about.
 fn check_line(sha: &str, path: &str, line: u32, side: &str) -> Result<()> {
@@ -1833,6 +1953,17 @@ fn write_plan(
                 },
                 format!("{base_path}/pulls/{number}/requested_reviewers"),
                 json!({"reviewers":[login]}),
+            ))
+        }
+        PullAction::UpdateBranch { number, sha } => {
+            let number = pull_number(Some(u64::from(*number)))?;
+            if !is_commit_id(sha) {
+                return invalid("Reload the pull request before updating its branch.");
+            }
+            Ok((
+                reqwest::Method::PUT,
+                format!("{base_path}/pulls/{number}/update-branch"),
+                json!({"expected_head_sha":sha}),
             ))
         }
         // Sent through GraphQL by `set_draft` and `graphql_plan`.
@@ -2638,6 +2769,59 @@ mod tests {
         assert_eq!((runs[0].id, runs[0].attempt), (17_000_000_000, 2));
         assert_eq!(runs[0].conclusion.as_deref(), Some("success"));
         assert_eq!(runs[0].pulls, vec![7]);
+    }
+
+    #[test]
+    fn update_branch_sends_the_head_the_user_saw() {
+        let sha = "a".repeat(40);
+        let (method, path, body) = write_plan(
+            "cat",
+            "kitten",
+            &PullAction::UpdateBranch {
+                number: 7,
+                sha: sha.clone(),
+            },
+        )
+        .unwrap();
+        assert_eq!(method, reqwest::Method::PUT);
+        assert_eq!(path, "/repos/cat/kitten/pulls/7/update-branch");
+        assert_eq!(body, json!({ "expected_head_sha": sha }));
+        for (number, sha) in [(7, "abc".to_string()), (0, "a".repeat(40))] {
+            assert!(
+                write_plan("cat", "kitten", &PullAction::UpdateBranch { number, sha }).is_err()
+            );
+        }
+    }
+
+    #[test]
+    fn behind_counts_compare_a_branch_with_a_commit() {
+        let head = "b".repeat(40);
+        assert_eq!(
+            behind_path("cat", "kitten", "release/1.0", &head).unwrap(),
+            format!("/repos/cat/kitten/compare/release/1.0...{head}?per_page=1")
+        );
+        assert_eq!(
+            behind_path("cat", "kitten", "fix#2", &head).unwrap(),
+            format!("/repos/cat/kitten/compare/fix%232...{head}?per_page=1")
+        );
+        assert!(behind_path("cat", "kitten", "main", "HEAD").is_err());
+        assert!(behind_path("cat", "kitten", "a..b", &head).is_err());
+    }
+
+    #[test]
+    fn inbox_items_say_whether_they_are_pull_requests() {
+        let found = inbox_items(&json!({"items":[
+            {"repository_url":"https://api.github.com/repos/cat/kitten","number":7,"title":"Gates",
+             "pull_request":{"url":"x"},"updated_at":"2026-01-02T03:04:05Z","user":{"login":"tom"}},
+            {"repository_url":"https://api.github.com/repos/cat/kitten","number":8,"title":"Bowl",
+             "updated_at":"2026-01-01T00:00:00Z","user":null},
+            {"number":9}
+        ]}));
+        assert_eq!(found.len(), 2);
+        assert!(found[0].pull);
+        assert_eq!(found[0].author.as_deref(), Some("tom"));
+        assert!(!found[1].pull);
+        assert_eq!(found[1].author, None);
     }
 
     #[test]

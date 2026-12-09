@@ -571,18 +571,6 @@ button,
 .kitten-body.listening > .kitten-ear {
   animation: kitten-twitch 0.55s ease-in-out 0.6s 3;
 }
-.checks-waiting {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  margin: 0 0 6px;
-  color: var(--muted);
-  font-size: 11px;
-}
-.checks-waiting > .sleeping-kitten > .kitten-z {
-  display: none;
-}
-
 /* A check or run whose state changed other than by finishing fades across. */
 .state-swapped {
   animation: state-swap 0.3s var(--ease-out);

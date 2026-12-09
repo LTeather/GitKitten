@@ -11,10 +11,22 @@ it('remembers quietly at first, then reports only what is new', () => {
   const first = newAlerts(null, { reviews: [alert(1)], failing: [alert(2)] });
   expect(first.notices).toEqual([]);
   const second = newAlerts(first.seen, { reviews: [alert(1), alert(3)], failing: [] });
-  expect(second.notices).toEqual([{ title: 'Review requested', body: 'Change 3 (kitten/cat#3)' }]);
+  expect(second.notices).toEqual([
+    {
+      title: 'Review requested',
+      body: 'Change 3 (kitten/cat#3)',
+      target: { repo: 'kitten/cat', pull: 3 },
+    },
+  ]);
   // Checks that pass and then fail again are news again.
   const third = newAlerts(second.seen, { reviews: [alert(1), alert(3)], failing: [alert(2)] });
-  expect(third.notices).toEqual([{ title: 'Checks failed', body: 'Change 2 (kitten/cat#2)' }]);
+  expect(third.notices).toEqual([
+    {
+      title: 'Checks failed',
+      body: 'Change 2 (kitten/cat#2)',
+      target: { repo: 'kitten/cat', pull: 2 },
+    },
+  ]);
 });
 it('summarises many at once and keeps memory of a full list', () => {
   const none = { reviews: [], failing: [] };
@@ -52,7 +64,11 @@ describe('finished workflow runs', () => {
     expect(first.notices).toEqual([]);
     const second = look(first.seen, [run(1, 'failure'), run(2, 'success')]);
     expect(second.notices).toEqual([
-      { title: 'CI succeeded', body: 'Open gates (kitten/cat, main)' },
+      {
+        title: 'CI succeeded',
+        body: 'Open gates (kitten/cat, main)',
+        target: { repo: 'kitten/cat', run: 2 },
+      },
     ]);
     const third = look(second.seen, [run(1, 'failure', { attempt: 2 }), run(2, 'success')]);
     expect(third.notices.map((notice) => notice.title)).toEqual(['CI failed']);

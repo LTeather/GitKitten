@@ -3,6 +3,7 @@
 import type { MenuItem } from './components/ContextMenu';
 import type { GitHubRemote } from './github';
 import { repositoryUrl } from './markdown';
+import { isHidden } from './hiddenRefs';
 import {
   isConflicted,
   shortRef,
@@ -39,6 +40,12 @@ export interface MenuActions {
   copyPatch?: (commit: Commit) => void;
   /** Add the changes ticked for the next commit to an earlier one. */
   addChanges?: { files: number; start: (commit: Commit) => void };
+  /** Leave references out of the graph of all branches, or show them again. */
+  hidden?: {
+    names: string[];
+    toggle: (name: string) => void;
+    hideRemote: (remote: string) => void;
+  };
   /** Keep a branch at the top of its lists, or stop doing so. */
   pins?: {
     names: string[];
@@ -162,8 +169,33 @@ export function refMenu(
     });
   }
   if (items.length) items.push('separator');
+  const hidden = actions.hidden;
+  const remoteName = kind === 'remote' ? ref.name.split('/')[2] : '';
   items.push(
     { label: 'Show history', onSelect: () => actions.showHistory(ref.name) },
+    ...(hidden && !ref.current && !symbolic
+      ? isHidden(hidden.names, ref.name)
+        ? [
+            {
+              label: 'Show in graph',
+              disabled:
+                !hidden.names.includes(ref.name) &&
+                `All of ${remoteName}'s branches are hidden. Show them from the history's header.`,
+              onSelect: () => hidden.toggle(ref.name),
+            },
+          ]
+        : [
+            { label: 'Hide in graph', onSelect: () => hidden.toggle(ref.name) },
+            ...(kind === 'remote'
+              ? [
+                  {
+                    label: `Hide all of ${remoteName}'s branches`,
+                    onSelect: () => hidden.hideRemote(remoteName),
+                  },
+                ]
+              : []),
+          ]
+      : []),
     ...(!ref.current && !symbolic && !detached
       ? [
           {

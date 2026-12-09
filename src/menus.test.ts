@@ -173,6 +173,7 @@ describe('commit menu', () => {
       'Revert changes in commit…',
       'Start bisect from here…',
       'Check out commit…',
+      'Compare with working files',
       '—',
       'Copy SHA',
       'Copy tag',
@@ -316,6 +317,7 @@ describe('bisect, patches and picked commits', () => {
     const items = pickedMenu(chosen, demoSnapshot, false, a, clear);
     expect(labels(items)).toEqual([
       'Cherry-pick 2 commits…',
+      'Compare 2 commits',
       'Copy 2 SHAs',
       '—',
       'Clear selection',

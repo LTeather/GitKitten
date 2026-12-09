@@ -6,6 +6,10 @@ interface Shortcut {
   shift?: boolean;
   /** Pressed with Alt instead of Ctrl or ⌘. */
   alt?: boolean;
+  /** Pressed with Ctrl on every system, as ⌘Tab belongs to macOS. */
+  control?: boolean;
+  /** Other keys that do the same, Shift or not, such as + beside =. */
+  also?: string[];
   label: string;
   keys: string;
 }
@@ -41,13 +45,32 @@ export const shortcuts = {
   back: { key: 'ArrowLeft', alt: true, label: 'Back to the last commit or file', keys: '←' },
   forward: { key: 'ArrowRight', alt: true, label: 'Forward again', keys: '→' },
   help: { key: '/', label: 'Keyboard shortcuts', keys: '/' },
+  previousRepository: {
+    key: 'Tab',
+    control: true,
+    label: 'Switch to the previous repository',
+    keys: 'Tab',
+  },
+  zoomIn: { key: '=', also: ['+'], label: 'Zoom in', keys: '+' },
+  zoomOut: { key: '-', also: ['_'], label: 'Zoom out', keys: '−' },
+  zoomReset: { key: '0', label: 'Actual size', keys: '0' },
 } as const satisfies Record<string, Shortcut>;
 
 /** The keys of a shortcut as this system names them, such as Ctrl, Shift, P. */
 export function shortcutKeys(action: keyof typeof shortcuts): string[] {
   const shortcut: Shortcut = shortcuts[action];
   const mac = /Mac|iPhone|iPad/.test(navigator.platform);
-  const modifier = shortcut.alt ? (mac ? '⌥' : 'Alt') : mac ? '⌘' : 'Ctrl';
+  const modifier = shortcut.alt
+    ? mac
+      ? '⌥'
+      : 'Alt'
+    : shortcut.control
+      ? mac
+        ? '⌃'
+        : 'Ctrl'
+      : mac
+        ? '⌘'
+        : 'Ctrl';
   return [modifier, ...shortcut.keys.split('+')];
 }
 
@@ -60,6 +83,24 @@ export function matchesShortcut(event: KeyboardEvent, action: keyof typeof short
   const shortcut: Shortcut = shortcuts[action];
   // Left unhandled here, the key reaches the menu, so the action runs once.
   if (event.metaKey && !notInMenu.includes(action) && hasAppMenu()) return false;
+  if (shortcut.control)
+    return (
+      !event.defaultPrevented &&
+      !event.isComposing &&
+      event.ctrlKey &&
+      !event.metaKey &&
+      !event.altKey &&
+      event.shiftKey === !!shortcut.shift &&
+      event.key === shortcut.key
+    );
+  if (
+    shortcut.also?.includes(event.key) &&
+    !event.defaultPrevented &&
+    !event.isComposing &&
+    !event.altKey &&
+    (event.ctrlKey || event.metaKey)
+  )
+    return true;
   return (
     !event.defaultPrevented &&
     !event.repeat &&

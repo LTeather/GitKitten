@@ -12,6 +12,8 @@ import type {
   LostCommit,
   Mutation,
   Snapshot,
+  Template,
+  Templates,
   StaleBranch,
   StaleBranches,
   StashDetails,
@@ -456,7 +458,42 @@ export class SandboxRepo {
       files: files.slice(0, 200),
     };
   }
-  history(limit: number, reference?: string | null, file?: string | null): Commit[] {
+  /** Pull request and issue templates at HEAD, found where GitHub looks for them. */
+  templates(): Templates {
+    const tree = this.headTree();
+    const pull: Template[] = [];
+    const issue: Template[] = [];
+    for (const path of Object.keys(tree).sort()) {
+      const lower = path.toLowerCase();
+      const name = (path.split('/').pop() ?? path).replace(/\.md$/i, '').replace(/[_-]/g, ' ');
+      if (/^(docs\/|\.github\/)?pull_request_template(\.md|\/[^/]+\.md)?$/.test(lower))
+        pull.push({ name, body: tree[path] });
+      else if (/^\.github\/issue_template\/[^/]+\.md$/.test(lower)) {
+        const front = /^---\n([\s\S]*?)\n---\n?/.exec(tree[path]);
+        const field = (key: string) =>
+          front?.[1]
+            .split('\n')
+            .find((line) => line.startsWith(`${key}:`))
+            ?.slice(key.length + 1)
+            .trim()
+            .replace(/^["']|["']$/g, '')
+            .trim() || null;
+        issue.push({
+          name: field('name') ?? name,
+          about: field('about'),
+          title: field('title'),
+          body: tree[path].slice(front?.[0].length ?? 0).replace(/^\n+/, ''),
+        });
+      }
+    }
+    return { pull, issue, commit: null };
+  }
+  history(
+    limit: number,
+    reference?: string | null,
+    file?: string | null,
+    hidden: string[] = [],
+  ): Commit[] {
     if (file) {
       let oid = reference ? this.resolve(reference) : this.headOid();
       let path = file;
@@ -489,7 +526,21 @@ export class SandboxRepo {
     }
     const starts = reference
       ? [this.resolve(reference)]
-      : [...new Set([...this.refs.values(), this.headOid()].filter((oid): oid is string => !!oid))];
+      : [
+          ...new Set(
+            [
+              ...[...this.refs]
+                .filter(
+                  ([name]) =>
+                    !hidden.some((item) =>
+                      item.endsWith('/*') ? name.startsWith(item.slice(0, -1)) : item === name,
+                    ),
+                )
+                .map(([, oid]) => oid),
+              this.headOid(),
+            ].filter((oid): oid is string => !!oid),
+          ),
+        ];
     const all = new Set<string>();
     for (const start of starts) for (const oid of this.store.ancestors(start)) all.add(oid);
     return [...all]
@@ -1819,7 +1870,13 @@ ${commit.message.trimEnd()}
           : this.headOid()
             ? [this.headOid()!]
             : [];
-        this.commit(tree, value, parents);
+        // Like `git commit --signoff`: once, after the other trailers.
+        const trailer = `Signed-off-by: ${this.user.name} <${this.user.email}>`;
+        const message =
+          request.signOff && !value.split('\n').includes(trailer)
+            ? `${value.trimEnd()}${/\n[\w-]+: .+$/.test(value.trimEnd()) ? '\n' : '\n\n'}${trailer}`
+            : value;
+        this.commit(tree, message, parents);
         this.stageSelected(paths, tree);
         return '';
       }

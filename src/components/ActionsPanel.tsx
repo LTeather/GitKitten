@@ -36,6 +36,8 @@ import { useToast } from './Toasts';
 
 interface Props {
   remote: GitHubRemote;
+  /** A run to show open, such as one a notice was about; a new object asks again. */
+  focus?: { id: number } | null;
   /** Changes when the panel's refresh button is used. */
   generation: number;
   onLoading: (loading: boolean) => void;
@@ -69,6 +71,7 @@ function StateIcon({
 /** Recent workflow runs: their jobs and logs, and re-running or cancelling them. */
 export function ActionsPanel({
   remote,
+  focus,
   generation,
   onLoading,
   branches,
@@ -91,6 +94,9 @@ export function ActionsPanel({
   const [poll, setPoll] = useState(0);
   const { owner, repo } = remote;
   const shown = useRef('');
+  useEffect(() => {
+    if (focus) setSelected(focus.id);
+  }, [focus]);
 
   useEffect(() => {
     let current = true;

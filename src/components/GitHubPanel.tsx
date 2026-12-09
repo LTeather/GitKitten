@@ -1,13 +1,12 @@
 import { ChoicePicker } from './ChoicePicker';
 import { TabHighlight } from './TabHighlight';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   GitMerge,
   GitPullRequest,
   GitPullRequestClosed,
   GitPullRequestCreate,
   GitPullRequestDraft,
-  RefreshCw,
 } from 'lucide-react';
 import { useChanged } from '../hooks/useChanged';
 import { api } from '../api';
@@ -25,7 +24,7 @@ import { ActionsPanel } from './ActionsPanel';
 import { DateText } from './DateText';
 import { IssuesPanel } from './IssuesPanel';
 import { ItemCard } from './ItemCard';
-import { Spinner } from './Spinner';
+import { RefreshIcon } from './Spinner';
 import { useBrief } from '../hooks/useBrief';
 import { Pagination } from './Pagination';
 import { headBranch, PullRequestCreate, remoteBranches } from './PullRequestCreate';
@@ -70,7 +69,7 @@ interface Props {
   /** Changes to open the new pull request form. */
   createRequest?: number;
   /** The tab to show; a new object asks for it again. */
-  openTab?: { tab: GitHubTab };
+  openTab?: { tab: GitHubTab; issue?: number; run?: number };
   /** Start a local branch for an issue. */
   onIssueBranch?: (issue: Issue) => void;
   /** Close an issue with the next commit; absent while amending. */
@@ -96,6 +95,9 @@ export function GitHubPanel({
   finishPull,
 }: Props) {
   const [tab, setTab] = useState<GitHubTab>(openTab?.tab ?? 'pulls');
+  // The issue or run the last request named, as a new object for each request.
+  const issueFocus = useMemo(() => (openTab?.issue ? { number: openTab.issue } : null), [openTab]);
+  const runFocus = useMemo(() => (openTab?.run ? { id: openTab.run } : null), [openTab]);
   const [pulls, setPulls] = useState<PullRequest[]>([]);
   const [pullFilter, setPullFilter] = useState<'pulls' | 'pulls_closed'>('pulls');
   // What is typed, and what is searched for once typing pauses.
@@ -266,11 +268,7 @@ export function GitHubPanel({
             reloadList();
           }}
         >
-          {pressed || loading || (tab !== 'pulls' && listLoading) ? (
-            <Spinner size={14} />
-          ) : (
-            <RefreshCw size={14} />
-          )}
+          <RefreshIcon size={14} busy={pressed || loading || (tab !== 'pulls' && listLoading)} />
         </button>
       </div>
       {error && (
@@ -287,6 +285,8 @@ export function GitHubPanel({
         <IssuesPanel
           key={`${remote.owner}/${remote.repo}`}
           remote={remote}
+          path={path}
+          focus={issueFocus}
           viewer={viewer}
           generation={generation}
           onLoading={setListLoading}
@@ -299,6 +299,7 @@ export function GitHubPanel({
         <ActionsPanel
           key={`${remote.owner}/${remote.repo}`}
           remote={remote}
+          focus={runFocus}
           generation={generation}
           onLoading={setListLoading}
           branches={snapshot ? remoteBranches(snapshot, remote) : []}

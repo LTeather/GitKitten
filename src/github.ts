@@ -320,6 +320,8 @@ export type PullAction =
   | { action: 'draft'; number: number; draft: boolean }
   /** Mark a file as viewed by the signed-in person, or not. */
   | { action: 'viewed'; number: number; path: string; viewed: boolean }
+  /** Merge the base branch into the pull request's branch, while its head is `sha`. */
+  | { action: 'update_branch'; number: number; sha: string }
   /** Let GitHub merge the reviewed head once reviews and checks pass, or stop it. */
   | { action: 'auto_merge'; number: number; enable: true; method: MergeMethod; sha: string }
   | { action: 'auto_merge'; number: number; enable: false }
@@ -385,6 +387,8 @@ export function mergeBlocker(pr: PullRequest): string | null {
     return 'GitHub is still checking whether this can merge. Refresh in a moment.';
   if (!pr.mergeable) return 'This branch has conflicts that must be resolved first.';
   if (pr.mergeable_state === 'blocked') return 'Required reviews or checks have not passed yet.';
+  if (pr.mergeable_state === 'behind')
+    return 'This branch must be updated with its base branch before it can merge.';
   return null;
 }
 

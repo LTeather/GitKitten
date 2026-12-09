@@ -5,10 +5,6 @@ import { checksSummary, type Check, type GitHubRemote } from '../github';
 import { CheckIcon } from './CheckIcon';
 import { CheckList } from './CheckList';
 import { Fold } from './Fold';
-import { SleepingKitten } from './SleepingKitten';
-
-/** Checks running longer than this have the kitten listen out for them. */
-const LONG_RUNNING = 120_000;
 
 type Remote = { owner: string; repo: string } | null;
 
@@ -102,18 +98,6 @@ export function CommitChecks({
       </div>
       {shown && (
         <Fold open={open}>
-          {state === 'pending' &&
-            checks.some(
-              (check) =>
-                check.state === 'pending' &&
-                !!check.started_at &&
-                Date.now() - Date.parse(check.started_at) > LONG_RUNNING,
-            ) && (
-              <p className="checks-waiting">
-                <SleepingKitten width={44} mood="listening" />
-                Still running. The kitten is listening out for the rest.
-              </p>
-            )}
           <CheckList checks={checks} remote={remote!} onError={onError} />
         </Fold>
       )}

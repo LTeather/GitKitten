@@ -27,7 +27,7 @@ _Sample data in Dark mode with the Default accent._
 - **See the whole story:** a visual commit graph, branch comparisons, history search, file history and blame.
 - **Commit exactly what you mean:** choose files, hunks or lines, review split and image diffs, and keep unfinished messages across restarts.
 - **Work with branches:** merge, rebase, cherry-pick and edit history, with guarded undo and a three-way conflict editor.
-- **Stay on GitHub:** create and review pull requests, follow conversations and checks, manage issues and run Actions workflows. GitHub Enterprise Server is supported.
+- **Stay on GitHub:** create and review pull requests, follow conversations and checks, manage issues and run Actions workflows, with an inbox of what needs you. GitHub Enterprise Server is supported.
 - **Keep work organized:** owner-grouped repositories, workspaces, pins, a command palette and branch cleanup, plus stashes, tags, worktrees, submodules and Git LFS tools.
 
 Uses your installed Git, SSH agent and credential helper. Transfer progress,

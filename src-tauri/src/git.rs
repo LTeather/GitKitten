@@ -593,6 +593,7 @@ impl GitService {
             count,
         })
     }
+    #[cfg(test)]
     pub fn history(
         &self,
         path: &str,
@@ -600,6 +601,21 @@ impl GitService {
         reference: Option<&str>,
         file: Option<&str>,
     ) -> Result<Vec<Commit>> {
+        self.history_hiding(path, limit, reference, file, &[])
+    }
+    /// History as `history` reads it, but with all references the graph leaves out
+    /// `hidden` branches, remote branches and tags: full names such as
+    /// `refs/remotes/origin/old`, or `refs/remotes/origin/*` for all of a remote's.
+    /// HEAD is always shown.
+    pub fn history_hiding(
+        &self,
+        path: &str,
+        limit: usize,
+        reference: Option<&str>,
+        file: Option<&str>,
+        hidden: &[String],
+    ) -> Result<Vec<Commit>> {
+        let exclusions = hidden_exclusions(hidden)?;
         let root = self.root(path)?;
         // File history follows one path on the selected branch, across renames.
         let file = file.filter(|file| !file.is_empty());
@@ -651,7 +667,20 @@ impl GitService {
             if !has_head && visible_refs.is_empty() {
                 return Ok(vec![]);
             }
-            args.extend(["--branches", "--remotes", "--tags"]);
+            // Each --exclude applies only to the option after it.
+            for (prefix, option) in [
+                ("refs/heads/", "--branches"),
+                ("refs/remotes/", "--remotes"),
+                ("refs/tags/", "--tags"),
+            ] {
+                args.extend(
+                    exclusions
+                        .iter()
+                        .filter(|(kind, _)| *kind == prefix)
+                        .map(|(_, exclude)| exclude.as_str()),
+                );
+                args.push(option);
+            }
             // Include detached HEAD commits, but never pass an unborn HEAD to log.
             if has_head {
                 args.push("HEAD");
@@ -1450,6 +1479,7 @@ impl GitService {
                 crate::selected_commit::CommitOptions {
                     amend: request.amend,
                     skip_hooks: request.skip_hooks,
+                    sign_off: request.sign_off,
                 },
             );
         }
@@ -2946,6 +2976,41 @@ pub(crate) fn operation_state(git_dir: &Path) -> Option<&'static str> {
         None
     }
 }
+/// Hidden references at most, which keeps Git's command line short.
+const HIDDEN_LIMIT: usize = 200;
+
+/// `--exclude` options for hidden references, each with the prefix of the option
+/// (`--branches`, `--remotes` or `--tags`) it must come before. Git matches them
+/// against the names without that prefix, and as patterns, so only a remote's
+/// trailing `/*` is let through as one.
+fn hidden_exclusions(hidden: &[String]) -> Result<Vec<(&'static str, String)>> {
+    let invalid = || AppError::new("invalid_ref", "A hidden branch name is not valid.");
+    if hidden.len() > HIDDEN_LIMIT {
+        return Err(AppError::new(
+            "invalid_request",
+            "Too many branches are hidden. Show some of them again.",
+        ));
+    }
+    hidden
+        .iter()
+        .map(|name| {
+            let (prefix, short) = ["refs/heads/", "refs/remotes/", "refs/tags/"]
+                .into_iter()
+                .find_map(|prefix| Some((prefix, name.strip_prefix(prefix)?)))
+                .ok_or_else(invalid)?;
+            let plain = short.strip_suffix("/*").filter(|remote| {
+                prefix == "refs/remotes/" && !remote.is_empty() && !remote.contains('/')
+            });
+            let checked = plain.unwrap_or(short);
+            validate_ref(checked)?;
+            if checked.chars().any(|c| "*?[\\".contains(c)) || checked.contains("..") {
+                return Err(invalid());
+            }
+            Ok((prefix, format!("--exclude={short}")))
+        })
+        .collect()
+}
+
 pub(crate) fn validate_ref(value: &str) -> Result<()> {
     if value.is_empty() || value.starts_with('-') || value.chars().any(char::is_control) {
         return Err(AppError::new("invalid_ref", "Invalid reference name"));
@@ -3176,6 +3241,9 @@ pub struct Mutation {
     /// For `commit_selected`: leave out the pre-commit and commit-msg hooks.
     #[serde(default, rename = "skipHooks")]
     pub skip_hooks: bool,
+    /// For `commit_selected`: add a `Signed-off-by` trailer.
+    #[serde(default, rename = "signOff")]
+    pub sign_off: bool,
     /// For `push`: tags created in the app to push along with the branch.
     #[serde(default)]
     pub tags: Vec<String>,
@@ -3602,6 +3670,51 @@ pub(crate) mod tests {
             .is_empty());
     }
     /// A service whose discards go to a temporary folder, not the system Trash.
+    #[test]
+    fn hidden_branches_leave_the_history_but_head_stays() {
+        let (dir, git) = repo();
+        let path = dir.path().to_str().unwrap();
+        let commit = |message: &str| {
+            git.run(dir.path(), &["commit", "--allow-empty", "-m", message])
+                .unwrap()
+        };
+        commit("root");
+        git.run(dir.path(), &["checkout", "-b", "feat/a"]).unwrap();
+        commit("A");
+        git.run(dir.path(), &["checkout", "main"]).unwrap();
+        git.run(
+            dir.path(),
+            &["update-ref", "refs/remotes/origin/b", "feat/a"],
+        )
+        .unwrap();
+        let subjects = |hidden: &[&str]| {
+            let hidden: Vec<String> = hidden.iter().map(|name| name.to_string()).collect();
+            git.history_hiding(path, 100, None, None, &hidden)
+                .unwrap()
+                .into_iter()
+                .map(|commit| commit.subject)
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(subjects(&[]), ["A", "root"]);
+        // Still reached through the remote branch.
+        assert_eq!(subjects(&["refs/heads/feat/a"]), ["A", "root"]);
+        assert_eq!(
+            subjects(&["refs/heads/feat/a", "refs/remotes/origin/*"]),
+            ["root"]
+        );
+        assert_eq!(subjects(&["refs/heads/main"]), ["A", "root"]);
+        for invalid in [
+            "feat/a",
+            "refs/heads/*",
+            "refs/heads/-x",
+            "refs/remotes/a/b/*",
+        ] {
+            assert!(git
+                .history_hiding(path, 100, None, None, &[invalid.to_string()])
+                .is_err());
+        }
+    }
+
     pub(crate) fn test_service() -> GitService {
         let git = GitService::new("git".into());
         let trash = std::env::temp_dir().join(format!("gitkitten-trash-{}", std::process::id()));

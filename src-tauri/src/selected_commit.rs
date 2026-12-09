@@ -590,6 +590,8 @@ pub struct CommitOptions {
     pub amend: bool,
     /// Leave out the pre-commit and commit-msg hooks.
     pub skip_hooks: bool,
+    /// Add a `Signed-off-by` trailer for the committer, as `git commit --signoff` does.
+    pub sign_off: bool,
 }
 
 /// The caller already holds GitKitten's per-repository mutation lock.
@@ -616,6 +618,9 @@ pub fn commit(
     }
     if options.skip_hooks {
         commit.push("--no-verify");
+    }
+    if options.sign_off {
+        commit.push("--signoff");
     }
     commit.extend(["-m", message]);
     let output = git.run_with_index(root, &commit, Some(&prepared.selected_index()))?;

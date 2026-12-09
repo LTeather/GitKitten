@@ -3,7 +3,7 @@ import { SettingsSection } from './SettingsSection';
 import { Palette } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import type { Appearance } from '../types';
-import { accentPresets, useReducedMotion } from '../appearance';
+import { accentPresets, useReducedMotion, ZOOMS } from '../appearance';
 import { codeSizes, DEFAULT_CODE_SIZE } from '../codeDisplay';
 import { Monitor, Moon, Sun } from 'lucide-react';
 
@@ -125,6 +125,40 @@ export function AppearanceSettings({ appearance, onSave, onError }: Props) {
           <small id="accent-help">Use a six-digit hex colour, such as #ad98ff.</small>
         </div>
       )}
+      <div className="appearance-row">
+        <div>
+          <span className="appearance-label">Interface size</span>
+          <p>Zoom the whole window. Ctrl or ⌘ with + and − changes it too.</p>
+        </div>
+        <ChoicePicker
+          label="Interface size"
+          value={String(appearance.zoom ?? 100)}
+          disabled={busy}
+          choices={ZOOMS.map((zoom) => ({
+            value: String(zoom),
+            label: zoom === 100 ? '100% (default)' : `${zoom}%`,
+          }))}
+          onChange={(zoom) => void save({ ...appearance, zoom: Number(zoom) })}
+        />
+      </div>
+      <div className="appearance-row">
+        <div>
+          <span className="appearance-label">Density</span>
+          <p>Compact fits more commits, files and branches on screen.</p>
+        </div>
+        <ChoicePicker
+          label="Density"
+          value={appearance.density ?? 'comfortable'}
+          disabled={busy}
+          choices={[
+            { value: 'comfortable', label: 'Comfortable' },
+            { value: 'compact', label: 'Compact' },
+          ]}
+          onChange={(density) =>
+            void save({ ...appearance, density: density as Appearance['density'] })
+          }
+        />
+      </div>
       <div className="appearance-row">
         <div>
           <span className="appearance-label">Diff text size</span>

@@ -33,9 +33,118 @@ fn target(root: &Path, file: &str) -> Result<PathBuf> {
     Ok(path)
 }
 
-/// Editors "Open in editor" knows: three open through their URL schemes, and
+/// Editors "Open in editor" knows: VS Code, Cursor, Windsurf and Zed open through
+/// their URL schemes, JetBrains IDEs are found where they are usually installed, and
 /// `custom` starts a chosen program directly (never through a shell).
-pub const EDITORS: [&str; 4] = ["vscode", "vscode-insiders", "cursor", "custom"];
+pub const EDITORS: [&str; 7] = [
+    "vscode", "cursor", "windsurf", "zed", "webstorm", "phpstorm", "custom",
+];
+
+/// Where a JetBrains IDE's launcher usually is: on PATH, among JetBrains Toolbox's
+/// scripts, or in the IDE's own installation. `name` is `webstorm` or `phpstorm`.
+fn jetbrains_candidates(name: &str) -> Vec<PathBuf> {
+    let title = if name == "webstorm" {
+        "WebStorm"
+    } else {
+        "PhpStorm"
+    };
+    let mut found = vec![];
+    let programs: &[String] = if cfg!(windows) {
+        &[
+            format!("{name}64.exe"),
+            format!("{name}.exe"),
+            format!("{name}.cmd"),
+        ]
+    } else {
+        &[name.to_string()]
+    };
+    if let Some(path) = std::env::var_os("PATH") {
+        for folder in std::env::split_paths(&path) {
+            found.extend(programs.iter().map(|program| folder.join(program)));
+        }
+    }
+    let home =
+        std::env::var_os(if cfg!(windows) { "USERPROFILE" } else { "HOME" }).map(PathBuf::from);
+    if cfg!(windows) {
+        if let Some(local) = std::env::var_os("LOCALAPPDATA").map(PathBuf::from) {
+            let scripts = local.join("JetBrains").join("Toolbox").join("scripts");
+            found.extend(programs.iter().map(|program| scripts.join(program)));
+            found.extend(installed_in(&local.join("Programs"), title, name));
+        }
+        for variable in ["ProgramFiles", "ProgramFiles(x86)"] {
+            if let Some(folder) = std::env::var_os(variable).map(PathBuf::from) {
+                found.extend(installed_in(&folder.join("JetBrains"), title, name));
+            }
+        }
+    } else if cfg!(target_os = "macos") {
+        let bundle = |folder: PathBuf| {
+            folder
+                .join(format!("{title}.app"))
+                .join("Contents/MacOS")
+                .join(name)
+        };
+        found.push(bundle(PathBuf::from("/Applications")));
+        if let Some(home) = &home {
+            found.push(bundle(home.join("Applications")));
+            found.push(
+                home.join("Library/Application Support/JetBrains/Toolbox/scripts")
+                    .join(name),
+            );
+        }
+    } else {
+        if let Some(home) = &home {
+            found.push(
+                home.join(".local/share/JetBrains/Toolbox/scripts")
+                    .join(name),
+            );
+        }
+        found.push(PathBuf::from("/snap/bin").join(name));
+        found.extend(installed_in(Path::new("/opt"), title, name));
+    }
+    found
+}
+
+/// Launchers in folders such as `WebStorm 2025.3/bin`, newest version first.
+fn installed_in(folder: &Path, title: &str, name: &str) -> Vec<PathBuf> {
+    let Ok(entries) = std::fs::read_dir(folder) else {
+        return vec![];
+    };
+    let mut folders: Vec<PathBuf> = entries
+        .flatten()
+        .map(|entry| entry.path())
+        .filter(|path| {
+            path.file_name()
+                .and_then(|name| name.to_str())
+                .is_some_and(|folder| folder.to_lowercase().starts_with(&title.to_lowercase()))
+        })
+        .collect();
+    folders.sort();
+    folders.reverse();
+    let program = if cfg!(windows) {
+        format!("{name}64.exe")
+    } else {
+        format!("{name}.sh")
+    };
+    folders
+        .into_iter()
+        .map(|folder| folder.join("bin").join(&program))
+        .collect()
+}
+
+fn jetbrains_program(name: &str) -> Result<PathBuf> {
+    jetbrains_candidates(name)
+        .into_iter()
+        .find(|path| path.is_file())
+        .ok_or_else(|| {
+            let title = if name == "webstorm" { "WebStorm" } else { "PhpStorm" };
+            AppError::new(
+                "editor_missing",
+                format!(
+                    "{title} was not found. Install it, or choose its program with Other editor in Settings."
+                ),
+            )
+        })
+}
 
 /// Start an interactive terminal in a validated repository. No command text is
 /// accepted from the frontend; the user types commands in the terminal itself.
@@ -148,8 +257,17 @@ fn editor_url(scheme: &str, file: &Path, line: Option<u32>) -> Result<String> {
 fn open_in_editor(file: &Path, editor: &Editor, line: Option<u32>) -> Result<()> {
     let scheme = match editor.kind.as_str() {
         "vscode" => "vscode",
-        "vscode-insiders" => "vscode-insiders",
         "cursor" => "cursor",
+        "windsurf" => "windsurf",
+        "zed" => "zed",
+        "webstorm" | "phpstorm" => {
+            let program = jetbrains_program(&editor.kind)?;
+            std::process::Command::new(&program)
+                .args(editor_arguments(&program, &plain(file), line))
+                .spawn()
+                .map_err(io_error)?;
+            return Ok(());
+        }
         "custom" => {
             let program = Path::new(editor.path.trim());
             if !program.is_absolute() || !program.is_file() {
@@ -474,9 +592,32 @@ mod tests {
     }
 
     #[test]
+    fn jetbrains_installations_are_tried_newest_first() {
+        let folder = tempfile::tempdir().unwrap();
+        for version in ["WebStorm 2024.3", "WebStorm 2025.2", "PhpStorm 2025.2"] {
+            fs::create_dir_all(folder.path().join(version).join("bin")).unwrap();
+        }
+        let found = installed_in(folder.path(), "WebStorm", "webstorm");
+        assert_eq!(found.len(), 2);
+        assert!(found[0].starts_with(folder.path().join("WebStorm 2025.2")));
+        assert!(found[0].ends_with(if cfg!(windows) {
+            "bin/webstorm64.exe"
+        } else {
+            "bin/webstorm.sh"
+        }));
+        assert_eq!(
+            editor_arguments(&found[0], Path::new("/cat/a.txt"), Some(4)),
+            ["--line", "4", "/cat/a.txt"]
+        );
+    }
+
+    #[test]
     fn editor_addresses_carry_the_line() {
         let folder = tempfile::tempdir().unwrap();
         let file = fs::canonicalize(folder.path()).unwrap().join("a b.txt");
+        assert!(editor_url("zed", &file, Some(3))
+            .unwrap()
+            .starts_with("zed://file/"));
         let address = editor_url("cursor", &file, Some(12)).unwrap();
         assert!(address.starts_with("cursor://file/"), "{address}");
         assert!(address.ends_with("/a%20b.txt:12"), "{address}");

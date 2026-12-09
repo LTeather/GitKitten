@@ -10,6 +10,10 @@ export interface Appearance {
   wrapLines?: boolean;
   /** Whether diffs show old and new side by side. */
   splitDiff?: boolean;
+  /** How large the whole interface is, as a percentage; 100 when not set. */
+  zoom?: number;
+  /** Tighter rows and spacing. */
+  density?: 'comfortable' | 'compact';
 }
 
 export interface Settings extends Appearance {
@@ -197,6 +201,8 @@ export interface Mutation {
   amend?: boolean;
   /** For commit_selected: leave out the pre-commit and commit-msg hooks. */
   skipHooks?: boolean;
+  /** For commit_selected: add a Signed-off-by trailer for the committer. */
+  signOff?: boolean;
   paths?: string[];
   force?: boolean;
   /**
@@ -331,6 +337,19 @@ export interface TransferProgress {
   percent: number | null;
   /** Size and speed, when known. */
   detail: string | null;
+}
+/** A pull request or issue template from the repository. */
+export interface Template {
+  name: string;
+  about?: string | null;
+  title?: string | null;
+  body: string;
+}
+/** Templates as committed at HEAD, and the text Git's commit.template names. */
+export interface Templates {
+  pull: Template[];
+  issue: Template[];
+  commit: string | null;
 }
 /** What a new repository starts with. Templates are named as GitHub lists them. */
 export interface StarterFiles {

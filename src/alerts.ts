@@ -14,9 +14,17 @@ export interface SeenAlerts {
   reviews: string[];
   failing: string[];
 }
+/** What a notice is about, which its Open button shows. */
+export interface NoticeTarget {
+  /** `owner/name`. */
+  repo: string;
+  pull?: number;
+  run?: number;
+}
 export interface Notice {
   title: string;
   body: string;
+  target?: NoticeTarget;
 }
 
 /** Beyond this many at once, one summary is kinder than a pile of notices. */
@@ -41,7 +49,11 @@ export function newAlerts(
       });
     else
       notices.push(
-        ...fresh.map((alert) => ({ title: one, body: `${alert.title} (${key(alert)})` })),
+        ...fresh.map((alert) => ({
+          title: one,
+          body: `${alert.title} (${key(alert)})`,
+          target: { repo: alert.repo, pull: alert.number },
+        })),
       );
     const keys = next[kind].map(key);
     return next[kind].length < FULL
@@ -108,6 +120,7 @@ export function finishedRuns(
       : news.map((run) => ({
           title: `${run.name || 'Workflow'} ${run.conclusion === 'success' ? 'succeeded' : 'failed'}`,
           body: `${run.title} (${repo}${run.branch ? `, ${run.branch}` : ''})`,
+          target: { repo, run: run.id },
         }));
   return { notices, failed, seen: new Set(finished.map(runKey)) };
 }

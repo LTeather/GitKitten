@@ -1,6 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import {
+  branchIssue,
   issueBranch,
+  withClosing,
+  withoutClosing,
   jobDuration,
   labelNames,
   logLines,
@@ -36,6 +39,20 @@ describe('issues', () => {
     expect(issueBranch({ number: 3, title: '門' })).toBe('issue-3');
     expect(issueBranch({ number: 3, title: 'word '.repeat(30) })).toMatch(/^3-[a-z-]{1,50}$/);
     expect(issueBranch({ number: 3, title: 'word '.repeat(30) })).not.toMatch(/-$/);
+  });
+  it('finds the issue a branch was named after', () => {
+    expect(branchIssue(issueBranch({ number: 12, title: 'Gate' }))).toBe(12);
+    expect(branchIssue('feature/34-dark-mode')).toBe(34);
+    expect(branchIssue('issue-5')).toBe(5);
+    expect(branchIssue('56')).toBe(56);
+    for (const name of ['main', 'v2-release', 'fix-12', '0-zero', 'release/2026.1'])
+      expect(branchIssue(name)).toBeNull();
+  });
+  it('adds and removes one closing line', () => {
+    expect(withClosing('', 4)).toBe('Closes #4');
+    expect(withClosing('## Why\n', 4)).toBe('## Why\n\nCloses #4');
+    expect(withClosing('Closes #4', 4)).toBe('Closes #4');
+    expect(withoutClosing('## Why\n\nCloses #4', 4)).toBe('## Why');
   });
 });
 

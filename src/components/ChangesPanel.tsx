@@ -13,6 +13,15 @@ import {
   type FolderRow,
 } from '../fileTree';
 import { parseCoAuthors, withCoAuthors } from '../coauthors';
+import {
+  conventions,
+  hasType,
+  setSignOff,
+  signsOff,
+  suggestedScope,
+  withType,
+} from '../conventions';
+import { useTemplates } from '../hooks/useTemplates';
 import { api } from '../api';
 import { showCopied } from '../copied';
 import { inSandbox } from '../sandbox/flag';
@@ -24,9 +33,12 @@ import { CoAuthorField } from './CoAuthorField';
 import { SuggestField } from './SuggestField';
 import {
   Archive,
+  ArrowDown,
   Check,
   ChevronRight,
   CircleCheck,
+  FileSignature,
+  FileText,
   Folder,
   FolderOpen,
   FolderTree,
@@ -85,6 +97,8 @@ interface Props {
   amending?: { oid: string; subject: string } | null;
   onAmend?: () => void;
   onCancelAmend?: () => void;
+  /** Pull the upstream's new commits, when the branch is behind it. */
+  onPull?: () => void;
 }
 
 /** "just now", "5 minutes ago", "3 hours ago", then a date. */
@@ -189,6 +203,7 @@ export function ChangesPanel({
   amending,
   onAmend,
   onCancelAmend,
+  onPull,
   onFileHistory,
   onBlame,
   onStashFiles,
@@ -297,6 +312,10 @@ export function ChangesPanel({
   /** Commit the chosen files, first warning about files GitHub may refuse. */
   // For one commit only, so it is never remembered.
   const [skipHooks, setSkipHooks] = useState(false);
+  // Remembered for the repository, as projects that want sign-offs want them always.
+  const [signOff, setSigningOff] = useState(() => signsOff(snapshot.root));
+  const commitTemplate = useTemplates(snapshot.root).commit;
+  const convention = useMemo(() => conventions(commits), [commits]);
   function commitNow(confirmedLarge: boolean) {
     if (!ready) return;
     const chosen = chosenChanges(snapshot.files, selection);
@@ -321,6 +340,7 @@ ${description.trimEnd()}`
       ...chosen,
       ...(amending ? { amend: true, base: amending.oid } : {}),
       ...(skipHooks ? { skipHooks } : {}),
+      ...(signOff ? { signOff } : {}),
     }).then((success) => {
       if (success) {
         onDraft(emptyDraft);
@@ -329,6 +349,13 @@ ${description.trimEnd()}`
       }
     });
   }
+  // A scope the history already uses that every chosen file sits in.
+  const scope = convention
+    ? suggestedScope(
+        convention.scopes,
+        snapshot.files.filter((file) => selected.has(file.path)).map((file) => file.path),
+      )
+    : null;
   const lengthNote =
     summary.length > SUMMARY_LIMIT
       ? `This summary is ${summary.length} characters long. GitHub cuts it off after ${SUMMARY_LIMIT}, so put the rest in the description.`
@@ -1100,6 +1127,29 @@ ${description.trimEnd()}`
             )}
           </div>
         </div>
+        {convention && !hasType(summary) && !busy && !snapshot.operation && (
+          <div className="commit-types" role="group" aria-label="Commit type">
+            {convention.types.slice(0, 6).map((type) => (
+              <button
+                key={type}
+                type="button"
+                data-tooltip={
+                  scope
+                    ? `Start the summary with ${type}(${scope}):`
+                    : `Start the summary with ${type}:`
+                }
+                onClick={() => {
+                  onDraft({ summary: withType(summary, type, scope) });
+                  document
+                    .querySelector<HTMLInputElement>('[aria-label="Commit summary"]')
+                    ?.focus();
+                }}
+              >
+                {type}
+              </button>
+            ))}
+          </div>
+        )}
         {/* Like GitHub Desktop, extra commit options sit along the description's
             bottom edge. */}
         <div className="description-box">
@@ -1133,6 +1183,42 @@ ${description.trimEnd()}`
             >
               <ShieldOff size={15} />
             </button>
+            <button
+              type="button"
+              className={`co-author-toggle ${signOff ? 'active' : ''}`}
+              aria-pressed={signOff}
+              aria-label="Sign off commits"
+              data-tooltip="Add Signed-off-by to commits in this repository"
+              disabled={busy || !!snapshot.operation}
+              onClick={() => {
+                setSignOff(snapshot.root, !signOff);
+                setSigningOff(!signOff);
+              }}
+            >
+              <FileSignature size={15} />
+            </button>
+            {commitTemplate && (
+              <button
+                type="button"
+                className="co-author-toggle"
+                aria-label="Use the commit template"
+                data-tooltip="Use the commit template (commit.template)"
+                disabled={busy || !!snapshot.operation}
+                onClick={() => {
+                  if (!summary.trim() && !description.trim()) {
+                    const [first, ...rest] = commitTemplate.split('\n');
+                    onDraft({ summary: first, description: rest.join('\n').trim() });
+                  } else
+                    onDraft({
+                      description: description.trim()
+                        ? `${description.trimEnd()}\n\n${commitTemplate}`
+                        : commitTemplate,
+                    });
+                }}
+              >
+                <FileText size={15} />
+              </button>
+            )}
           </div>
         </div>
         <Fold open={showCoAuthors}>
@@ -1155,6 +1241,26 @@ ${description.trimEnd()}`
               </small>
             )}
           </label>
+        </Fold>
+        <Fold open={signOff}>
+          <p className="skip-hooks sign-off-note" role="status">
+            Commits here end with Signed-off-by and your Git name and email.
+          </p>
+        </Fold>
+        <Fold open={snapshot.behind > 0 && !!snapshot.upstream && !snapshot.operation}>
+          {snapshot.behind > 0 && snapshot.upstream && (
+            <div className="commit-behind" role="status">
+              <span>
+                {snapshot.upstream} has {snapshot.behind} new{' '}
+                {snapshot.behind === 1 ? 'commit' : 'commits'}. Pull first to avoid a merge later.
+              </span>
+              {onPull && (
+                <button type="button" disabled={busy} onClick={onPull}>
+                  <ArrowDown size={13} /> Pull
+                </button>
+              )}
+            </div>
+          )}
         </Fold>
         <Fold open={skipHooks}>
           <p className="skip-hooks" role="status">

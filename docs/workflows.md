@@ -38,6 +38,19 @@ were shown in. Ones you only passed for a moment are left out, as are commits th
 rewritten and files with no changes left. The list lasts until you open another
 repository. On macOS the native menu bar offers the same commands.
 
+**Ctrl+Tab** (also **⌃Tab** on macOS) goes back to the repository you had open before,
+so pressing it again returns. The palette offers it as **Previous repository**.
+
+The bell left of your avatar is your inbox: pull requests waiting for your review, your
+pull requests with failing checks or requested changes, and issues or pull requests that
+mention you or are assigned to you, across all your repositories. Each appears once, in
+its most pressing group. A dot on the bell and beside an item means you have not read it
+yet; opening an item marks it read, and **Mark all as read** clears the rest. What you
+have read is remembered on this device. GitKitten asks GitHub when it starts, when you
+open the bell after half a minute or more, when you come back to the window after a few
+minutes, and when you press refresh, never on a timer. Opening an item shows it in
+GitKitten when the repository is among your recent ones, otherwise on GitHub.
+
 ## Installation
 
 Download the package for your platform from
@@ -100,6 +113,16 @@ Type `#` in a message or comment to pick an open issue or pull request, or `@` t
 a person. An icon in the summary field appears when the summary gets long. The shield
 under the description skips the repository's pre-commit and commit-msg hooks, for one
 commit only.
+
+When most recent commits follow Conventional Commits, buttons for the commonest types,
+such as `feat` or `fix`, appear while the summary has none; a scope is suggested when
+the chosen files share one used before. If Git's `commit.template` is set, a button
+inserts it into the description, without its `#` comment lines. The signature button
+adds a `Signed-off-by` trailer to your commits in this repository; the choice is
+remembered on this device.
+
+When the branch's upstream has commits you do not have, a note above the commit button
+says how many, with **Pull** to bring them in before committing.
 
 Closing GitKitten while Git is working asks first: keep it open, close it when Git is
 done, or close it anyway.
@@ -168,6 +191,12 @@ ones (only the failed jobs, if any failed) or open the pull request.
 not found on the current branch, the default branch or a remote copy. If the branch
 also exists on a remote, tick the box to delete it there too; this is off by default and
 never offered for the default branch. **Undo** brings back only the local branch.
+
+Right-click a branch label and choose **Hide in graph** to leave that branch out of the
+history; remote branches also offer **Hide all of origin's branches**. The current
+branch always stays. The history heading counts hidden branches, and **Show all** brings
+them back. Hidden branches are remembered on this device for each repository and change
+nothing in Git.
 
 ### Compare and select commits
 
@@ -323,6 +352,15 @@ approve, comment or request changes, and merge using an allowed method. Merge
 requests include the reviewed head SHA so a moved branch must be reviewed again.
 Checking out a PR preserves an existing local `pr/NUMBER` branch.
 
+When creating a PR, the repository's pull request template fills the description. With
+more than one, pick it from the template menu. A branch named after an issue, such as
+`12-gate-b7-is-stuck`, links that open issue: its title is used when the title is empty
+and `Closes #12` is added to the description. Remove the chip to unlink it.
+
+When an open PR's branch is behind its base, the PR says by how many commits and offers
+**Update branch**, which asks GitHub to merge the base into it. It sends the head you saw,
+so a branch that moved in the meantime is not updated.
+
 Tick **Viewed** beside a file to fold it away; the Files heading counts how many you
 have viewed. The marks are GitHub's own, so they match the website, and a file that
 changed after you viewed it says so. When reviews or checks are all that stand in the
@@ -369,7 +407,8 @@ control that updates GitHub. HTML and remote images are not embedded.
 ### Issues
 
 The **Issues** tab lists open or closed issues. Search their text, or filter by label
-or assignee. Open an issue to set its labels and assign people. Create one, comment, close it as
+or assignee. Open an issue to set its labels and assign people. New issues can start from
+the repository's issue templates in `.github/ISSUE_TEMPLATE`. Create one, comment, close it as
 completed or not planned, or reopen it. Its title and description can be edited. **Create branch…** suggests a name from the
 issue, such as `12-gate-b7-is-stuck`. **Close with commit** adds `Closes #12` to the
 next commit's description; GitHub closes the issue when that commit reaches the
@@ -476,7 +515,10 @@ view is rendered.
 
 Open Settings from the account menu. Appearance follows the system by default;
 choose Light or Dark and an accent preset or custom hex colour. **Reduced motion**
-turns animations off; it follows the system until you change it. **Diff text size** and
+turns animations off; it follows the system until you change it. **Interface size**
+scales the whole window from 80% to 175%; **Ctrl+=**, **Ctrl+-** and **Ctrl+0** (⌘ on
+macOS) step it up, down and back to 100%. **Density** set to Compact tightens rows,
+including the history graph's. **Diff text size** and
 **Wrap long lines** change how diffs read. Appearance saves immediately. Git executable, external editor, GitHub server and signing have their
 own controls and save actions.
 
@@ -484,7 +526,10 @@ own controls and save actions.
 requests, and workflow runs you started that succeed or fail. They appear in the app
 when it is in front and on your desktop otherwise. GitKitten asks GitHub about once a
 minute, every 15 seconds while one of your runs is under way, and every five minutes
-for recent projects that are not open. It must be running to notify you.
+for recent projects that are not open. It must be running to notify you. Desktop
+notifications cannot report a click, so coming back to GitKitten within a minute of one
+opens what it was about: the pull request, or the workflow run in **Actions**. In-app
+notices close when clicked.
 
 Under **Finished actions**, **Successful actions** and **Failed actions** choose which
 results you hear about. To silence one workflow in one repository, open any of its runs
@@ -504,9 +549,11 @@ notification settings.
 configuration**. **Use GitHub details** fills in your GitHub name and no-reply address.
 A repository with its own name or email keeps it.
 
-Choose VS Code, VS Code Insiders, Cursor or an absolute custom editor program.
-Opening a diff line works with those three and with common custom editors such as
-Sublime Text, Notepad++, Vim, Zed and JetBrains IDEs; others open at the top of the file.
+Choose Cursor, PhpStorm, Visual Studio Code, WebStorm, Windsurf, Zed or an absolute
+custom editor program. JetBrains IDEs are found on the `PATH`, through Toolbox scripts or
+in their usual install folders. Opening a diff line works with all of these and with
+common custom editors such as Sublime Text, Notepad++, Vim and other JetBrains IDEs;
+others open at the top of the file.
 Commit signing changes **global Git configuration**, including commits made in a
 terminal, and supports GPG, SSH and X.509. Keys remain in the existing signing tools.
 To change to GitHub Enterprise Server, sign out first and save the HTTPS host and
@@ -528,11 +575,13 @@ Use **Ctrl** on Windows/Linux or **⌘** on macOS with these keys:
 | Z          | Undo last operation outside text fields         |
 | 1, 2, 3    | Show changes, history or repository             |
 | 4, 5, 6, 7 | Show pull requests, issues, actions or releases |
+| =, -, 0    | Zoom in, zoom out, actual size                  |
 | /          | Show keyboard shortcuts                         |
 
 With **Alt** (⌥ on macOS), ↓ and ↑ move to the next or previous change in a diff, and
 Shift+↓ and Shift+↑ to the next or previous file. ← and → go back and forward through
-the commits and files you looked at; on macOS, so do ⌘[ and ⌘].
+the commits and files you looked at; on macOS, so do ⌘[ and ⌘]. **Ctrl+Tab** returns to the
+previous repository on every system.
 
 On macOS these actions, and others such as **New Repository…** (⌘N), **Clone
 Repository…** (⇧⌘O), **Fetch** (⇧⌘T) and **Show in Finder** (⇧⌘F), are also in the

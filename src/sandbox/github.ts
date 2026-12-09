@@ -14,6 +14,7 @@ import type {
 } from '../github';
 import { progressState } from '../issues';
 import type { Alerts, StartedRun } from '../alerts';
+import type { Inbox, InboxItem } from '../inbox';
 import {
   reactions,
   type CommentAction,
@@ -820,6 +821,70 @@ export class GitHubServer {
     };
   }
 
+  /** The bell's lists, from the same sample pull requests and issues. */
+  inbox(): Inbox {
+    const { login } = this.viewer;
+    const repos = [...this.repos.values()];
+    const item = (
+      repo: ServerRepo,
+      number: number,
+      title: string,
+      pull: boolean,
+      user: string,
+      updated: number,
+    ): InboxItem => ({
+      repo: repo.key,
+      number,
+      title,
+      pull,
+      updated: new Date(updated).toISOString(),
+      author: user,
+    });
+    const pulls = repos.flatMap((repo) =>
+      repo.pulls
+        .filter((pull) => pull.state === 'open')
+        .map((pull) => ({
+          repo,
+          pull,
+          item: item(repo, pull.number, pull.title, true, pull.user, pull.updated),
+        })),
+    );
+    const issues = repos.flatMap((repo) =>
+      (repo.issues ?? [])
+        .filter((issue) => issue.state === 'open')
+        .map((issue) => ({
+          issue,
+          item: item(repo, issue.number, issue.title, false, issue.user, issue.updated),
+        })),
+    );
+    const alerts = this.alerts();
+    const failing = new Set(alerts.failing.map((alert) => `${alert.repo}#${alert.number}`));
+    const mentions = (text: string) => text.includes(`@${login}`);
+    return {
+      reviews: pulls.filter(({ pull }) => pull.reviewers?.includes(login)).map((x) => x.item),
+      failing: pulls
+        .filter((x) => failing.has(`${x.repo.key}#${x.pull.number}`))
+        .map((x) => x.item),
+      changes: pulls
+        .filter(
+          ({ pull }) => pull.user === login && pull.reviews.at(-1)?.state === 'CHANGES_REQUESTED',
+        )
+        .map((x) => x.item),
+      mentions: [
+        ...pulls.filter(({ pull }) => mentions(pull.body)).map((x) => x.item),
+        ...issues.filter(({ issue }) => mentions(issue.body)).map((x) => x.item),
+      ],
+      assigned: issues.filter(({ issue }) => issue.assignees?.includes(login)).map((x) => x.item),
+    };
+  }
+  /** Commits on the base branch that the head commit lacks. */
+  behind(owner: string, name: string, base: string, head: string) {
+    const repo = this.repo(owner, name);
+    const tip = repo.refs.get(base) ?? rejected('Not Found', 404);
+    if (!this.store.commits.has(head)) rejected('Not Found', 404);
+    return this.store.only(tip, head).length;
+  }
+
   private findRun(repo: ServerRepo, id?: number | null) {
     return repo.runs?.find((run) => run.id === id) ?? rejected('Not Found', 404);
   }
@@ -1108,6 +1173,27 @@ export class GitHubServer {
       pull.reviewers = pull.reviewers?.filter((login) => login !== this.viewer.login);
       pull.updated = now;
       return { ...review };
+    }
+    if (request.action === 'update_branch') {
+      const { head, base } = this.tips(repo, pull);
+      if (head !== request.sha)
+        rejected('expected_head_sha does not match the pull request head', 422);
+      if (this.store.isAncestor(base, head))
+        rejected('There are no new commits on the base branch.', 422);
+      const preview = this.preview(repo, pull);
+      if (preview.conflicts.size) rejected('merge conflict between base and head', 422);
+      const tip = this.store.create(
+        preview.tree,
+        `Merge branch '${pull.base}' into ${pull.head}`,
+        [head, base],
+        this.viewer,
+      );
+      repo.refs.set(pull.head, tip);
+      pull.updated = now;
+      return {
+        message: 'Updating pull request branch.',
+        url: `https://github.com/${repo.key}/pull/${pull.number}`,
+      };
     }
     // Merge: refuse a moved head, drafts and conflicts the way GitHub does.
     const preview = this.preview(repo, pull);

@@ -22,6 +22,7 @@ import type {
   LostCommit,
   StarterFiles,
   StashDetails,
+  Templates,
 } from './types';
 import type {
   Check,
@@ -35,6 +36,7 @@ import type {
 } from './github';
 import type { OpenRequest } from './openRequests';
 import type { Alerts, StartedRun } from './alerts';
+import type { Inbox } from './inbox';
 import type { CommentAction, Talk } from './comments';
 import type { ReleaseAction } from './releases';
 import type { Issue, IssueAction, IssueFilter, JobLog, RunAction } from './issues';
@@ -72,8 +74,17 @@ export const api = {
    */
   remoteStatus: (path: string, fetch: boolean) =>
     invoke<RemoteStatus>('remote_status', { path, fetch }),
-  history: (path: string, limit: number, reference?: string, file?: string) =>
-    invoke<Commit[]>('history', { path, limit, reference: reference || null, file: file || null }),
+  /** `hidden` references are left out when all of them are shown. */
+  history: (path: string, limit: number, reference?: string, file?: string, hidden?: string[]) =>
+    invoke<Commit[]>('history', {
+      path,
+      limit,
+      reference: reference || null,
+      file: file || null,
+      hidden: hidden?.length ? hidden : null,
+    }),
+  /** Pull request, issue and commit message templates the repository suggests. */
+  templates: (path: string) => invoke<Templates>('templates', { path }),
   /** Commits on `reference` that HEAD does not have yet. */
   mergeCount: (path: string, reference: string) =>
     invoke<number>('merge_count', { path, reference }),
@@ -183,6 +194,11 @@ export const api = {
     }),
   /** Review requests and failing pull requests across the account's repositories. */
   githubAlerts: () => invoke<Alerts>('github_alerts'),
+  /** Pull requests and issues waiting for the account, read when the inbox opens. */
+  githubInbox: () => invoke<Inbox>('github_inbox'),
+  /** Commits the base branch has that a pull request's head commit lacks. */
+  githubBehind: (owner: string, repo: string, base: string, head: string) =>
+    invoke<number>('github_behind', { owner, repo, base, head }),
   /** The latest workflow runs an account started in a repository. */
   githubStartedRuns: (owner: string, repo: string, login: string) =>
     invoke<StartedRun[]>('github_started_runs', { owner, repo, login }),

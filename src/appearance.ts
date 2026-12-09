@@ -1,5 +1,8 @@
 import { useEffect, useLayoutEffect, useRef, useSyncExternalStore } from 'react';
+import { getCurrentWebview } from '@tauri-apps/api/webview';
 import { codeSizes } from './codeDisplay';
+import { desktop } from './api';
+import { inSandbox } from './sandbox/flag';
 import type { Appearance } from './types';
 
 export const DEFAULT_ACCENT = '#ad98ff';
@@ -13,6 +16,14 @@ export const accentPresets = [
   ['Purple', '#a855f7'],
   ['White', '#ffffff'],
 ] as const;
+/** Interface sizes, as percentages; Ctrl/⌘ with + and − steps through them. */
+export const ZOOMS = [80, 90, 100, 110, 125, 150, 175] as const;
+/** The next size up (1) or down (-1) from `zoom`, staying within the list. */
+export function stepZoom(zoom: number | undefined, by: 1 | -1) {
+  const at = ZOOMS.indexOf((zoom ?? 100) as (typeof ZOOMS)[number]);
+  const from = at < 0 ? ZOOMS.indexOf(100) : at;
+  return ZOOMS[Math.min(ZOOMS.length - 1, Math.max(0, from + by))];
+}
 export function normalizeAppearance(value: Partial<Appearance>): Appearance {
   return {
     theme: value.theme === 'light' || value.theme === 'dark' ? value.theme : 'system',
@@ -23,6 +34,8 @@ export function normalizeAppearance(value: Partial<Appearance>): Appearance {
     codeSize: codeSizes.some(([size]) => size === value.codeSize) ? value.codeSize : undefined,
     wrapLines: value.wrapLines === true,
     splitDiff: value.splitDiff === true,
+    zoom: ZOOMS.some((zoom) => zoom === value.zoom) && value.zoom !== 100 ? value.zoom : undefined,
+    density: value.density === 'compact' ? 'compact' : undefined,
   };
 }
 export function luminance(hex: string) {
@@ -141,6 +154,19 @@ export function useAppearance(appearance: Appearance) {
   useLayoutEffect(() => {
     document.documentElement.dataset.motion = reduced ? 'reduced' : 'full';
   }, [reduced]);
+  // The desktop webview zooms like a browser, so layout and pointer positions agree;
+  // the browser preview scales the page instead.
+  const zoom = (appearance.zoom ?? 100) / 100;
+  useLayoutEffect(() => {
+    if (desktop && !inSandbox()) {
+      void getCurrentWebview()
+        .setZoom(zoom)
+        .catch(() => undefined);
+    } else document.documentElement.style.zoom = zoom === 1 ? '' : String(zoom);
+  }, [zoom]);
+  useLayoutEffect(() => {
+    document.documentElement.dataset.density = appearance.density ?? 'comfortable';
+  }, [appearance.density]);
   useEffect(() => {
     const media = window.matchMedia('(prefers-color-scheme: dark)');
     const isLight = () =>

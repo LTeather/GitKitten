@@ -27,8 +27,8 @@ import { Spinner } from './Spinner';
 import { ChoicePicker } from './ChoicePicker';
 import type { Reveal } from '../visits';
 
-const ROW_HEIGHT = 46;
-const MID = ROW_HEIGHT / 2;
+/** Row heights for the comfortable and compact densities. */
+const ROW_HEIGHTS = { comfortable: 46, compact: 34 } as const;
 const LANE = 35;
 /** Radius of the rounded corner where a lane turns into or out of a commit. */
 const CORNER = 14;
@@ -45,7 +45,14 @@ interface LaneBackgroundProps {
   continues: boolean;
 }
 /** Coloured behind the lane's line, fading in above where it starts and out below its end. */
-function LaneBackground({ band, lane, row, arrives, continues }: LaneBackgroundProps) {
+function LaneBackground({
+  band,
+  lane,
+  row,
+  arrives,
+  continues,
+  height,
+}: LaneBackgroundProps & { height: number }) {
   const { start, end, color } = bandAt(band, row);
   if (row < start || row > end) return null;
   const fill = lineColors[color];
@@ -68,14 +75,15 @@ function LaneBackground({ band, lane, row, arrives, continues }: LaneBackgroundP
         x={x(lane) - 9}
         y={0}
         width={18}
-        height={ROW_HEIGHT}
+        height={height}
         fill={fades ? `url(#${fade})` : fill}
       />
     </>
   );
 }
 
-function edgePath({ kind, from, to }: GraphEdge) {
+function edgePath({ kind, from, to }: GraphEdge, ROW_HEIGHT: number) {
+  const MID = ROW_HEIGHT / 2;
   const a = x(from);
   const b = x(to);
   if (kind === 'through') return `M ${a} 0 V ${ROW_HEIGHT}`;
@@ -252,6 +260,8 @@ interface Props {
   onPick?: (oids: string[]) => void;
   /** Show a commit found by searching all of history. */
   onFound?: (commit: Commit) => void;
+  /** Compact rows are shorter. */
+  density?: 'comfortable' | 'compact';
 }
 
 /** Typing a commit message or opening a menu renders the app, but not the history again. */
@@ -299,7 +309,10 @@ const Graph = memo(function Graph({
   onFound,
   picked = NO_OIDS,
   onPick,
+  density = 'comfortable',
 }: Props) {
+  const ROW_HEIGHT = ROW_HEIGHTS[density];
+  const MID = ROW_HEIGHT / 2;
   // Results of searching all history, for the query they answer.
   const [found, setFound] = useState<{
     query: string;
@@ -810,6 +823,7 @@ const Graph = memo(function Graph({
                         band={bands[lane]}
                         lane={lane}
                         row={index}
+                        height={ROW_HEIGHT}
                         arrives={!!row.before[lane]}
                         continues={!!row.after[lane]}
                       />
@@ -824,7 +838,7 @@ const Graph = memo(function Graph({
                     {row.edges.map((edge, i) => (
                       <path
                         key={i}
-                        d={edgePath(edge)}
+                        d={edgePath(edge, ROW_HEIGHT)}
                         stroke={lineColors[edge.color]}
                         strokeWidth="2.5"
                         strokeLinecap="round"

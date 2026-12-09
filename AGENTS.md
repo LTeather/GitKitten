@@ -120,6 +120,10 @@ branch exploration; preserve that direction and GitKitten's own branding.
 | `src/appMenu.ts`, `src-tauri/src/app_menu.rs`                                                          | Fixed macOS menu actions shared with the command palette                     |
 | `src-tauri/src/recovery.rs`, `src/components/RecoverDialog.tsx`                                        | Commits only the reflog still reaches, and bringing them back                |
 | `src/fileTree.ts`                                                                                      | Changed files grouped into folders, and the remembered layout                |
+| `src/inbox.ts`, `src/components/InboxButton.tsx`                                                       | Items needing the user's attention, and what has been read on this device    |
+| `src/hiddenRefs.ts`                                                                                    | Branches hidden from the graph on this device                                |
+| `src/conventions.ts`                                                                                   | Conventional Commits types, scope suggestions and the sign-off choice        |
+| `src-tauri/src/templates.rs`, `src/hooks/useTemplates.ts`, `src/components/TemplatePicker.tsx`         | Pull request, issue and commit message templates read at HEAD                |
 
 ## Implementation conventions
 
@@ -161,7 +165,7 @@ branch exploration; preserve that direction and GitKitten's own branding.
 ### GitHub content, permissions and external requests
 
 - GitHub writes use
-  the fixed `github_pull` create/review/merge/comment/edit/close/reopen/reviewer/draft
+  the fixed `github_pull` create/review/merge/comment/edit/close/reopen/reviewer/draft/update_branch
   actions, plus the separate
   `github_create_repository` for publishing, `github_issue`
   (create/comment/close/reopen/label/assign) and `github_run` (re-run/cancel/dispatch); merges must send the reviewed
@@ -287,6 +291,12 @@ branch exploration; preserve that direction and GitKitten's own branding.
   means a branch has no unique commits; show its unmerged count for review.
 - Pins are device-local preferences, not refs or GitHub state. Preserve per-repository
   full-ref keys and the 50-item bounds when reading malformed or stale storage.
+- Hidden branches are device-local too and only add validated `--exclude` options before
+  `--branches`, `--remotes` and `--tags`; HEAD always stays in the history. `update_branch`
+  sends the head SHA the user saw as `expected_head_sha`. The inbox searches GitHub only
+  on demand (start, opening the bell, returning to a stale window, refresh), never on a
+  timer, and keeps only item keys and times in its read state. Templates are read from
+  HEAD with size and count limits and used as text.
 
 ### App lifecycle, background work and credentials
 

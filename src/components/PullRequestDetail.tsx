@@ -63,7 +63,7 @@ import { Comment } from './Comment';
 import { Reactions } from './Reactions';
 import { PatchView, Pending, type CommentTarget } from './PatchView';
 import { FileIcon } from './FileIcon';
-import { Spinner } from './Spinner';
+import { RefreshIcon, Spinner } from './Spinner';
 import { SuggestField } from './SuggestField';
 import { Markdown } from './Markdown';
 import { ToggleList } from './ToggleList';
@@ -177,6 +177,8 @@ export function PullRequestDetail({
   const method = methods.includes(picked) ? picked : methods[0];
   const [confirming, setConfirming] = useState(false);
   const [busy, setBusy] = useState('');
+  // Commits the base branch has that the head lacks; null while unknown.
+  const [behind, setBehind] = useState<number | null>(null);
   const [editing, setEditing] = useState(false);
   // Merged just now, so the local repository does not have it yet.
   const [justMerged, setJustMerged] = useState(false);
@@ -206,6 +208,13 @@ export function PullRequestDetail({
           .then((value) => current === request.current && setViewed(value))
           .catch(() => current === request.current && setViewed(null));
         setChecks(null);
+        setBehind(null);
+        // How far behind its base it is, also extra: only for open pull requests.
+        if (pr.head.sha && pr.base?.ref && pr.state !== 'closed' && !pr.merged)
+          void api
+            .githubBehind(remote.owner, remote.repo, pr.base.ref, pr.head.sha)
+            .then((count) => current === request.current && setBehind(count))
+            .catch(() => undefined);
         // Checks are extra too, and need the head commit the pull request named.
         if (pr.head.sha)
           void api
@@ -491,7 +500,7 @@ export function PullRequestDetail({
               load();
             }}
           >
-            {pressed || talk === 'loading' ? <Spinner size={13} /> : <RefreshCw size={13} />}
+            <RefreshIcon size={13} busy={pressed || talk === 'loading'} />
           </button>
         </div>
         {editing ? (
@@ -788,6 +797,36 @@ export function PullRequestDetail({
 
             <div className="section-heading">Merge</div>
             <div className="pr-section">
+              {!!behind && !pr.merged && pr.state !== 'closed' && (
+                <div className="pr-behind" role="group" aria-label="Update branch">
+                  <p className="pr-note">
+                    This branch is {behind} {behind === 1 ? 'commit' : 'commits'} behind{' '}
+                    <code>{pr.base?.ref}</code>.
+                  </p>
+                  <button
+                    disabled={!!busy || !pr.head.sha}
+                    data-tooltip={`Merge ${pr.base?.ref} into ${pr.head.ref} on GitHub`}
+                    onClick={() =>
+                      void send(
+                        'update',
+                        () =>
+                          api.githubPull(remote.owner, remote.repo, {
+                            action: 'update_branch',
+                            number,
+                            sha: pr.head.sha ?? '',
+                          }),
+                        `Updating ${pr.head.ref} with ${pr.base?.ref} on GitHub.`,
+                      ).then((sent) => {
+                        // GitHub merges in the background; look again once it has.
+                        if (sent) window.setTimeout(load, 4000);
+                      })
+                    }
+                  >
+                    {busy === 'update' ? <Spinner /> : <GitMerge size={14} />}
+                    Update branch
+                  </button>
+                </div>
+              )}
               {blocker ? (
                 <>
                   <p className="pr-blocker">{blocker}</p>

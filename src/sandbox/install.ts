@@ -153,7 +153,10 @@ export function installSandbox() {
             Number(args.limit),
             args.reference as string | null,
             args.file as string | null,
+            (args.hidden as string[] | null) ?? [],
           );
+        case 'templates':
+          return repoAt(args.path).templates();
         case 'merge_count':
           return repoAt(args.path).mergeCount(String(args.reference));
         case 'stale_branches':
@@ -346,6 +349,17 @@ export function installSandbox() {
         case 'github_alerts':
           requireSignIn();
           return github.alerts();
+        case 'github_inbox':
+          requireSignIn();
+          return github.inbox();
+        case 'github_behind':
+          requireSignIn();
+          return github.behind(
+            String(args.owner),
+            String(args.repo),
+            String(args.base),
+            String(args.head),
+          );
         case 'github_started_runs':
           requireSignIn();
           return github.startedRuns(String(args.owner), String(args.repo));

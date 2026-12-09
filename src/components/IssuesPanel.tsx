@@ -23,7 +23,9 @@ import {
   type IssueAction,
   type IssueComment,
 } from '../issues';
-import { errorMessage } from '../types';
+import { errorMessage, type Template } from '../types';
+import { useTemplates } from '../hooks/useTemplates';
+import { TemplatePicker } from './TemplatePicker';
 import { ChoicePicker } from './ChoicePicker';
 import { Comment } from './Comment';
 import { DateText } from './DateText';
@@ -43,6 +45,10 @@ import { useToast } from './Toasts';
 
 interface Props {
   remote: GitHubRemote;
+  /** The repository's folder, whose issue templates the new issue form offers. */
+  path?: string;
+  /** An issue to show; a new object asks for it again. */
+  focus?: { number: number } | null;
   /** Signed-in GitHub login, whose comments can be changed. */
   viewer: string | null;
   /** Changes when the panel's refresh button is used. */
@@ -60,6 +66,8 @@ const author = (item: { user: { login: string } | null }) => item.user?.login ??
 
 export function IssuesPanel({
   remote,
+  path,
+  focus,
   viewer,
   generation,
   onLoading,
@@ -86,6 +94,24 @@ export function IssuesPanel({
   const [selected, setSelected] = useState<number | null>(null);
   const [creating, setCreating] = useState(false);
   const { owner, repo } = remote;
+  const templates = useTemplates(path).issue;
+  // An issue asked for from elsewhere, such as the inbox: shown open at the top.
+  useEffect(() => {
+    if (!focus) return;
+    let current = true;
+    setSelected(focus.number);
+    void api
+      .github<Issue>('issue', 1, owner, repo, focus.number)
+      .then((issue) => {
+        if (!current || issue.pull_request) return;
+        setIssues((list) => [issue, ...list.filter((item) => item.number !== issue.number)]);
+      })
+      .catch((error) => current && onError(errorMessage(error)));
+    return () => {
+      current = false;
+    };
+    // Only a new request opens it again.
+  }, [focus]);
 
   useEffect(() => {
     let current = true;
@@ -201,6 +227,7 @@ export function IssuesPanel({
       {creating && (
         <IssueCreate
           remote={remote}
+          templates={templates}
           onCancel={() => setCreating(false)}
           onCreated={(issue) => {
             setCreating(false);
@@ -603,15 +630,27 @@ function IssueDetail({
 
 function IssueCreate({
   remote,
+  templates,
   onCreated,
   onCancel,
 }: {
   remote: GitHubRemote;
+  templates: Template[];
   onCreated: (issue: Issue) => void;
   onCancel: () => void;
 }) {
   const [title, setTitle] = useState('');
   const [body, setBody] = useState('');
+  const [template, setTemplate] = useState('');
+  function choose(next: Template | null) {
+    // A template's title is a start, such as "[Bug] ", so it replaces only its own.
+    const before = templates.find((item) => item.name === template)?.title ?? '';
+    setTemplate(next?.name ?? '');
+    setBody(next?.body.trimEnd() ?? '');
+    setTitle((title) =>
+      !title.trim() || title.trim() === before.trim() ? (next?.title ?? '') : title,
+    );
+  }
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const field = useRef<HTMLInputElement>(null);
@@ -650,6 +689,7 @@ function IssueCreate({
           {error}
         </div>
       )}
+      <TemplatePicker templates={templates} chosen={template} disabled={busy} onChoose={choose} />
       <label>
         Title
         <input

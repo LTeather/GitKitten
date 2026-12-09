@@ -1,11 +1,14 @@
 import { ChoicePicker } from './ChoicePicker';
-import { useState, type FormEvent } from 'react';
-import { GitPullRequestCreate } from 'lucide-react';
+import { useEffect, useRef, useState, type FormEvent } from 'react';
+import { CircleDot, GitPullRequestCreate, X } from 'lucide-react';
 import { api } from '../api';
 import type { GitHubRemote, PullRequest } from '../github';
-import { errorMessage, shortRef, type Snapshot } from '../types';
+import { branchIssue, withClosing, withoutClosing, type Issue } from '../issues';
+import { errorMessage, shortRef, type Snapshot, type Template } from '../types';
+import { useTemplates } from '../hooks/useTemplates';
 import { Spinner } from './Spinner';
 import { SuggestField } from './SuggestField';
+import { TemplatePicker } from './TemplatePicker';
 
 interface Props {
   remote: GitHubRemote;
@@ -42,6 +45,43 @@ export function PullRequestCreate({ remote, snapshot, defaultBase, onCreated, on
   const [draft, setDraft] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+  const templates = useTemplates(snapshot.root).pull;
+  const [template, setTemplate] = useState('');
+  // The open issue the branch was named after, which the pull request will close.
+  const [linked, setLinked] = useState<Issue | null>(null);
+  // Until the description is typed in, a template or linked issue fills it.
+  const typed = useRef(false);
+  const fill = (next: Template | null, issue: Issue | null) => {
+    const text = next?.body.trimEnd() ?? '';
+    setBody(issue ? withClosing(text, issue.number) : text);
+  };
+  // A repository with one template starts every pull request from it, as on GitHub.
+  const only = templates.length === 1 ? templates[0] : null;
+  useEffect(() => {
+    if (!only || typed.current) return;
+    setTemplate(only.name);
+    fill(only, linked);
+    // Filled once, when the templates arrive.
+  }, [only]);
+  const branch = head ?? snapshot.branch;
+  useEffect(() => {
+    const number = branchIssue(branch);
+    if (!number) return;
+    let current = true;
+    void api
+      .github<Issue>('issue', 1, remote.owner, remote.repo, number)
+      .then((issue) => {
+        if (!current || issue.pull_request || issue.state !== 'open') return;
+        setLinked(issue);
+        setTitle((title) => title || issue.title);
+        setBody((body) => withClosing(body, issue.number));
+      })
+      // Without the issue, the pull request is simply not linked.
+      .catch(() => undefined);
+    return () => {
+      current = false;
+    };
+  }, [branch, remote.owner, remote.repo]);
 
   const blocker = !head
     ? `Push ${snapshot.branch} to ${remote.remote} first. Pull requests use the pushed branch.`
@@ -102,6 +142,35 @@ export function PullRequestCreate({ remote, snapshot, defaultBase, onCreated, on
           }))}
         />
       </label>
+      {linked && (
+        <div className="pr-linked-issue" role="group" aria-label="Linked issue">
+          <CircleDot size={14} className="state-icon open" aria-hidden="true" />
+          <span>
+            Closes <strong>#{linked.number}</strong> {linked.title}
+          </span>
+          <button
+            type="button"
+            aria-label={`Do not close #${linked.number}`}
+            data-tooltip="Do not close this issue"
+            disabled={busy}
+            onClick={() => {
+              setBody((body) => withoutClosing(body, linked.number));
+              setLinked(null);
+            }}
+          >
+            <X size={13} />
+          </button>
+        </div>
+      )}
+      <TemplatePicker
+        templates={templates}
+        chosen={template}
+        disabled={busy}
+        onChoose={(next) => {
+          setTemplate(next?.name ?? '');
+          fill(next, linked);
+        }}
+      />
       <label>
         Title
         <input
@@ -119,7 +188,10 @@ export function PullRequestCreate({ remote, snapshot, defaultBase, onCreated, on
           rows={5}
           value={body}
           disabled={busy}
-          onValue={setBody}
+          onValue={(value) => {
+            typed.current = true;
+            setBody(value);
+          }}
           placeholder="Why it changes, and how to test it"
         />
       </label>

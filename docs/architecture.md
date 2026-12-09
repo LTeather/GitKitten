@@ -150,7 +150,15 @@ from live credentials, real remotes and installed protocol associations.
   history's authors to suggest co-authors, leaving out the user and those already added.
 - `src/alerts.ts`, `src/hooks/useAlerts.ts`, `src/components/NotificationSettings.tsx`:
   what is new since the last check, polling and the notification switches.
-  `src/mutes.ts`: workflows muted on this device.
+  `src/mutes.ts`: workflows muted on this device. Coming back to the window soon after
+  a desktop notification opens its pull request or run.
+- `src/inbox.ts`, `src/components/InboxButton.tsx`: the bell's on-demand search for
+  items needing the user, and the read state kept on this device.
+- `src/hiddenRefs.ts`: branches hidden from the graph, passed to `history` as exclusions.
+- `src/conventions.ts`: Conventional Commits types and scopes found in history, and the
+  per-repository sign-off choice.
+- `src-tauri/src/templates.rs`, `src/hooks/useTemplates.ts`,
+  `src/components/TemplatePicker.tsx`: pull request, issue and commit templates read at HEAD.
 - `src/workflowInputs.ts`, `src/components/RunWorkflow.tsx`: starting workflows by hand.
 - `src/openRequests.ts`, `src-tauri/src/open_requests.rs`: folders and links opened from
   outside. `src/components/GitIdentity.tsx`: the global name and email.

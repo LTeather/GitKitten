@@ -26,6 +26,8 @@ import { SWITCHES, switchableBranches, switchRequest as switchTo } from './branc
 import { blockedByChanges } from './gitErrors';
 import { recordFetch } from './sync';
 import { AccountMenu } from './components/AccountMenu';
+import { InboxButton } from './components/InboxButton';
+import type { InboxItem } from './inbox';
 import { CommandDialog, type Dialog } from './components/CommandDialog';
 import { RepositoryToolbar } from './components/RepositoryToolbar';
 import { RepositoryChecks } from './components/RepositoryChecks';
@@ -47,7 +49,7 @@ import { mutationProgress, mutationSuccess, shortName, trashName } from './notif
 import { addPendingTag, pendingTags, removePendingTags } from './pendingTags';
 import { loadView, saveView } from './session';
 import { repositoryName } from './paths';
-import { normalizeAppearance, useAppearance } from './appearance';
+import { normalizeAppearance, stepZoom, useAppearance } from './appearance';
 import { SettingsStore } from './settingsStore';
 import { MOTION_BASE, play } from './motion';
 import { showCopied } from './copied';
@@ -58,7 +60,6 @@ import {
   GitCommitHorizontal,
   Keyboard,
   Github,
-  RefreshCw,
   Search,
   Settings as SettingsIcon,
   Undo2,
@@ -100,6 +101,7 @@ import { useWorkspaces, WorkspaceDialog } from './components/WorkspaceDialog';
 import { ConflictEditor } from './components/ConflictEditor';
 import { GitHubPanel, type GitHubTab } from './components/GitHubPanel';
 import { issueBranch } from './issues';
+import { hideRemote, showAll, toggleHidden, useHiddenRefs } from './hiddenRefs';
 import {
   closeIssue,
   emptyDraft,
@@ -143,7 +145,7 @@ import {
   type Settings,
   type StarterFiles,
 } from './types';
-import { Spinner } from './components/Spinner';
+import { RefreshIcon, Spinner } from './components/Spinner';
 import { branchSwitch, findClone, type OpenRequest } from './openRequests';
 import { displayPath } from './paths';
 
@@ -247,7 +249,9 @@ export default function App() {
   const [dialogValue, setDialogValue] = useState('');
   const [dialogBusy, setDialogBusy] = useState(false);
   const [githubVisible, setGithubVisible] = useState(false);
-  const [githubTab, setGithubTab] = useState<{ tab: GitHubTab }>({ tab: 'pulls' });
+  const [githubTab, setGithubTab] = useState<{ tab: GitHubTab; issue?: number; run?: number }>({
+    tab: 'pulls',
+  });
   const [pullRequest, setPullRequest] = useState<number | null>(null);
   // Bumped when a link opens a pull request, so the panel starts from it.
   const [pullLinks, setPullLinks] = useState(0);
@@ -292,6 +296,7 @@ export default function App() {
   // A listed repository whose folder could not be found.
   const [missing, setMissing] = useState<string | null>(null);
   const pins = usePins();
+  const hiddenNames = useHiddenRefs(repo.snapshot?.root ?? '');
   // A file shown with its blame in place of the history or a diff.
   const [blameFile, setBlameFile] = useState<{ file: string; oid?: string } | null>(null);
   // Opening a diff replaces any blame view.
@@ -371,6 +376,7 @@ export default function App() {
     login: auth.account?.login ?? null,
     snapshot,
     show: toast.info,
+    follow: (target) => void openOnGitHub(target.repo, target),
   });
   const working = repo.running ? mutationProgress(repo.running, snapshot?.branch ?? '') : '';
   // The sync button shows its own progress, with a way to cancel.
@@ -667,6 +673,53 @@ export default function App() {
     return true;
   }
 
+  // The repository open before this one, which Ctrl+Tab goes back to.
+  const previousRepository = snapshot
+    ? environment.settings.recentRepositories.find((path) => path !== snapshot.root)
+    : environment.settings.recentRepositories[0];
+  function switchRepository() {
+    if (previousRepository) void openRepository(previousRepository);
+  }
+  /** Make the interface a size larger (1) or smaller (-1), or back to 100% (0). */
+  function zoomBy(by: 1 | -1 | 0) {
+    const zoom = by ? stepZoom(environment.settings.zoom, by) : 100;
+    if (zoom === (environment.settings.zoom ?? 100)) return;
+    void persistSettings({ zoom }).catch((error) => reportError(errorMessage(error)));
+    toast.info(`Interface size ${zoom}%`);
+  }
+  const openInboxItem = (item: InboxItem) =>
+    void openOnGitHub(item.repo, item.pull ? { pull: item.number } : { issue: item.number });
+  /**
+   * Show a pull request, issue or workflow run of `owner/name` in its repository when
+   * it is one of the recent ones, otherwise on GitHub.
+   */
+  async function openOnGitHub(
+    name: string,
+    place: { pull?: number; issue?: number; run?: number },
+  ) {
+    const [owner, repoName] = name.split('/');
+    const projects = [repo.path, ...environment.settings.recentRepositories].filter(Boolean);
+    const path = await findClone(projects, owner, repoName);
+    if (!path) {
+      const host = environment.settings.githubHost || 'github.com';
+      const page = place.pull
+        ? `pull/${place.pull}`
+        : place.issue
+          ? `issues/${place.issue}`
+          : `actions/runs/${place.run}`;
+      attempt(api.openUrl(`https://${host}/${name}/${page}`));
+      return;
+    }
+    if (path !== repo.path && !(await showRepository(path))) return;
+    if (place.pull) return showPull(place.pull);
+    setSelected(null);
+    setPullRequestForm(0);
+    setGithubTab(
+      place.issue ? { tab: 'issues', issue: place.issue } : { tab: 'actions', run: place.run },
+    );
+    setSidebarTab('changes');
+    setGithubVisible(true);
+  }
   const openRepository = async (path: string) => void (await showRepository(path));
   /** `replaces` is the folder the repository was in before, when it has moved. */
   async function showRepository(path: string, replaces?: string) {
@@ -1027,6 +1080,13 @@ export default function App() {
           start: addChangesTo,
         }
       : undefined,
+    hidden: snapshot
+      ? {
+          names: hiddenNames,
+          toggle: (name) => toggleHidden(snapshot.root, name),
+          hideRemote: (remote) => hideRemote(snapshot.root, remote),
+        }
+      : undefined,
     pins: snapshot
       ? {
           names: pins.branches[snapshot.root] ?? [],
@@ -1326,6 +1386,10 @@ export default function App() {
   }
   useMenuActions({
     palette: () => setPaletteOpen(true),
+    previous_repository: !!previousRepository && !repo.loading && switchRepository,
+    zoom_in: () => zoomBy(1),
+    zoom_out: () => zoomBy(-1),
+    zoom_reset: () => zoomBy(0),
     cleanup_branches: cleanUpBranches,
     recover_commits: recoverCommits,
     settings: () => setDialog({ kind: 'settings' }),
@@ -1373,6 +1437,22 @@ export default function App() {
 
   useEffect(() => {
     const keydown = (event: KeyboardEvent) => {
+      // Ctrl+Tab and zoom work behind dialogs too, as a browser's would.
+      if (matchesShortcut(event, 'previousRepository')) {
+        event.preventDefault();
+        if (!shortcutsBlocked() && previousRepository && !repo.loading) switchRepository();
+        return;
+      }
+      for (const [action, by] of [
+        ['zoomIn', 1],
+        ['zoomOut', -1],
+        ['zoomReset', 0],
+      ] as const)
+        if (matchesShortcut(event, action)) {
+          event.preventDefault();
+          zoomBy(by);
+          return;
+        }
       if (
         matchesShortcut(event, 'commit') &&
         (event.target instanceof HTMLTextAreaElement || event.target instanceof HTMLInputElement)
@@ -1545,6 +1625,7 @@ export default function App() {
           <Keyboard size={18} />
         </button>
       )}
+      {auth.account && <InboxButton login={auth.account.login} onOpen={openInboxItem} />}
       {auth.account ? (
         <AccountMenu
           account={auth.account}
@@ -1881,6 +1962,7 @@ export default function App() {
                           onAmend={() => undoable && menuActions.amendCommit(undoable)}
                           amending={amending}
                           onCancelAmend={() => setAmending(null)}
+                          onPull={() => void mutate({ action: 'pull' })}
                         />
                       )}
                     </div>
@@ -1912,6 +1994,25 @@ export default function App() {
                                 Show all history
                               </button>
                             )}
+                            {!repo.historyFile && repo.reference && (
+                              <button
+                                className="history-clear"
+                                onClick={() => repo.show({ reference: '' })}
+                              >
+                                Show all branches
+                              </button>
+                            )}
+                            {!repo.historyFile && !repo.reference && hiddenNames.length > 0 && (
+                              <button
+                                className="history-clear"
+                                data-tooltip={hiddenNames
+                                  .map((name) => shortRef(name).replace(/\/\*$/, ' (all)'))
+                                  .join(', ')}
+                                onClick={() => showAll(snapshot.root)}
+                              >
+                                {hiddenNames.length} hidden · Show all
+                              </button>
+                            )}
                           </div>
                           <div className="search-input search-field">
                             <Search size={14} />
@@ -1941,7 +2042,7 @@ export default function App() {
                             disabled={repo.loading}
                             onClick={() => void repo.refresh()}
                           >
-                            {repo.loading ? <Spinner size={15} /> : <RefreshCw size={15} />}
+                            <RefreshIcon size={15} busy={repo.loading} />
                           </button>
                         </div>
                         {snapshot.bisect && (
@@ -1961,6 +2062,7 @@ export default function App() {
                           />
                         )}
                         <CommitGraph
+                          density={appearance.density}
                           avatarFor={avatarFor}
                           onAuthorsVisible={wantAvatars}
                           commits={commits}

@@ -93,6 +93,7 @@ it('explains why a pull request cannot merge', () => {
   expect(mergeBlocker(pr({ mergeable: null }))).toMatch(/still checking/);
   expect(mergeBlocker(pr({ mergeable: false }))).toMatch(/conflicts/);
   expect(mergeBlocker(pr({ mergeable_state: 'blocked' }))).toMatch(/Required/);
+  expect(mergeBlocker(pr({ mergeable_state: 'behind' }))).toMatch(/updated/);
 });
 
 const at = (minute: number) => new Date(Date.UTC(2026, 0, 1, 0, minute)).toISOString();

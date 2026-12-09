@@ -16,6 +16,7 @@ mod recovery;
 mod repository_watch;
 mod selected_commit;
 mod starter;
+mod templates;
 mod transfer;
 
 use git::{AppError, GitService, Result};
@@ -58,6 +59,12 @@ pub struct Settings {
     /// Whether diffs show the old and new versions side by side.
     #[serde(default)]
     split_diff: bool,
+    /// How large the whole interface is, as a percentage.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    zoom: Option<u16>,
+    /// `compact` for tighter rows; otherwise the usual spacing.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    density: Option<String>,
     /// Which editor "Open in editor" uses: a known editor or a chosen program.
     #[serde(default = "default_editor")]
     editor: String,
@@ -85,6 +92,8 @@ fn default_notifications() -> bool {
 fn default_github_host() -> String {
     github::DEFAULT_HOST.into()
 }
+/// Interface sizes Settings offers, as percentages.
+const ZOOMS: [u16; 7] = [80, 90, 100, 110, 125, 150, 175];
 fn default_editor() -> String {
     "vscode".into()
 }
@@ -149,6 +158,10 @@ fn save_settings(
     }
     settings.accent_color = normalize_accent(&settings.accent_color);
     settings.code_size = settings.code_size.filter(|size| (9..=20).contains(size));
+    settings.zoom = settings.zoom.filter(|zoom| ZOOMS.contains(zoom));
+    settings.density = settings
+        .density
+        .filter(|density| density == "compact" || density == "comfortable");
     settings.github_host = github::normalize_host(&settings.github_host)?;
     settings.github_client_id = settings.github_client_id.trim().to_owned();
     if !file_actions::EDITORS.contains(&settings.editor.as_str()) {
@@ -195,9 +208,25 @@ async fn history(
     limit: usize,
     reference: Option<String>,
     file: Option<String>,
+    hidden: Option<Vec<String>>,
 ) -> Result<Vec<git::Commit>> {
     let git = state.git.clone();
-    blocking(move || git.history(&path, limit, reference.as_deref(), file.as_deref())).await
+    blocking(move || {
+        git.history_hiding(
+            &path,
+            limit,
+            reference.as_deref(),
+            file.as_deref(),
+            &hidden.unwrap_or_default(),
+        )
+    })
+    .await
+}
+/// Pull request, issue and commit message templates the repository suggests.
+#[tauri::command]
+async fn templates(state: State<'_, AppState>, path: String) -> Result<templates::Templates> {
+    let git = state.git.clone();
+    blocking(move || templates::read(&git, &path)).await
 }
 #[tauri::command]
 async fn merge_count(state: State<'_, AppState>, path: String, reference: String) -> Result<u64> {
@@ -676,7 +705,12 @@ async fn github_create_repository(
 fn chosen_editor(state: &AppState) -> Result<file_actions::Editor> {
     let settings = state.settings.lock().map_err(git::io_error)?;
     Ok(file_actions::Editor {
-        kind: settings.editor.clone(),
+        // An editor GitKitten no longer offers opens the default one.
+        kind: if file_actions::EDITORS.contains(&settings.editor.as_str()) {
+            settings.editor.clone()
+        } else {
+            default_editor()
+        },
         path: settings.editor_path.clone(),
     })
 }
@@ -808,6 +842,22 @@ async fn github_search_pulls(
 #[tauri::command]
 async fn github_alerts(state: State<'_, AppState>) -> Result<github::Alerts> {
     state.github.alerts().await
+}
+/// What on GitHub is waiting for the signed-in person, read when the inbox opens.
+#[tauri::command]
+async fn github_inbox(state: State<'_, AppState>) -> Result<github::Inbox> {
+    state.github.inbox().await
+}
+/// How many commits a pull request's base branch has that its head lacks.
+#[tauri::command]
+async fn github_behind(
+    state: State<'_, AppState>,
+    owner: String,
+    repo: String,
+    base: String,
+    head: String,
+) -> Result<u64> {
+    state.github.behind(&owner, &repo, &base, &head).await
 }
 #[tauri::command]
 async fn github_started_runs(
@@ -1102,6 +1152,7 @@ pub fn run() {
             repository,
             remote_status,
             history,
+            templates,
             merge_count,
             merge_preflight,
             stale_branches,
@@ -1161,6 +1212,8 @@ pub fn run() {
             github_search_issues,
             github_search_pulls,
             github_alerts,
+            github_inbox,
+            github_behind,
             github_started_runs,
             notify,
             credential_answer
@@ -1189,6 +1242,7 @@ mod appearance_tests {
         assert_eq!(settings.accent_color, default_accent());
         assert_eq!(settings.reduced_motion, None);
         assert!(settings.code_size.is_none() && !settings.wrap_lines && !settings.split_diff);
+        assert!(settings.zoom.is_none() && settings.density.is_none());
         assert_eq!(settings.recent_repositories, vec!["/repo"]);
         assert!(settings.notifications && settings.notify_reviews);
         assert!(settings.notify_checks && settings.notify_actions);

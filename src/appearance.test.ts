@@ -5,6 +5,7 @@ import {
   DEFAULT_ACCENT,
   luminance,
   normalizeAppearance,
+  stepZoom,
 } from './appearance';
 
 describe('appearance preferences', () => {
@@ -13,11 +14,13 @@ describe('appearance preferences', () => {
       theme: 'system',
       accentColor: DEFAULT_ACCENT,
       wrapLines: false,
+      splitDiff: false,
     });
     expect(normalizeAppearance({ theme: 'dark', accentColor: '#ABCDEF' })).toEqual({
       theme: 'dark',
       accentColor: '#abcdef',
       wrapLines: false,
+      splitDiff: false,
     });
     expect(normalizeAppearance({ codeSize: 13, wrapLines: true })).toMatchObject({
       codeSize: 13,
@@ -26,6 +29,18 @@ describe('appearance preferences', () => {
     expect(normalizeAppearance({ codeSize: 400 }).codeSize).toBeUndefined();
     expect(normalizeAppearance({ reducedMotion: false }).reducedMotion).toBe(false);
     expect(normalizeAppearance({ accentColor: 'red' }).accentColor).toBe(DEFAULT_ACCENT);
+  });
+  it('keeps only offered interface sizes and densities', () => {
+    expect(normalizeAppearance({ zoom: 125, density: 'compact' })).toMatchObject({
+      zoom: 125,
+      density: 'compact',
+    });
+    expect(normalizeAppearance({ zoom: 100 }).zoom).toBeUndefined();
+    expect(normalizeAppearance({ zoom: 133 }).zoom).toBeUndefined();
+    expect(stepZoom(undefined, 1)).toBe(110);
+    expect(stepZoom(80, -1)).toBe(80);
+    expect(stepZoom(175, 1)).toBe(175);
+    expect(stepZoom(133, -1)).toBe(90);
   });
   it('keeps chosen fills with readable text accents and button labels in either theme', () => {
     for (const color of [

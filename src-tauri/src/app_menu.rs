@@ -44,6 +44,11 @@ const VIEW: &[Item] = &[
     LINE,
     ("activity", "Activity Log", ""),
     ("refresh", "Refresh", "Cmd+R"),
+    ("previous_repository", "Previous Repository", ""),
+    LINE,
+    ("zoom_in", "Zoom In", "Cmd+="),
+    ("zoom_out", "Zoom Out", "Cmd+-"),
+    ("zoom_reset", "Actual Size", "Cmd+0"),
 ];
 const REPOSITORY: &[Item] = &[
     ("push", "Push", "Cmd+P"),

@@ -4,6 +4,7 @@ import { api, desktop } from '../api';
 import { errorMessage, isCancelled, type Commit, type Mutation, type Snapshot } from '../types';
 import { arrivedCommits, rewrittenCommits, sameHistory, sameSnapshot } from '../historyIndex';
 import { useBrief } from './useBrief';
+import { hiddenRefs, useHiddenRefs } from '../hiddenRefs';
 
 /** Shown on the sync button. They can take minutes, so edits made meanwhile still appear. */
 export const TRANSFERS = ['fetch', 'pull', 'pull_ff_only', 'push', 'push_force_lease'];
@@ -22,8 +23,11 @@ export interface HistoryView {
   historyFile: string;
 }
 /** Identifies a view of history: new commits only count within the same one. */
-const viewKey = (view: { path: string } & HistoryView) =>
-  JSON.stringify([view.path, view.reference, view.historyFile]);
+const viewKey = (view: { path: string; hidden: string[] } & HistoryView) =>
+  JSON.stringify([view.path, view.reference, view.historyFile, view.reference ? [] : view.hidden]);
+/** What the history leaves out: hidden branches, only while it shows all of them. */
+const leftOut = (view: { reference: string; hidden: string[] }) =>
+  view.reference ? undefined : view.hidden;
 
 export function useRepository(
   reportError: (message: string) => void,
@@ -57,8 +61,10 @@ export function useRepository(
   const shown = useRef({ view: '', limit: 0, commits: [] as Commit[] });
   // Whether commits or references may have changed since the history was last read.
   const historyDue = useRef(true);
-  const active = useRef({ path, reference, limit, historyFile });
-  active.current = { path, reference, limit, historyFile };
+  const active = useRef({ path, reference, limit, historyFile, hidden: [] as string[] });
+  // Branches the graph leaves out, chosen on this device.
+  const hidden = useHiddenRefs(path);
+  active.current = { path, reference, limit, historyFile, hidden };
   const generation = useRef(0);
   const mutationRunning = useRef<Mutation | null>(null);
   const opening = useRef(false);
@@ -95,6 +101,7 @@ export function useRepository(
               current.path === active.current.path &&
               current.reference === active.current.reference &&
               current.historyFile === active.current.historyFile &&
+              current.hidden === active.current.hidden &&
               current.limit === active.current.limit;
             const follow = following.current;
             following.current = false;
@@ -116,6 +123,7 @@ export function useRepository(
                           current.limit,
                           current.reference,
                           current.historyFile,
+                          leftOut(current),
                         )
                         .then(
                           (commits) => ({ commits }),
@@ -136,8 +144,20 @@ export function useRepository(
               let view = current;
               let history: Commit[];
               if (!read || gone || switched) {
-                view = { path: current.path, reference, historyFile: '', limit: PAGE };
-                history = await api.history(view.path, view.limit, view.reference);
+                view = {
+                  path: current.path,
+                  reference,
+                  historyFile: '',
+                  limit: PAGE,
+                  hidden: current.hidden,
+                };
+                history = await api.history(
+                  view.path,
+                  view.limit,
+                  view.reference,
+                  '',
+                  leftOut(view),
+                );
               } else if ('error' in read) throw read.error;
               else history = read.commits;
               if (isCurrent()) {
@@ -190,7 +210,7 @@ export function useRepository(
 
   useEffect(() => {
     void refresh();
-  }, [path, reference, historyFile, limit, refresh]);
+  }, [path, reference, historyFile, limit, hidden, refresh]);
   useEffect(() => {
     if (!path || !desktop) return;
     let timeout: ReturnType<typeof setTimeout>;
@@ -245,9 +265,16 @@ export function useRepository(
         const filter = next.references.some((ref) => ref.name === initialReference)
           ? initialReference
           : '';
-        const history = await api.history(next.root, PAGE, filter);
+        const hiding = hiddenRefs(next.root);
+        const history = await api.history(next.root, PAGE, filter, '', filter ? undefined : hiding);
         if (request !== navigation.current) return;
-        active.current = { path: next.root, reference: filter, limit: PAGE, historyFile: '' };
+        active.current = {
+          path: next.root,
+          reference: filter,
+          limit: PAGE,
+          historyFile: '',
+          hidden: hiding,
+        };
         following.current = false;
         branch.current = next.references.find((ref) => ref.current)?.name ?? '';
         shown.current = { view: viewKey(active.current), limit: PAGE, commits: history };
@@ -304,7 +331,7 @@ export function useRepository(
     ++navigation.current;
     opening.current = false;
     setOpeningPath(null);
-    active.current = { path: '', reference: '', limit: PAGE, historyFile: '' };
+    active.current = { path: '', reference: '', limit: PAGE, historyFile: '', hidden: [] };
     following.current = false;
     branch.current = '';
     shown.current = { view: '', limit: 0, commits: [] };

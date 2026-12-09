@@ -1,5 +1,13 @@
 import { useEffect, useRef } from 'react';
-import { finishedRuns, loadSeen, newAlerts, runFinished, saveSeen, type Notice } from '../alerts';
+import {
+  finishedRuns,
+  loadSeen,
+  newAlerts,
+  runFinished,
+  saveSeen,
+  type Notice,
+  type NoticeTarget,
+} from '../alerts';
 import { api } from '../api';
 import type { GitHubRemote } from '../github';
 import { isMuted, mutedWorkflows } from '../mutes';
@@ -15,6 +23,8 @@ const PROJECT_INTERVAL = 5 * 60_000;
 const RUNNING_INTERVAL = 15_000;
 /** How long GitHub needs to start workflows after a push. */
 const AFTER_PUSH = 10_000;
+/** How soon after a desktop notification returning to the window goes to it. */
+const FOLLOW_WINDOW = 60_000;
 /** Projects whose runs are followed: the open one, then the most recent. */
 const MAX_PROJECTS = 10;
 
@@ -46,6 +56,7 @@ export function useAlerts({
   snapshot,
   projects,
   show,
+  follow,
 }: {
   enabled: boolean;
   kinds: ReturnType<typeof alertKinds>;
@@ -55,17 +66,38 @@ export function useAlerts({
   projects: string[];
   /** Show a notice inside the app. */
   show: (message: string) => void;
+  /** Go to what a desktop notification was about. */
+  follow: (target: NoticeTarget) => void;
 }) {
   const open = snapshot?.root ?? '';
-  const latest = useRef({ kinds, open, projects, show });
-  latest.current = { kinds, open, projects, show };
+  const latest = useRef({ kinds, open, projects, show, follow });
+  latest.current = { kinds, open, projects, show, follow };
   // Pull requests already reported as failing, whichever check noticed first.
   const failing = useRef(new Set<string>());
   const pushed = useRef<(() => void) | null>(null);
-  const tell = async ({ title, body }: Notice) => {
+  // Desktop notifications cannot say they were clicked, but clicking one brings the
+  // window forward: coming back soon after the latest one goes to what it was about.
+  const sent = useRef<{ target: NoticeTarget; at: number } | null>(null);
+  const tell = async ({ title, body, target }: Notice) => {
     if (document.hasFocus()) latest.current.show(`${title}: ${body}`);
-    else await api.notify(title, body).catch(() => undefined);
+    else {
+      sent.current = target ? { target, at: Date.now() } : null;
+      await api.notify(title, body).catch(() => undefined);
+    }
   };
+  useEffect(() => {
+    const back = () => {
+      const notice = sent.current;
+      sent.current = null;
+      if (notice && Date.now() - notice.at < FOLLOW_WINDOW) latest.current.follow(notice.target);
+    };
+    window.addEventListener('focus', back);
+    return () => window.removeEventListener('focus', back);
+  }, []);
+  // Nothing is offered again for an account that signed out.
+  useEffect(() => {
+    sent.current = null;
+  }, [login, enabled]);
 
   const pulls = enabled && !!login && (kinds.reviews || kinds.checks);
   useEffect(() => {

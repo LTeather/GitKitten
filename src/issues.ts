@@ -72,6 +72,34 @@ export function issueBranch(issue: Pick<Issue, 'number' | 'title'>): string {
   return words ? `${issue.number}-${words}` : `issue-${issue.number}`;
 }
 
+/**
+ * The issue a branch was named after: `12-fix-login` as GitHub and GitKitten name
+ * them, also below a folder such as `feature/12-fix-login`, or `issue-12`.
+ */
+export function branchIssue(branch: string): number | null {
+  const name = branch.split('/').pop() ?? '';
+  const found = /^(\d+)(?:-|$)/.exec(name) ?? /^issue-(\d+)(?:-|$)/i.exec(name);
+  const number = found ? Number(found[1]) : 0;
+  return number > 0 && number < 1e9 ? number : null;
+}
+
+/** `Closes #12` below the text, once. */
+export function withClosing(text: string, number: number): string {
+  const line = `Closes #${number}`;
+  if (text.split('\n').some((item) => item.trim() === line)) return text;
+  const before = text.trimEnd();
+  return before ? `${before}\n\n${line}` : line;
+}
+/** The text without the `Closes #12` line `withClosing` added. */
+export function withoutClosing(text: string, number: number): string {
+  const line = `Closes #${number}`;
+  return text
+    .split('\n')
+    .filter((item) => item.trim() !== line)
+    .join('\n')
+    .trimEnd();
+}
+
 interface Progress {
   status: string | null;
   conclusion: string | null;

@@ -1,8 +1,11 @@
 /** Editors "Open in editor" can use; `custom` runs a chosen program. */
 export const EDITORS = [
-  { id: 'vscode', name: 'Visual Studio Code' },
-  { id: 'vscode-insiders', name: 'VS Code Insiders' },
   { id: 'cursor', name: 'Cursor' },
+  { id: 'phpstorm', name: 'PhpStorm' },
+  { id: 'vscode', name: 'Visual Studio Code' },
+  { id: 'webstorm', name: 'WebStorm' },
+  { id: 'windsurf', name: 'Windsurf' },
+  { id: 'zed', name: 'Zed' },
   { id: 'custom', name: 'Other editor' },
 ] as const;
 
