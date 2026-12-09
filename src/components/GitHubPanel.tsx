@@ -76,6 +76,8 @@ interface Props {
   onCloseWithCommit?: (issue: Issue) => void;
   /** Catch up with a pull request merged through `remote`. */
   finishPull?: (remote: GitHubRemote) => FinishPull;
+  /** Apply a patch to the working files, such as a review's suggested change. */
+  onApplyPatch?: (patch: string) => Promise<boolean>;
 }
 
 export function GitHubPanel({
@@ -93,6 +95,7 @@ export function GitHubPanel({
   onIssueBranch,
   onCloseWithCommit,
   finishPull,
+  onApplyPatch,
 }: Props) {
   const [tab, setTab] = useState<GitHubTab>(openTab?.tab ?? 'pulls');
   // The issue or run the last request named, as a new object for each request.
@@ -405,6 +408,8 @@ export function GitHubPanel({
                 onMerged={setMerged}
                 finish={finishPull?.(remote)}
                 onError={onError}
+                localBranch={snapshot?.branch}
+                onApplyPatch={onApplyPatch}
               />
             </ItemCard>
           ))}

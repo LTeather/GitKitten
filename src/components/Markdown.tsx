@@ -1,4 +1,4 @@
-import { useMemo, useState, type ReactNode } from 'react';
+import { createContext, useContext, useMemo, useState, type ReactNode } from 'react';
 import { Image as ImageIcon } from 'lucide-react';
 import { marked, type Token, type Tokens } from 'marked';
 import { api } from '../api';
@@ -16,6 +16,16 @@ import { highlightCode } from '../syntax';
 import { errorMessage } from '../types';
 import { Modal } from './Modal';
 import { SyntaxTokens } from './SyntaxTokens';
+import { Spinner } from './Spinner';
+
+/** The line a review comment is on, for showing and applying its suggested changes. */
+export interface SuggestionTarget {
+  /** The line as the pull request has it. */
+  original?: string;
+  /** Put the suggested lines in place of it in the working file. */
+  apply?: (lines: string[]) => Promise<void>;
+}
+export const SuggestionContext = createContext<SuggestionTarget | null>(null);
 
 /**
  * Text from GitHub with its Markdown formatting. Parsed tokens become elements
@@ -97,6 +107,7 @@ export function Markdown({
         case 'br':
           return <br key={key} />;
         case 'code':
+          if (token.lang === 'suggestion') return <SuggestedChange key={key} text={token.text} />;
           return (
             <pre key={key}>
               <code className="syntax-code">
@@ -214,6 +225,46 @@ export function Markdown({
           </div>
         </Modal>
       )}
+    </div>
+  );
+}
+
+/** A ```suggestion block: the line it replaces and what it becomes. */
+function SuggestedChange({ text }: { text: string }) {
+  const target = useContext(SuggestionContext);
+  const [busy, setBusy] = useState(false);
+  // An empty suggestion removes the line.
+  const lines = text === '' ? [] : text.split('\n');
+  return (
+    <div className="suggested-change" role="group" aria-label="Suggested change">
+      <div className="suggested-head">
+        <span>Suggested change</span>
+        {target?.apply && (
+          <button
+            disabled={busy}
+            data-tooltip="Make this change in your working file, to commit with your next commit"
+            onClick={() => {
+              setBusy(true);
+              void target.apply!(lines).finally(() => setBusy(false));
+            }}
+          >
+            {busy && <Spinner size={11} />}
+            Apply to working file
+          </button>
+        )}
+      </div>
+      <div className="suggested-lines">
+        {target?.original !== undefined && (
+          <div className="diff-line remove">
+            <code>-{target.original}</code>
+          </div>
+        )}
+        {lines.map((line, index) => (
+          <div key={index} className="diff-line add">
+            <code>+{line}</code>
+          </div>
+        ))}
+      </div>
     </div>
   );
 }

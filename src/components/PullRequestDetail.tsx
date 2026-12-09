@@ -93,6 +93,9 @@ interface Props {
   onMerged: (pr: PullRequest) => void;
   finish?: FinishPull;
   onError: (message: string) => void;
+  /** The branch checked out here, to apply suggested changes when it is this one's. */
+  localBranch?: string | null;
+  onApplyPatch?: (patch: string) => Promise<boolean>;
 }
 
 function checkLabel(checks: Check[]) {
@@ -128,6 +131,8 @@ export function PullRequestDetail({
   onMerged,
   finish,
   onError,
+  localBranch,
+  onApplyPatch,
 }: Props) {
   const [pr, setPr] = useState<PullRequest | null>(null);
   const [files, setFiles] = useState<PullRequestFile[] | null>(null);
@@ -644,6 +649,13 @@ export function PullRequestDetail({
                 (file.patch ? (
                   <PatchView
                     patch={file.patch}
+                    file={file.filename}
+                    onApplyPatch={
+                      pr.state === 'open' &&
+                      (localBranch === pr.head.ref || localBranch === `pr/${pr.number}`)
+                        ? onApplyPatch
+                        : undefined
+                    }
                     remote={remote}
                     onError={onError}
                     threads={threads.get(file.filename)}

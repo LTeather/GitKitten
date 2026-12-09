@@ -6,6 +6,7 @@ import type {
   MergePreflight,
   Commit,
   CommitDetails,
+  Signature,
   Comparison,
   ConflictFile,
   CreatedClone,
@@ -37,6 +38,7 @@ import type {
 import type { OpenRequest } from './openRequests';
 import type { Alerts, StartedRun } from './alerts';
 import type { Inbox } from './inbox';
+import type { HistoryFilter } from './historyFilter';
 import type { CommentAction, Talk } from './comments';
 import type { ReleaseAction } from './releases';
 import type { Issue, IssueAction, IssueFilter, JobLog, RunAction } from './issues';
@@ -104,6 +106,9 @@ export const api = {
     invoke<StashDetails>('stash_details', { path, name }).then(sortFiles),
   details: (path: string, oid: string) =>
     invoke<CommitDetails>('commit_details', { path, oid }).then(sortFiles),
+  /** Null when the commit is not signed. */
+  commitSignature: (path: string, oid: string) =>
+    invoke<Signature | null>('commit_signature', { path, oid }),
   diff: (
     path: string,
     file: string,
@@ -233,8 +238,8 @@ export const api = {
     invoke<CommitGitHub>('commit_github', { owner, repo, oid }),
   /** Commits anywhere in history matching a message, author or ID, newest first. */
   /** Commits matching a message, author or ID; with `content`, commits that added or removed the text. */
-  searchHistory: (path: string, query: string, content = false) =>
-    invoke<Commit[]>('search_history', { path, query, content }),
+  searchHistory: (path: string, query: string, content = false, filter?: HistoryFilter) =>
+    invoke<Commit[]>('search_history', { path, query, content, filter }),
   /** A commit as a `git format-patch` email patch. */
   commitPatch: (path: string, oid: string) => invoke<string>('commit_patch', { path, oid }),
   /** Tags on the current branch's history that its remote does not have. */

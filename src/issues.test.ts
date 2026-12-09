@@ -76,8 +76,31 @@ describe('workflow runs', () => {
     expect(took('2026-12-06T10:01:20Z')).toBe('1m 20s');
     expect(took('2026-12-06T12:05:00Z')).toBe('2h 5m');
     expect(took(null)).toBe('');
+    // A running job counts up to now.
+    const start = { started_at: '2026-12-06T10:00:00Z', completed_at: null };
+    expect(jobDuration(start, Date.parse('2026-12-06T10:00:07Z'))).toBe('7s');
+    expect(jobDuration({ started_at: null }, Date.now())).toBe('');
     // Skipped jobs can end before they start.
     expect(took('2026-12-06T09:59:59Z')).toBe('');
+  });
+  it('keeps the colours and styles tools print, as GitHub shows them', () => {
+    const [line] = logLines(
+      '\u001b[1;32mok\u001b[22m \u001b[38;5;208mhot\u001b[38;2;1;2;3mrgb\u001b[0m\u001b[2Kend',
+    );
+    expect(line.text).toBe('ok hotrgbend');
+    expect(line.spans).toEqual([
+      { text: 'ok', bold: true, fg: 2 },
+      { text: ' ', fg: 2 },
+      { text: 'hot', fg: '#ff8700' },
+      { text: 'rgb', fg: '#010203' },
+      { text: 'end' },
+    ]);
+    expect(logLines('##[command]npm test\n##[notice]Note\n##[debug]x\n##[section]y')).toEqual([
+      { text: 'npm test', kind: 'command' },
+      { text: 'Note', kind: 'notice' },
+      { text: 'x', kind: 'debug' },
+      { text: 'y', kind: 'plain' },
+    ]);
   });
   it('cleans job logs and marks errors', () => {
     const log = [
@@ -90,7 +113,11 @@ describe('workflow runs', () => {
     ].join('\r\n');
     expect(logLines(log)).toEqual([
       { text: 'Run npm test', kind: 'group' },
-      { text: 'red text', kind: 'plain' },
+      {
+        text: 'red text',
+        kind: 'plain',
+        spans: [{ text: 'red', fg: 1 }, { text: ' text' }],
+      },
       { text: '  indented', kind: 'plain' },
       { text: 'Process completed with exit code 1.', kind: 'error' },
     ]);

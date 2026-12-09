@@ -8,6 +8,7 @@ import type { CommentAction } from '../comments';
 import type { PullAction, PullFilter } from '../github';
 import type { ReleaseAction } from '../releases';
 import type { IssueAction, IssueFilter, RunAction } from '../issues';
+import type { HistoryFilter } from '../historyFilter';
 import type { Identity, Mutation, Settings, Signing, StarterFiles } from '../types';
 import { createSandbox, SAMPLE_PATH, TOOLS_PATH, viewer } from './seed';
 import { fail, SandboxRepo } from './repo';
@@ -178,6 +179,8 @@ export function installSandbox() {
           return repoAt(args.path).stashDetails(String(args.name));
         case 'commit_details':
           return repoAt(args.path).details(String(args.oid));
+        case 'commit_signature':
+          return repoAt(args.path).signature(String(args.oid));
         case 'file_diff':
           return repoAt(args.path).diff(
             String(args.file),
@@ -216,7 +219,11 @@ export function installSandbox() {
         case 'linked':
           return repoAt(args.path).linked();
         case 'search_history':
-          return repoAt(args.path).search(String(args.query ?? ''), !!args.content);
+          return repoAt(args.path).search(
+            String(args.query ?? ''),
+            !!args.content,
+            (args.filter as HistoryFilter | undefined) ?? {},
+          );
         case 'commit_patch':
           return repoAt(args.path).formatPatch(String(args.oid ?? ''));
         case 'unpushed_tags':

@@ -290,6 +290,15 @@ async fn blame(
     blocking(move || git.blame(&path, &file, oid.as_deref())).await
 }
 #[tauri::command]
+async fn commit_signature(
+    state: State<'_, AppState>,
+    path: String,
+    oid: String,
+) -> Result<Option<git::Signature>> {
+    let git = state.git.clone();
+    blocking(move || git.signature(&path, &oid)).await
+}
+#[tauri::command]
 async fn commit_details(
     state: State<'_, AppState>,
     path: String,
@@ -667,9 +676,12 @@ async fn search_history(
     path: String,
     query: String,
     content: Option<bool>,
+    filter: Option<git::HistoryFilter>,
 ) -> Result<Vec<git::Commit>> {
     let git = state.git.clone();
-    blocking(move || git.search_history(&path, &query, content.unwrap_or(false))).await
+    let filter = filter.unwrap_or_default();
+    blocking(move || git.search_history_filtered(&path, &query, content.unwrap_or(false), &filter))
+        .await
 }
 #[tauri::command]
 async fn commit_patch(state: State<'_, AppState>, path: String, oid: String) -> Result<String> {
@@ -1161,6 +1173,7 @@ pub fn run() {
             github_branch_pull,
             blame,
             commit_details,
+            commit_signature,
             stash_details,
             file_diff,
             conflict_file,

@@ -10,6 +10,7 @@ import {
   ScrollText,
 } from 'lucide-react';
 import { useGrowth } from '../hooks/useFold';
+import { useNow } from '../hooks/useNow';
 import { api } from '../api';
 import type { GitHubRemote } from '../github';
 import {
@@ -18,9 +19,12 @@ import {
   progressLabel,
   progressState,
   type JobLog,
+  type LogLine,
+  type LogSpan,
   type RunAction,
   type WorkflowJob,
   type WorkflowRun,
+  type WorkflowStep,
 } from '../issues';
 import { isMuted, toggleMute, useMutedWorkflows } from '../mutes';
 import { errorMessage } from '../types';
@@ -52,6 +56,12 @@ interface Props {
 const STARTED = [2_000, 5_000, 10_000];
 /** How often unfinished runs are checked again while this tab is open. */
 const POLL = 10_000;
+/** How often a running job is checked while its steps are being followed. */
+const FOLLOW = 4_000;
+
+/** A job or step still under way, whose time counts up. */
+const running = (item: { status: string | null; started_at?: string | null }) =>
+  item.status === 'in_progress' && !!item.started_at;
 
 function StateIcon({
   item,
@@ -129,6 +139,7 @@ export function ActionsPanel({
   }, [owner, repo, page, generation, poll]);
 
   const unfinished = runs.some((run) => run.status !== 'completed');
+  const now = useNow(runs.some((run) => run.status === 'in_progress' && !!run.run_started_at));
   useEffect(() => {
     if (!unfinished) return;
     const timer = setInterval(() => {
@@ -203,12 +214,29 @@ export function ActionsPanel({
             open={open}
             onToggle={() => setSelected(open ? null : run.id)}
             meta={
-              <>
-                {run.name ?? 'Workflow'} #{run.run_number} · {run.head_branch ?? run.event} ·{' '}
-                <DateText value={run.created_at} />
-              </>
+              // One line: a long branch name is shortened, and shown whole on hover.
+              <span className="run-meta">
+                <span>
+                  {run.name ?? 'Workflow'} #{run.run_number} ·&nbsp;
+                </span>
+                <span className="run-branch" data-tooltip={run.head_branch ?? run.event}>
+                  {run.head_branch ?? run.event}
+                </span>
+                <span>
+                  &nbsp;· <DateText value={run.created_at} />
+                </span>
+              </span>
             }
-            aside={<span className={`run-label ${progressState(run)}`}>{progressLabel(run)}</span>}
+            aside={
+              <span className={`run-label ${progressState(run)}`}>
+                {progressLabel(run)}
+                {run.status === 'in_progress' && run.run_started_at && (
+                  <span className="job-time live run-time">
+                    {jobDuration({ started_at: run.run_started_at }, now)}
+                  </span>
+                )}
+              </span>
+            }
           >
             <RunDetail
               remote={remote}
@@ -260,7 +288,9 @@ function RunDetail({
   const [error, setError] = useState('');
   useGrowth(`${!!jobs || !!error}`);
   const [busy, setBusy] = useState('');
-  const [log, setLog] = useState<WorkflowJob | null>(null);
+  const [log, setLog] = useState<number | null>(null);
+  // Counts quicker checks while a running job's steps are being followed.
+  const [follow, setFollow] = useState(0);
   const mutes = useMutedWorkflows();
   const toast = useToast();
   const { owner, repo } = remote;
@@ -278,7 +308,18 @@ function RunDetail({
     return () => {
       current = false;
     };
-  }, [owner, repo, run.id, generation]);
+  }, [owner, repo, run.id, generation, follow]);
+
+  const logJob = jobs?.find((job) => job.id === log) ?? null;
+  const following = !!logJob && logJob.status !== 'completed';
+  useEffect(() => {
+    if (!following) return;
+    const timer = setInterval(() => {
+      if (!document.hidden) setFollow((value) => value + 1);
+    }, FOLLOW);
+    return () => clearInterval(timer);
+  }, [following]);
+  const now = useNow(!!jobs?.some(running));
 
   async function send(key: string, request: RunAction, message: string) {
     setBusy(key);
@@ -299,10 +340,7 @@ function RunDetail({
   const muted = !!workflow && isMuted(mutes, workflow);
   return (
     <div className="pr-detail" aria-label={`Workflow run ${run.run_number}`}>
-      <div className="section-heading">
-        Jobs {jobs && <b>{total}</b>}
-        <code className="run-commit">{run.head_sha.slice(0, 8)}</code>
-      </div>
+      <div className="section-heading">Jobs {jobs && <b>{total}</b>}</div>
       {error && <div className="notice error">{error}</div>}
       {!jobs && !error && <p className="subtle-empty loading-message">Loading jobs…</p>}
       <ul className="run-jobs" aria-label="Jobs">
@@ -315,7 +353,11 @@ function RunDetail({
                 <span className="check-name" data-tooltip={job.name}>
                   {job.name}
                 </span>
-                {jobDuration(job) && <span className="job-time">{jobDuration(job)}</span>}
+                {jobDuration(job, now) && (
+                  <span className={`job-time${running(job) ? ' live' : ''}`}>
+                    {jobDuration(job, now)}
+                  </span>
+                )}
                 {finished && progressState(job) === 'failure' && (
                   <button
                     aria-label={`Re-run ${job.name}`}
@@ -337,10 +379,12 @@ function RunDetail({
                   data-tooltip={
                     job.status === 'completed'
                       ? 'View log'
-                      : 'The log is available when the job finishes'
+                      : job.started_at
+                        ? 'Follow this job as it runs'
+                        : 'The log is available when the job starts'
                   }
-                  disabled={job.status !== 'completed'}
-                  onClick={() => setLog(job)}
+                  disabled={job.status !== 'completed' && !job.started_at}
+                  onClick={() => setLog(job.id)}
                 >
                   <ScrollText size={12} />
                 </button>
@@ -427,7 +471,7 @@ function RunDetail({
           </button>
         </div>
       </div>
-      {log && <JobLogDialog remote={remote} job={log} onClose={() => setLog(null)} />}
+      {logJob && <JobLogDialog remote={remote} job={logJob} onClose={() => setLog(null)} />}
     </div>
   );
 }
@@ -447,8 +491,12 @@ function JobLogDialog({
   const content = useRef<HTMLDivElement>(null);
   const lines = useMemo(() => (log ? logLines(log.text) : []), [log]);
   const errors = lines.filter((line) => line.kind === 'error').length;
+  const finished = job.status === 'completed';
   useEffect(() => {
+    // GitHub has the log once the job is done; until then its steps are followed.
+    if (!finished) return;
     let current = true;
+    setError('');
     void api
       .githubJobLog(remote.owner, remote.repo, job.id)
       .then((result) => current && setLog(result))
@@ -456,7 +504,7 @@ function JobLogDialog({
     return () => {
       current = false;
     };
-  }, [remote.owner, remote.repo, job.id]);
+  }, [remote.owner, remote.repo, job.id, finished]);
   // Open at the first error, or at the end, where a log says how it went.
   useEffect(() => {
     const node = content.current;
@@ -468,7 +516,9 @@ function JobLogDialog({
 
   return (
     <Modal title={`Log: ${job.name}`} className="log-dialog" onClose={onClose}>
-      {error ? (
+      {!finished ? (
+        <LiveSteps job={job} />
+      ) : error ? (
         <div className="notice error" role="alert">
           {error}
         </div>
@@ -496,11 +546,7 @@ function JobLogDialog({
           </div>
           <div className="log-lines" ref={content} role="region" aria-label="Job log" tabIndex={0}>
             {lines.length ? (
-              lines.map((line, index) => (
-                <div key={index} className={`log-${line.kind}`}>
-                  {line.text || ' '}
-                </div>
-              ))
+              lines.map((line, index) => <LogRow key={index} line={line} />)
             ) : (
               <p className="subtle-empty">This log is empty.</p>
             )}
@@ -508,5 +554,80 @@ function JobLogDialog({
         </>
       )}
     </Modal>
+  );
+}
+
+/** A running job's steps as GitHub reports them, with the current one's time counting. */
+function LiveSteps({ job }: { job: WorkflowJob }) {
+  const steps = job.steps ?? [];
+  const now = useNow(running(job));
+  return (
+    <div className="log-live" role="status" aria-label="Job progress">
+      <div className="log-toolbar">
+        <span>
+          Running for <span className="job-time live">{jobDuration(job, now) || '0s'}</span>
+        </span>
+      </div>
+      {steps.length ? (
+        <ol className="live-steps" aria-label="Steps">
+          {steps.map((step: WorkflowStep) => (
+            <li key={step.number} className={running(step) ? 'current' : undefined}>
+              <StateIcon item={step} />
+              <span className="check-name">{step.name}</span>
+              {jobDuration(step, now) && (
+                <span className={`job-time${running(step) ? ' live' : ''}`}>
+                  {jobDuration(step, now)}
+                </span>
+              )}
+            </li>
+          ))}
+        </ol>
+      ) : (
+        <p className="subtle-empty">Waiting for GitHub to report the job's steps…</p>
+      )}
+      <p className="subtle-empty">
+        GitHub shares a job's full log once it finishes. It opens here then.
+      </p>
+    </div>
+  );
+}
+
+/** GitHub's words before an annotation, which its log view shows in the line's colour. */
+const PREFIXES: Partial<Record<LogLine['kind'], string>> = {
+  error: 'Error: ',
+  warning: 'Warning: ',
+  notice: 'Notice: ',
+};
+
+/** One log line, coloured as the tool printed it. Text only: nothing is parsed as HTML. */
+function LogRow({ line }: { line: LogLine }) {
+  return (
+    <div className={`log-${line.kind}`}>
+      {PREFIXES[line.kind] && <span className="log-prefix">{PREFIXES[line.kind]}</span>}
+      {line.spans
+        ? line.spans.map((span, index) => <LogText key={index} span={span} />)
+        : line.text}
+      {!line.text && !PREFIXES[line.kind] && ' '}
+    </div>
+  );
+}
+
+function LogText({ span }: { span: LogSpan }) {
+  const classes = [
+    typeof span.fg === 'number' && `ansi-fg-${span.fg}`,
+    typeof span.bg === 'number' && `ansi-bg-${span.bg}`,
+    span.bold && 'ansi-bold',
+    span.dim && 'ansi-dim',
+    span.italic && 'ansi-italic',
+    span.underline && 'ansi-underline',
+  ].filter(Boolean);
+  const style = {
+    color: typeof span.fg === 'string' ? span.fg : undefined,
+    background: typeof span.bg === 'string' ? span.bg : undefined,
+  };
+  return (
+    <span className={classes.join(' ') || undefined} style={style}>
+      {span.text}
+    </span>
   );
 }

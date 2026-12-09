@@ -133,10 +133,53 @@ function runState(run: SandboxRun) {
   };
 }
 function finish(job: WorkflowJob, conclusion: string) {
+  const at = new Date().toISOString();
   job.status = 'completed';
   job.conclusion = conclusion;
+  job.completed_at = at;
   for (const step of job.steps ?? [])
-    if (step.status !== 'completed') Object.assign(step, { status: 'completed', conclusion });
+    if (step.status !== 'completed')
+      Object.assign(step, { status: 'completed', conclusion, completed_at: at });
+}
+/** Start a job again: its steps then run one after another until the re-run is up. */
+function restart(job: WorkflowJob) {
+  job.status = 'in_progress';
+  job.conclusion = null;
+  job.started_at = new Date().toISOString();
+  job.completed_at = null;
+  if (!job.steps?.length)
+    job.steps = [
+      { name: 'Set up job', number: 1, status: 'queued', conclusion: null },
+      { name: 'Run', number: 2, status: 'queued', conclusion: null },
+    ];
+  for (const step of job.steps)
+    Object.assign(step, {
+      status: 'queued',
+      conclusion: null,
+      started_at: null,
+      completed_at: null,
+    });
+}
+/** Move a running job's steps along with the time, as GitHub would report them. */
+function advance(job: WorkflowJob, until: number) {
+  const steps = job.steps ?? [];
+  if (job.status === 'completed' || !job.started_at || !steps.length) return;
+  const start = Date.parse(job.started_at);
+  const each = (until - start) / steps.length;
+  const now = Date.now();
+  steps.forEach((step, index) => {
+    const begins = start + index * each;
+    const ends = begins + each;
+    if (now >= ends)
+      Object.assign(step, {
+        status: 'completed',
+        conclusion: 'success',
+        started_at: new Date(begins).toISOString(),
+        completed_at: new Date(ends).toISOString(),
+      });
+    else if (now >= begins)
+      Object.assign(step, { status: 'in_progress', started_at: new Date(begins).toISOString() });
+  });
 }
 const stamp = (lines: string[]) =>
   lines
@@ -147,16 +190,19 @@ const stamp = (lines: string[]) =>
 export const passingLog = (job: string) =>
   stamp([
     `##[group]Run npm run ${job}`,
-    `npm run ${job}`,
+    `\u001b[36;1mnpm run ${job}\u001b[0m`,
+    '\u001b[36;1mshell:\u001b[0m /usr/bin/bash -e {0}',
     '##[endgroup]',
     `> idle-airways@0.8.0 ${job}`,
-    '\u001b[32m✓\u001b[0m Finished without problems',
+    '\u001b[2m  runway checks\u001b[22m',
+    '\u001b[33mwarn\u001b[39m gate B7 has no lights configured',
+    '\u001b[32m✓\u001b[0m Finished without problems \u001b[90m(1.4s)\u001b[0m',
     'Cleaning up orphan processes',
   ]);
 export const failingLog = (job: string, output: string[]) =>
   stamp([
     `##[group]Run npm run ${job}`,
-    `npm run ${job}`,
+    `\u001b[36;1mnpm run ${job}\u001b[0m`,
     '##[endgroup]',
     `> idle-airways@0.8.0 ${job}`,
     ...output,
@@ -435,6 +481,10 @@ export class GitHubServer {
                 head_sha: run.sha,
                 html_url: `https://github.com/${repo.key}/actions/runs/${run.id}`,
                 created_at: new Date(run.created).toISOString(),
+                run_started_at: run.jobs
+                  .map((job) => job.started_at)
+                  .filter(Boolean)
+                  .sort()[0],
                 ...runState(run),
               };
             }),
@@ -451,6 +501,7 @@ export class GitHubServer {
       case 'run_jobs': {
         const run = this.findRun(repo, number);
         this.settle(run);
+        if (run.rerun) for (const job of run.jobs) advance(job, run.rerun.until);
         return {
           total_count: run.jobs.length,
           jobs: page > 1 ? [] : run.jobs.map(({ log: _, ...job }) => structuredClone(job)),
@@ -922,12 +973,7 @@ export class GitHubServer {
           ? job.id === request.job
           : job.conclusion === 'failure',
     );
-    for (const job of again) {
-      job.status = 'in_progress';
-      job.conclusion = null;
-      for (const step of job.steps ?? [])
-        Object.assign(step, { status: 'queued', conclusion: null });
-    }
+    for (const job of again) restart(job);
     run.attempt = (run.attempt ?? 1) + 1;
     run.rerun = { jobs: new Set(again.map((job) => job.id)), until: Date.now() + RERUN_TIME };
     return null;
@@ -953,6 +999,14 @@ export class GitHubServer {
     const runs = (repo.runs ??= []);
     const id = Math.max(20_000_000_000, ...runs.map((run) => run.id)) + 1;
     const job = Math.max(0, ...runs.flatMap((run) => run.jobs.map((item) => item.id))) + 1;
+    const started: SandboxRun['jobs'][number] = {
+      id: job,
+      name: 'run',
+      status: 'in_progress',
+      conclusion: null,
+      log: '',
+    };
+    restart(started);
     runs.push({
       id,
       name: workflow.name,
@@ -962,7 +1016,7 @@ export class GitHubServer {
       branch: request.branch,
       sha,
       created: Date.now(),
-      jobs: [{ id: job, name: 'run', status: 'in_progress', conclusion: null, steps: [], log: '' }],
+      jobs: [started],
       rerun: { jobs: new Set([job]), until: Date.now() + RERUN_TIME },
     });
     return null;

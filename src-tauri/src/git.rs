@@ -696,39 +696,59 @@ impl GitService {
     /// history, not only what the graph has loaded.
     /// Commits whose message or author contains `query`, or with that ID; with
     /// `content`, instead commits that added or removed the text (`git log -S`).
+    #[cfg(test)]
     pub fn search_history(&self, path: &str, query: &str, content: bool) -> Result<Vec<Commit>> {
+        self.search_history_filtered(path, query, content, &HistoryFilter::default())
+    }
+    /// Commits matching `query`, limited to an author and dates when `filter` says so.
+    /// With a filter, an empty query finds every commit that passes it.
+    pub fn search_history_filtered(
+        &self,
+        path: &str,
+        query: &str,
+        content: bool,
+        filter: &HistoryFilter,
+    ) -> Result<Vec<Commit>> {
         let root = self.root(path)?;
         let query = query.trim();
-        if query.is_empty() || query.len() > 200 || query.chars().any(char::is_control) {
+        let limits = filter.arguments()?;
+        if query.len() > 200 || query.chars().any(char::is_control) {
+            return Ok(vec![]);
+        }
+        if query.is_empty() && (limits.is_empty() || content) {
             return Ok(vec![]);
         }
         let format = "--format=%H%x00%P%x00%an%x00%ae%x00%aI%x00%s";
-        let search = |filter: String| -> Result<Vec<Commit>> {
-            Ok(parse_history(&self.run(
-                &root,
-                &[
-                    "log",
-                    "-z",
-                    format,
-                    "--max-count=200",
-                    "--regexp-ignore-case",
-                    "--fixed-strings",
-                    &filter,
-                    "--branches",
-                    "--remotes",
-                    "--tags",
-                    "--",
-                ],
-            )?))
+        let search = |pattern: Option<String>| -> Result<Vec<Commit>> {
+            let mut args = vec![
+                "log",
+                "-z",
+                format,
+                "--max-count=200",
+                "--regexp-ignore-case",
+                "--fixed-strings",
+            ];
+            args.extend(limits.iter().map(String::as_str));
+            if let Some(pattern) = pattern.as_deref() {
+                args.push(pattern);
+            }
+            args.extend(["--branches", "--remotes", "--tags", "--"]);
+            Ok(parse_history(&self.run(&root, &args)?))
         };
+        if query.is_empty() {
+            return search(None);
+        }
         if content {
             // -S matches the literal text; --fixed-strings above has no effect on it.
-            let mut found = search(format!("-S{query}"))?;
+            let mut found = search(Some(format!("-S{query}")))?;
             found.sort_by(|a, b| b.date.cmp(&a.date));
             return Ok(found);
         }
-        let mut found = search(format!("--grep={query}"))?;
-        found.extend(search(format!("--author={query}"))?);
+        let mut found = search(Some(format!("--grep={query}")))?;
+        // Two --author options would match either, so the chosen author wins.
+        if filter.author.is_none() {
+            found.extend(search(Some(format!("--author={query}")))?);
+        }
         // An abbreviated or full commit ID.
         if query.len() >= 4 && query.bytes().all(|b| b.is_ascii_hexdigit()) {
             let target = format!("{query}^{{commit}}");
@@ -1060,6 +1080,31 @@ impl GitService {
         }
         // Git refuses a list it cannot read. The lines' last commits are still worth showing.
         read(None)
+    }
+    /// Whether a commit is signed and what the local signing tools make of it. Unsigned
+    /// commits are found from the commit object alone, without starting GPG or SSH.
+    pub fn signature(&self, path: &str, oid: &str) -> Result<Option<Signature>> {
+        validate_oid(oid)?;
+        let root = self.root(path)?;
+        let object = self.run(&root, &["cat-file", "commit", oid])?;
+        if !signed_object(&object) {
+            return Ok(None);
+        }
+        // Checking can fail when GPG or SSH is missing; it is still signed then.
+        let checked = self
+            .text(
+                &root,
+                &[
+                    "log",
+                    "-1",
+                    "--no-walk",
+                    "--format=%G?%x00%GS%x00%GK",
+                    oid,
+                    "--",
+                ],
+            )
+            .unwrap_or_default();
+        Ok(Some(signature_from(&checked)))
     }
     pub fn details(&self, path: &str, oid: &str) -> Result<CommitDetails> {
         validate_oid(oid)?;
@@ -3201,6 +3246,85 @@ pub struct CommitDetails {
     pub message: String,
     pub files: Vec<FileChange>,
 }
+/// Limits on a history search: an author, matched literally against name and email,
+/// and dates written YYYY-MM-DD, both days included.
+#[derive(Deserialize, Default)]
+pub struct HistoryFilter {
+    pub author: Option<String>,
+    pub since: Option<String>,
+    pub until: Option<String>,
+}
+impl HistoryFilter {
+    fn arguments(&self) -> Result<Vec<String>> {
+        let invalid = |what: &str| AppError::new("invalid_request", format!("Invalid {what}."));
+        let mut args = vec![];
+        if let Some(author) = self.author.as_deref().map(str::trim) {
+            if author.is_empty() || author.len() > 200 || author.chars().any(char::is_control) {
+                return Err(invalid("author"));
+            }
+            args.push(format!("--author={author}"));
+        }
+        let date = |value: &str| {
+            let bytes = value.as_bytes();
+            bytes.len() == 10
+                && bytes.iter().enumerate().all(|(i, b)| {
+                    if i == 4 || i == 7 {
+                        *b == b'-'
+                    } else {
+                        b.is_ascii_digit()
+                    }
+                })
+        };
+        if let Some(since) = &self.since {
+            if !date(since) {
+                return Err(invalid("date"));
+            }
+            args.push(format!("--since={since} 00:00:00"));
+        }
+        if let Some(until) = &self.until {
+            if !date(until) {
+                return Err(invalid("date"));
+            }
+            args.push(format!("--until={until} 23:59:59"));
+        }
+        Ok(args)
+    }
+}
+#[derive(Serialize, Debug, PartialEq)]
+pub struct Signature {
+    /// good, untrusted, expired, revoked, bad or unknown (could not be checked here).
+    pub state: &'static str,
+    pub signer: Option<String>,
+    pub key: Option<String>,
+}
+/// A commit object carries its signature in a `gpgsig` header, before the message.
+fn signed_object(object: &[u8]) -> bool {
+    object
+        .split(|byte| *byte == b'\n')
+        .take_while(|line| !line.is_empty())
+        .any(|line| line.starts_with(b"gpgsig ") || line.starts_with(b"gpgsig-sha256 "))
+}
+fn signature_from(checked: &str) -> Signature {
+    let mut fields = checked.split('\0');
+    let state = match fields.next().unwrap_or("").trim() {
+        "G" => "good",
+        "U" => "untrusted",
+        "X" | "Y" => "expired",
+        "R" => "revoked",
+        "B" => "bad",
+        _ => "unknown",
+    };
+    let mut field = || {
+        fields
+            .next()
+            .map(str::trim)
+            .filter(|value| !value.is_empty())
+            .map(String::from)
+    };
+    let signer = field();
+    let key = field();
+    Signature { state, signer, key }
+}
 #[derive(Serialize)]
 pub struct Diff {
     pub text: String,
@@ -3669,7 +3793,42 @@ pub(crate) mod tests {
             .unwrap()
             .is_empty());
     }
-    /// A service whose discards go to a temporary folder, not the system Trash.
+    #[test]
+    fn signatures_are_found_without_checking_unsigned_commits() {
+        let (dir, git) = repo();
+        let path = dir.path().to_str().unwrap();
+        git.run(dir.path(), &["commit", "--allow-empty", "-m", "plain"])
+            .unwrap();
+        let plain = git.text(dir.path(), &["rev-parse", "HEAD"]).unwrap();
+        assert_eq!(git.signature(path, &plain).unwrap(), None);
+        // A commit with a signature that cannot be right.
+        let tree = git.text(dir.path(), &["rev-parse", "HEAD^{tree}"]).unwrap();
+        let object = format!(
+            "tree {tree}\nauthor A <a@example.com> 0 +0000\ncommitter A <a@example.com> 0 +0000\ngpgsig -----BEGIN PGP SIGNATURE-----\n \n nonsense\n -----END PGP SIGNATURE-----\n\nsigned\n"
+        );
+        let signed = String::from_utf8(
+            git.run_with_input(
+                dir.path(),
+                &["hash-object", "-t", "commit", "-w", "--stdin"],
+                object.as_bytes(),
+            )
+            .unwrap(),
+        )
+        .unwrap();
+        let found = git.signature(path, signed.trim()).unwrap().unwrap();
+        assert!(["bad", "unknown"].contains(&found.state), "{found:?}");
+        assert!(git.signature(path, "not-an-id").is_err());
+        assert_eq!(
+            signature_from("G\0Kitten <k@example.com>\0ABC123"),
+            Signature {
+                state: "good",
+                signer: Some("Kitten <k@example.com>".into()),
+                key: Some("ABC123".into()),
+            }
+        );
+        assert_eq!(signature_from("").state, "unknown");
+    }
+
     #[test]
     fn hidden_branches_leave_the_history_but_head_stays() {
         let (dir, git) = repo();
@@ -3715,6 +3874,7 @@ pub(crate) mod tests {
         }
     }
 
+    /// A service whose discards go to a temporary folder, not the system Trash.
     pub(crate) fn test_service() -> GitService {
         let git = GitService::new("git".into());
         let trash = std::env::temp_dir().join(format!("gitkitten-trash-{}", std::process::id()));
@@ -5098,6 +5258,81 @@ b
         // Keeping everything as it was is allowed once confirmed.
         rewrite(plan(), true).unwrap();
         assert_eq!(git.text(dir.path(), &["rev-parse", "HEAD"]).unwrap(), tip);
+    }
+
+    #[test]
+    fn history_filters_by_author_and_dates() {
+        let (dir, git) = repo();
+        let path = dir.path().to_str().unwrap();
+        for (message, author, date) in [
+            (
+                "Old fix",
+                "Tabby <tabby@example.com>",
+                "2020-01-05T10:00:00",
+            ),
+            (
+                "New fix",
+                "Tabby <tabby@example.com>",
+                "2026-03-10T10:00:00",
+            ),
+            ("Other fix", "Kit <kit@example.com>", "2026-03-11T10:00:00"),
+        ] {
+            // Git's date limits read the commit date, which a normal commit shares.
+            git.run_with_env(
+                dir.path(),
+                &[
+                    "commit",
+                    "--allow-empty",
+                    "-m",
+                    message,
+                    &format!("--author={author}"),
+                    &format!("--date={date}"),
+                ],
+                None,
+                &[("GIT_COMMITTER_DATE", date)],
+            )
+            .unwrap();
+        }
+        let find = |query: &str, author: Option<&str>, since: Option<&str>, until: Option<&str>| {
+            let filter = HistoryFilter {
+                author: author.map(String::from),
+                since: since.map(String::from),
+                until: until.map(String::from),
+            };
+            git.search_history_filtered(path, query, false, &filter)
+                .unwrap()
+                .into_iter()
+                .map(|commit| commit.subject)
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(find("", Some("tabby"), None, None), ["New fix", "Old fix"]);
+        assert_eq!(
+            find("fix", Some("tabby"), Some("2026-01-01"), None),
+            ["New fix"]
+        );
+        // Both days are included.
+        assert_eq!(
+            find("", None, Some("2026-03-10"), Some("2026-03-10")),
+            ["New fix"]
+        );
+        // The author is literal text, not a pattern.
+        assert!(find("", Some("Tab.y"), None, None).is_empty());
+        // Without a query or filter there is nothing to look for.
+        assert!(find("", None, None, None).is_empty());
+        for (since, author) in [
+            (Some("2026-3-1"), None),
+            (Some("--all"), None),
+            (None, Some("")),
+        ] {
+            let filter = HistoryFilter {
+                author: author.map(String::from),
+                since: since.map(String::from),
+                until: None,
+            };
+            assert!(git
+                .search_history_filtered(path, "", false, &filter)
+                .is_err());
+        }
     }
 
     #[test]

@@ -21,6 +21,7 @@ import {
 } from '../graph';
 import { shortRef, type Commit, type Reference } from '../types';
 import { graphLanes, indexReferences, matchingCommits } from '../historyIndex';
+import { isFiltering, passesFilter, type HistoryFilter } from '../historyFilter';
 import { DateText } from './DateText';
 import { SleepingKitten } from './SleepingKitten';
 import { Spinner } from './Spinner';
@@ -254,7 +255,9 @@ interface Props {
    * Search all of history, beyond the loaded commits; with `content`, for
    * commits that added or removed the text.
    */
-  onSearchAll?: (query: string, content: boolean) => Promise<Commit[]>;
+  onSearchAll?: (query: string, content: boolean, filter?: HistoryFilter) => Promise<Commit[]>;
+  /** Only commits by an author or between dates; searched for across all history. */
+  filter?: HistoryFilter;
   /** Commits picked with Ctrl/Shift-click for actions on several at once. */
   picked?: string[];
   onPick?: (oids: string[]) => void;
@@ -286,6 +289,7 @@ export function CommitGraph(props: Props) {
 }
 
 const NO_OIDS: string[] = [];
+const NO_FILTER: HistoryFilter = {};
 const Graph = memo(function Graph({
   avatarFor,
   onAuthorsVisible,
@@ -307,6 +311,7 @@ const Graph = memo(function Graph({
   onRefMenu,
   onSearchAll,
   onFound,
+  filter = NO_FILTER,
   picked = NO_OIDS,
   onPick,
   density = 'comfortable',
@@ -314,12 +319,15 @@ const Graph = memo(function Graph({
   const ROW_HEIGHT = ROW_HEIGHTS[density];
   const MID = ROW_HEIGHT / 2;
   // Results of searching all history, for the query they answer.
+  const filtering = isFiltering(filter);
+  // What a search answers: the text and the filter together.
+  const asked = JSON.stringify([query, filtering ? filter : null]);
   const [found, setFound] = useState<{
-    query: string;
+    asked: string;
     content: boolean;
     commits: Commit[] | null;
   } | null>(null);
-  const results = found?.query === query ? found.commits : undefined;
+  const results = found?.asked === asked ? found.commits : undefined;
   const pickedSet = useMemo(() => new Set(picked), [picked]);
   /** Ctrl/Cmd-click toggles a commit; Shift-click picks the range from the selected one. */
   function pick(oid: string, event: MouseEvent<HTMLElement>) {
@@ -342,11 +350,23 @@ const Graph = memo(function Graph({
   }
   function searchAll(content: boolean) {
     if (!onSearchAll) return;
-    setFound({ query, content, commits: null });
-    void onSearchAll(query, content)
-      .then((commits) => setFound({ query, content, commits }))
+    const question = asked;
+    setFound({ asked: question, content, commits: null });
+    void onSearchAll(query, content, filtering ? filter : undefined)
+      .then((commits) =>
+        setFound((current) =>
+          current?.asked === question ? { asked: question, content, commits } : current,
+        ),
+      )
       .catch(() => setFound(null));
   }
+  // A filter looks through all of history by itself, once typing pauses.
+  useEffect(() => {
+    if (!filtering || !onSearchAll) return;
+    const timer = setTimeout(() => searchAll(false), 300);
+    return () => clearTimeout(timer);
+    // searchAll reads the same query and filter that `asked` names.
+  }, [asked, filtering, onSearchAll]);
   const rows = useMemo(() => layoutGraph(commits), [commits]);
   const bands = useMemo(() => laneBands(rows), [rows]);
   const refsByCommit = useMemo(() => indexReferences(references), [references]);
@@ -546,8 +566,14 @@ const Graph = memo(function Graph({
       }}
     />
   );
-  const matching = (commit: Commit) => matches.has(commit.oid);
-  const matchCount = matches.size;
+  const matching = (commit: Commit) =>
+    (!query || matches.has(commit.oid)) && (!filtering || passesFilter(commit, filter));
+  const searching = !!query || filtering;
+  const matchCount = useMemo(
+    () => (searching ? commits.filter(matching).length : 0),
+    // `matching` reads only these.
+    [commits, matches, query, filter, filtering, searching],
+  );
 
   // Where a Shift+arrow range started.
   const anchor = useRef<string | null>(null);
@@ -638,7 +664,7 @@ const Graph = memo(function Graph({
           DATE
         </span>
       </div>
-      {query && (
+      {searching && (
         <div className="search-summary">
           {matchCount} matches in loaded history.{' '}
           <button
@@ -665,7 +691,7 @@ const Graph = memo(function Graph({
               </button>
               {' · '}
               <button
-                disabled={results === null}
+                disabled={results === null || !query}
                 onClick={() => searchAll(true)}
                 data-tooltip="Commits that added or removed this text in a file (git log -S)"
               >
@@ -748,7 +774,7 @@ const Graph = memo(function Graph({
             return (
               <button
                 key={commit.oid}
-                className={`commit-row ${isSelected ? 'selected' : ''} ${pickedSet.has(commit.oid) ? 'picked' : ''} ${query && !matching(commit) ? 'dimmed' : ''} ${arrived?.has(commit.oid) ? (rewritten?.has(commit.oid) ? 'arrived rewritten' : 'arrived') : ''} ${culprit === commit.oid ? 'culprit' : ''}`}
+                className={`commit-row ${isSelected ? 'selected' : ''} ${pickedSet.has(commit.oid) ? 'picked' : ''} ${searching && !matching(commit) ? 'dimmed' : ''} ${arrived?.has(commit.oid) ? (rewritten?.has(commit.oid) ? 'arrived rewritten' : 'arrived') : ''} ${culprit === commit.oid ? 'culprit' : ''}`}
                 style={
                   { top: index * ROW_HEIGHT, height: ROW_HEIGHT, '--lane': lane } as CSSProperties
                 }

@@ -4,7 +4,7 @@ import { useEffect, useState, type MouseEvent } from 'react';
 import { api, type CommitGitHub } from '../api';
 import { accountLogin, type GitHubRemote } from '../github';
 import { authorMenu } from '../menus';
-import { GitCommitHorizontal, ShieldCheck, X } from 'lucide-react';
+import { GitCommitHorizontal, ShieldAlert, ShieldCheck, ShieldQuestion, X } from 'lucide-react';
 import { FileStatusIcon } from './FileStatusIcon';
 import { LineCounts, totalLines } from './LineCounts';
 import {
@@ -14,6 +14,7 @@ import {
   type FileChange,
   type FileSelection,
   type GitHubAccount,
+  type Signature,
 } from '../types';
 import { ContextMenu, useContextMenu } from './ContextMenu';
 import { inSandbox } from '../sandbox/flag';
@@ -152,6 +153,18 @@ export function CommitInspector({
       current = false;
     };
   }, [path, commit.oid]);
+  const [signature, setSignature] = useState<Signature | null>(null);
+  useEffect(() => {
+    let current = true;
+    setSignature(null);
+    void api
+      .commitSignature(path, commit.oid)
+      .then((found) => current && setSignature(found))
+      .catch(() => undefined);
+    return () => {
+      current = false;
+    };
+  }, [path, commit.oid]);
   const description = details?.message.split('\n').slice(1).join('\n').trim();
   const shownAvatar = avatar ?? authorAvatar;
   const openAuthorMenu = (event: MouseEvent<HTMLElement>) =>
@@ -222,6 +235,7 @@ export function CommitInspector({
                     Verified
                   </span>
                 )}
+                {!verified && signature && <SignatureBadge signature={signature} />}
               </strong>
               <small>
                 <DateText value={commit.date} format={{ dateStyle: 'medium' }} />
@@ -260,5 +274,34 @@ export function CommitInspector({
       </div>
       <ContextMenu menu={menus.menu} onClose={menus.close} />
     </div>
+  );
+}
+
+/** How a commit's signature looks to the signing tools on this device. */
+function SignatureBadge({ signature }: { signature: Signature }) {
+  const by = signature.signer ? ` by ${signature.signer}` : '';
+  const key = signature.key ? ` (key ${signature.key})` : '';
+  const [label, tone, tooltip] = {
+    good: ['Signed', 'good', `Signed${by}${key}, checked with the keys on this device.`],
+    untrusted: [
+      'Signed',
+      'good',
+      `Signed${by}${key}. The signature is valid, but the key is not marked as trusted here.`,
+    ],
+    unknown: [
+      'Signed',
+      'unknown',
+      `Signed${key}, but it cannot be checked with the keys and tools on this device.`,
+    ],
+    expired: ['Expired key', 'warn', `Signed${by}${key} with a key that has expired.`],
+    revoked: ['Revoked key', 'bad', `Signed${by}${key} with a key that was revoked.`],
+    bad: ['Bad signature', 'bad', `The signature${key} does not match this commit.`],
+  }[signature.state];
+  const Icon = tone === 'good' ? ShieldCheck : tone === 'unknown' ? ShieldQuestion : ShieldAlert;
+  return (
+    <span className={`verified-badge signature-${tone}`} data-tooltip={tooltip}>
+      <Icon size={11} aria-hidden="true" />
+      {label}
+    </span>
   );
 }

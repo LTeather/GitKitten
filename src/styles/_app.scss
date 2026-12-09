@@ -2038,7 +2038,8 @@ summary::-webkit-details-marker {
   transform: rotate(90deg);
 }
 .github-card .item-meta {
-  grid-column: 2 / -1;
+  /* Under the icon too, so long branch names have room. */
+  grid-column: 1 / -1;
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -2053,8 +2054,22 @@ summary::-webkit-details-marker {
 .item-meta > span:nth-child(2) {
   flex-shrink: 0;
 }
+.run-meta {
+  display: flex;
+  min-width: 0;
+  white-space: nowrap;
+}
+.run-meta > span {
+  flex-shrink: 0;
+}
+.run-meta > .run-branch {
+  flex-shrink: 1;
+  min-width: 24px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
 .item-header > .issue-labels {
-  grid-column: 2 / -1;
+  grid-column: 1 / -1;
   margin-top: 4px;
 }
 .state-icon.open {
@@ -4209,6 +4224,25 @@ button.blame-commit:hover {
   border: 1px solid var(--line);
   font-size: 11px;
 }
+/* Author and date pickers under the history heading. */
+.history-filters {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 14px;
+  border-bottom: 1px solid var(--line);
+  font-size: 11px;
+}
+.history-filters > .history-clear {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  margin-left: 0;
+}
+.history-filter-toggle[aria-pressed='true'],
+.history-filter-toggle.active {
+  color: var(--accent);
+}
 .verified-badge {
   display: inline-flex;
   align-items: center;
@@ -4221,6 +4255,18 @@ button.blame-commit:hover {
   font-size: 10px;
   font-weight: 500;
   vertical-align: middle;
+}
+.verified-badge.signature-unknown {
+  border-color: color-mix(in srgb, var(--tone-8d9db6) 60%, transparent);
+  color: var(--tone-8d9db6);
+}
+.verified-badge.signature-warn {
+  border-color: color-mix(in srgb, var(--tone-e3b26e) 60%, transparent);
+  color: var(--tone-e3b26e);
+}
+.verified-badge.signature-bad {
+  border-color: color-mix(in srgb, var(--tone-d6909d) 60%, transparent);
+  color: var(--tone-d6909d);
 }
 
 /* Co-authors: a toggle beside the summary and a field under the description. */
@@ -4606,6 +4652,43 @@ button.blame-commit:hover {
   padding: 2px;
   opacity: 0;
   color: var(--accent);
+}
+/* A review's suggested change: the line it replaces, then the new lines. */
+.suggested-change {
+  margin: 6px 0;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  overflow: hidden;
+}
+.suggested-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 4px 8px;
+  border-bottom: 1px solid var(--line);
+  background: var(--tone-1c2230);
+  font-size: 10px;
+  color: var(--tone-8d9db6);
+}
+.suggested-head > button {
+  min-height: 0;
+  padding: 2px 8px;
+  font-size: 10px;
+}
+.suggested-lines {
+  font:
+    10px/18px 'Cascadia Code',
+    'SFMono-Regular',
+    Consolas,
+    monospace;
+  white-space: pre-wrap;
+}
+.suggested-lines > .diff-line > code {
+  padding: 0 8px;
+}
+.suggest-change {
+  margin-right: auto;
 }
 .patch-view .diff-line:hover .patch-comment-add,
 .patch-comment-add:focus-visible {
@@ -5506,10 +5589,6 @@ button.blame-commit:hover {
 .run-state.pending {
   color: var(--tone-d4b481);
 }
-.run-commit {
-  margin-left: auto;
-  letter-spacing: 0;
-}
 .run-jobs {
   margin: 0;
   padding: 0 14px 10px;
@@ -5529,6 +5608,41 @@ button.blame-commit:hover {
   margin: 0 0 6px 20px;
   color: var(--tone-d6909d);
   overflow-wrap: anywhere;
+}
+/* A running job's time counts up in the accent, so it reads as live. */
+.job-time.live {
+  color: var(--accent);
+}
+.run-time {
+  margin-left: 8px;
+}
+.log-live {
+  min-height: 220px;
+  border-top: 1px solid var(--line);
+}
+.live-steps {
+  margin: 0;
+  padding: 6px 16px;
+  list-style: none;
+  font-size: 11px;
+}
+.live-steps > li {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 28px;
+  color: var(--muted);
+}
+.live-steps > li.current {
+  color: var(--tone-c8d0df);
+  font-weight: 600;
+}
+.live-steps .check-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 .modal.log-dialog {
   width: min(1000px, calc(100vw - 48px));
@@ -5570,6 +5684,168 @@ button.blame-commit:hover {
 }
 .log-lines .log-warning {
   color: var(--tone-d4b481);
+}
+/* GitHub's log view: commands in blue, notices in blue, debug output in purple. */
+.log-lines .log-command {
+  color: var(--ansi-4);
+}
+.log-lines .log-notice {
+  background: color-mix(in srgb, var(--ansi-4) 12%, transparent);
+  color: var(--ansi-12);
+}
+.log-lines .log-debug {
+  color: var(--ansi-5);
+}
+.log-lines .log-warning {
+  background: color-mix(in srgb, var(--ansi-3) 12%, transparent);
+}
+.log-prefix {
+  font-weight: 600;
+}
+/* The terminal colours tools print, in GitHub's palette for each theme. */
+.log-lines {
+  --ansi-0: #6e7681;
+  --ansi-1: #ff7b72;
+  --ansi-2: #3fb950;
+  --ansi-3: #d29922;
+  --ansi-4: #58a6ff;
+  --ansi-5: #bc8cff;
+  --ansi-6: #39c5cf;
+  --ansi-7: #b1bac4;
+  --ansi-8: #6e7681;
+  --ansi-9: #ffa198;
+  --ansi-10: #56d364;
+  --ansi-11: #e3b341;
+  --ansi-12: #79c0ff;
+  --ansi-13: #d2a8ff;
+  --ansi-14: #56d4dd;
+  --ansi-15: #ffffff;
+}
+:root[data-theme='light'] .log-lines {
+  --ansi-0: #24292f;
+  --ansi-1: #cf222e;
+  --ansi-2: #116329;
+  --ansi-3: #4d2d00;
+  --ansi-4: #0969da;
+  --ansi-5: #8250df;
+  --ansi-6: #1b7c83;
+  --ansi-7: #6e7781;
+  --ansi-8: #57606a;
+  --ansi-9: #a40e26;
+  --ansi-10: #1a7f37;
+  --ansi-11: #633c01;
+  --ansi-12: #218bff;
+  --ansi-13: #a475f9;
+  --ansi-14: #3192aa;
+  --ansi-15: #8c959f;
+}
+.ansi-fg-0 {
+  color: var(--ansi-0);
+}
+.ansi-bg-0 {
+  background: var(--ansi-0);
+}
+.ansi-fg-1 {
+  color: var(--ansi-1);
+}
+.ansi-bg-1 {
+  background: var(--ansi-1);
+}
+.ansi-fg-2 {
+  color: var(--ansi-2);
+}
+.ansi-bg-2 {
+  background: var(--ansi-2);
+}
+.ansi-fg-3 {
+  color: var(--ansi-3);
+}
+.ansi-bg-3 {
+  background: var(--ansi-3);
+}
+.ansi-fg-4 {
+  color: var(--ansi-4);
+}
+.ansi-bg-4 {
+  background: var(--ansi-4);
+}
+.ansi-fg-5 {
+  color: var(--ansi-5);
+}
+.ansi-bg-5 {
+  background: var(--ansi-5);
+}
+.ansi-fg-6 {
+  color: var(--ansi-6);
+}
+.ansi-bg-6 {
+  background: var(--ansi-6);
+}
+.ansi-fg-7 {
+  color: var(--ansi-7);
+}
+.ansi-bg-7 {
+  background: var(--ansi-7);
+}
+.ansi-fg-8 {
+  color: var(--ansi-8);
+}
+.ansi-bg-8 {
+  background: var(--ansi-8);
+}
+.ansi-fg-9 {
+  color: var(--ansi-9);
+}
+.ansi-bg-9 {
+  background: var(--ansi-9);
+}
+.ansi-fg-10 {
+  color: var(--ansi-10);
+}
+.ansi-bg-10 {
+  background: var(--ansi-10);
+}
+.ansi-fg-11 {
+  color: var(--ansi-11);
+}
+.ansi-bg-11 {
+  background: var(--ansi-11);
+}
+.ansi-fg-12 {
+  color: var(--ansi-12);
+}
+.ansi-bg-12 {
+  background: var(--ansi-12);
+}
+.ansi-fg-13 {
+  color: var(--ansi-13);
+}
+.ansi-bg-13 {
+  background: var(--ansi-13);
+}
+.ansi-fg-14 {
+  color: var(--ansi-14);
+}
+.ansi-bg-14 {
+  background: var(--ansi-14);
+}
+.ansi-fg-15 {
+  color: var(--ansi-15);
+}
+.ansi-bg-15 {
+  background: var(--ansi-15);
+}
+.ansi-bold {
+  font-weight: 700;
+}
+.ansi-dim {
+  opacity: 0.7;
+}
+.ansi-italic {
+  font-style: italic;
+}
+.ansi-underline {
+  text-decoration: underline;
 }
 
 /* The current branch accepts dropped commits (cherry-pick) and branches (merge). */

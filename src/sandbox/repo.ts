@@ -4,6 +4,7 @@ import type {
   Blame,
   Commit,
   CommitDetails,
+  Signature,
   Comparison,
   ConflictFile,
   Diff,
@@ -19,6 +20,7 @@ import type {
   StashDetails,
 } from '../types';
 import { lineCounts, lineOps, lines, merge3, patch, withoutHunks } from './diff';
+import { isFiltering, passesFilter, type HistoryFilter } from '../historyFilter';
 
 export type Tree = Record<string, string>;
 export interface StoredCommit {
@@ -561,10 +563,13 @@ export class SandboxRepo {
    * Like git log --fixed-strings --grep/--author over every ref, plus an
    * abbreviated commit ID: matches beyond the loaded history, newest first.
    */
-  search(query: string, content = false): Commit[] {
+  search(query: string, content = false, filter: HistoryFilter = {}): Commit[] {
     const needle = query.trim().toLowerCase();
-    if (!needle) return [];
-    const all = this.history(Number.MAX_SAFE_INTEGER);
+    if (!needle && (content || !isFiltering(filter))) return [];
+    const all = this.history(Number.MAX_SAFE_INTEGER).filter((commit) =>
+      passesFilter(commit, filter),
+    );
+    if (!needle) return all.slice(0, 200);
     if (content)
       // Like git log -S: commits that change how often the text occurs in a file.
       return all
@@ -583,8 +588,10 @@ export class SandboxRepo {
         const stored = this.store.get(commit.oid);
         return (
           stored.message.toLowerCase().includes(needle) ||
-          commit.author.toLowerCase().includes(needle) ||
-          commit.email.toLowerCase().includes(needle) ||
+          // As in Git, a chosen author replaces matching the text against authors.
+          (!filter.author &&
+            (commit.author.toLowerCase().includes(needle) ||
+              commit.email.toLowerCase().includes(needle))) ||
           (id && commit.oid.startsWith(needle))
         );
       })
@@ -770,6 +777,16 @@ export class SandboxRepo {
     };
   }
 
+  /** The sample's own commits are signed with an SSH key; other people's are not. */
+  signature(oid: string): Signature | null {
+    const commit = this.store.get(oid);
+    if (commit.email !== 'demo-kitten@example.com') return null;
+    return {
+      state: 'good',
+      signer: `${commit.author} <${commit.email}>`,
+      key: 'SHA256:sandbox-key',
+    };
+  }
   details(oid: string): CommitDetails {
     const commit = this.store.get(oid);
     const parent = commit.parents[0] ? this.store.get(commit.parents[0]).tree : {};

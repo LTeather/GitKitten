@@ -44,6 +44,8 @@ import { QuitDialog } from './components/QuitDialog';
 import { NewRepositoryDialog } from './components/NewRepositoryDialog';
 import { Suggestions } from './components/SuggestField';
 import { TooltipLayer } from './components/TooltipLayer';
+import { HistoryFilters, NO_CHOICE, type FilterChoice } from './components/HistoryFilters';
+import { sinceDate, type HistoryFilter } from './historyFilter';
 import { useToast } from './components/Toasts';
 import { mutationProgress, mutationSuccess, shortName, trashName } from './notifications';
 import { addPendingTag, pendingTags, removePendingTags } from './pendingTags';
@@ -60,6 +62,7 @@ import {
   GitCommitHorizontal,
   Keyboard,
   Github,
+  ListFilter,
   Search,
   Settings as SettingsIcon,
   Undo2,
@@ -244,6 +247,16 @@ export default function App() {
     [file?.file.path, file?.source, file?.oid, repo.path],
   );
   const [query, setQuery] = useState('');
+  const [filtersShown, setFiltersShown] = useState(false);
+  const [filterChoice, setFilterChoice] = useState<FilterChoice>(NO_CHOICE);
+  const historyFilter = useMemo<HistoryFilter>(
+    () => ({
+      author: filterChoice.author || undefined,
+      since: sinceDate(filterChoice.days),
+    }),
+    [filterChoice],
+  );
+  const filtered = !!(filterChoice.author || filterChoice.days);
   const [selectedStash, setSelectedStash] = useState<string | null>(null);
   const [dialog, setDialog] = useState<Dialog>(null);
   const [dialogValue, setDialogValue] = useState('');
@@ -433,6 +446,8 @@ export default function App() {
     if (tagsRoot && desktop) checkTags(tagsRoot);
   }, [tagsRoot, checkTags]);
   const commits = repo.commits;
+  // Authors and dates belong to one repository's history.
+  useEffect(() => setFilterChoice(NO_CHOICE), [repo.path]);
   const selectedCommit = commits.find((commit) => commit.oid === selected);
   const commitSelection = useCommitSelection(snapshot?.files, snapshot?.root);
   // Hunks of the previewed working file that can be committed one by one.
@@ -1859,6 +1874,9 @@ export default function App() {
                                     }
                               }
                               finishPull={finishPull}
+                              onApplyPatch={(patch) =>
+                                mutate({ action: 'patch_apply', value: patch })
+                              }
                               onCheckedOut={showSwitched}
                               onPullsChanged={() => setPullsVersion((count) => count + 1)}
                               onError={reportError}
@@ -2025,6 +2043,15 @@ export default function App() {
                             />
                             <kbd>⌘ F</kbd>
                           </div>
+                          <button
+                            className={`history-filter-toggle${filtered ? ' active' : ''}`}
+                            aria-label="Filter history by author or date"
+                            aria-pressed={filtersShown}
+                            data-tooltip="Filter by author or date"
+                            onClick={() => setFiltersShown((shown) => !shown)}
+                          >
+                            <ListFilter size={15} />
+                          </button>
                           {snapshot.undo && (
                             <button
                               className="undo-operation"
@@ -2045,6 +2072,13 @@ export default function App() {
                             <RefreshIcon size={15} busy={repo.loading} />
                           </button>
                         </div>
+                        {(filtersShown || filtered) && (
+                          <HistoryFilters
+                            commits={commits}
+                            value={filterChoice}
+                            onChange={setFilterChoice}
+                          />
+                        )}
                         {snapshot.bisect && (
                           <BisectBar
                             bisect={snapshot.bisect}
@@ -2082,9 +2116,10 @@ export default function App() {
                           }}
                           hasMore={repo.hasMore}
                           onLoadMore={repo.loadMore}
-                          onSearchAll={(text, content) =>
-                            api.searchHistory(repo.path, text, content)
+                          onSearchAll={(text, content, filter) =>
+                            api.searchHistory(repo.path, text, content, filter)
                           }
+                          filter={historyFilter}
                           picked={picked}
                           onPick={setPicked}
                           onFound={(commit) => {

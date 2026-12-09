@@ -1,11 +1,12 @@
 import { useContext, useState, type FormEvent, type ReactNode } from 'react';
-import { Pencil, Trash2 } from 'lucide-react';
+import { FileDiff, Pencil, Trash2 } from 'lucide-react';
 import { api } from '../api';
 import type { ReactionCounts, Subject } from '../comments';
 import type { GitHubRemote } from '../github';
 import { ConversationContext } from '../hooks/useTalk';
 import { useUnfold } from '../hooks/useFold';
 import { errorMessage } from '../types';
+import { withSuggestion } from '../suggestions';
 import { DateText } from './DateText';
 import { Markdown } from './Markdown';
 import { Reactions } from './Reactions';
@@ -32,6 +33,7 @@ export function CommentForm({
   onSubmit,
   onCancel,
   extra,
+  suggest,
 }: {
   label: string;
   initial?: string;
@@ -42,6 +44,8 @@ export function CommentForm({
   onCancel: () => void;
   /** Another thing to do with the text. */
   extra?: { label: string; tooltip?: string; run: (body: string) => void };
+  /** The line commented on, offered as a starting point for a suggested change. */
+  suggest?: string;
 }) {
   const [body, setBody] = useState(initial);
   const [busy, setBusy] = useState(false);
@@ -71,6 +75,17 @@ export function CommentForm({
         }}
       />
       <div className="button-row">
+        {suggest !== undefined && (
+          <button
+            type="button"
+            className="suggest-change"
+            disabled={busy}
+            data-tooltip="Suggest new text for this line, which the author can apply"
+            onClick={() => setBody((text) => withSuggestion(text, suggest))}
+          >
+            <FileDiff size={12} /> Suggest a change
+          </button>
+        )}
         <button type="button" disabled={busy} onClick={onCancel}>
           Cancel
         </button>

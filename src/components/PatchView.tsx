@@ -6,7 +6,8 @@ import { ConversationContext } from '../hooks/useTalk';
 import type { PendingComment } from '../reviewDraft';
 import { CommentForm, useCommentParts } from './Comment';
 import { DateText } from './DateText';
-import { Markdown } from './Markdown';
+import { Markdown, SuggestionContext, type SuggestionTarget } from './Markdown';
+import { newLines, suggestionPatch } from '../suggestions';
 import { Spinner } from './Spinner';
 
 export type LineTarget = { line: number; side: 'LEFT' | 'RIGHT' };
@@ -35,6 +36,10 @@ interface Props extends CommentChanges, PendingChanges {
   onComment?: (target: CommentTarget, body: string) => Promise<boolean>;
   /** Keep a comment to send with the review. */
   onAddToReview?: (target: LineTarget, body: string) => void;
+  /** The file's path, for applying suggested changes. */
+  file?: string;
+  /** Apply a suggestion's patch to the working file; only while its branch is checked out. */
+  onApplyPatch?: (patch: string) => Promise<boolean>;
 }
 
 /** Removed lines are commented on the left (old) side, the rest on the right. */
@@ -60,7 +65,28 @@ export function PatchView({
   onPending,
   onEdited,
   onDeleted,
+  file,
+  onApplyPatch,
 }: Props) {
+  const shown = useMemo(() => newLines(patch), [patch]);
+  /** What a suggestion on a line replaces, and how to apply it here. */
+  const suggestionFor = (target: LineTarget | null): SuggestionTarget | null => {
+    if (!target || target.side !== 'RIGHT') return null;
+    const original = shown.get(target.line);
+    if (original === undefined) return null;
+    const apply =
+      file && onApplyPatch
+        ? async (replacement: string[]) => {
+            const made = suggestionPatch(file, shown, target.line, replacement);
+            if (!made)
+              return onError(
+                'This suggestion cannot be placed safely from the lines shown here. Apply it by hand.',
+              );
+            await onApplyPatch(made);
+          }
+        : undefined;
+    return { original, apply };
+  };
   const lines = useMemo(() => {
     const all = parseDiff(patch);
     // A lone @@ line adds nothing: the line numbers already say where the change is.
@@ -77,6 +103,7 @@ export function PatchView({
         const target = lineTarget(line);
         const key = target ? `${target.side}:${target.line}` : null;
         const here = (key && threads?.get(key)) || [];
+        const suggestion = suggestionFor(target || null);
         return (
           <Fragment key={i}>
             <div className={`diff-line ${line.kind}`}>
@@ -94,32 +121,36 @@ export function PatchView({
                 </button>
               )}
             </div>
-            {here.map((thread) => (
-              <Thread
-                key={thread.root.id}
-                {...shared}
-                thread={thread}
-                replying={composing === `reply:${thread.root.id}`}
-                onReply={onComment && (() => setComposing(`reply:${thread.root.id}`))}
-                onCancel={() => setComposing(null)}
-                onSubmit={(body) => onComment!({ replyTo: thread.root.id }, body)}
-              />
-            ))}
-            {target &&
-              pending
-                .filter((item) => item.line === target.line && item.side === target.side)
-                .map((item) => (
-                  <Pending
-                    key={item.id}
-                    comment={item}
-                    remote={remote}
-                    onError={onError}
-                    onPending={onPending}
-                  />
-                ))}
+            <SuggestionContext.Provider value={suggestion}>
+              {here.map((thread) => (
+                <Thread
+                  key={thread.root.id}
+                  {...shared}
+                  thread={thread}
+                  suggest={suggestion?.original}
+                  replying={composing === `reply:${thread.root.id}`}
+                  onReply={onComment && (() => setComposing(`reply:${thread.root.id}`))}
+                  onCancel={() => setComposing(null)}
+                  onSubmit={(body) => onComment!({ replyTo: thread.root.id }, body)}
+                />
+              ))}
+              {target &&
+                pending
+                  .filter((item) => item.line === target.line && item.side === target.side)
+                  .map((item) => (
+                    <Pending
+                      key={item.id}
+                      comment={item}
+                      remote={remote}
+                      onError={onError}
+                      onPending={onPending}
+                    />
+                  ))}
+            </SuggestionContext.Provider>
             {target && onComment && composing === key && (
               <CommentForm
                 label={lineLabel(target)}
+                suggest={suggestion?.original}
                 submitLabel="Comment"
                 busyLabel="Posting…"
                 onCancel={() => setComposing(null)}
@@ -259,6 +290,7 @@ function Thread({
   onSubmit,
   onEdited,
   onDeleted,
+  suggest,
 }: CommentChanges & {
   thread: CommentThread;
   remote: GitHubRemote;
@@ -267,6 +299,8 @@ function Thread({
   onReply?: () => void;
   onCancel?: () => void;
   onSubmit?: (body: string) => Promise<boolean>;
+  /** The line commented on, to start a suggested change from. */
+  suggest?: string;
 }) {
   const conversation = useContext(ConversationContext);
   const comments = [thread.root, ...thread.replies];
@@ -301,6 +335,7 @@ function Thread({
       {replying && onSubmit ? (
         <CommentForm
           label="Reply"
+          suggest={suggest}
           submitLabel="Comment"
           busyLabel="Posting…"
           onCancel={() => onCancel?.()}

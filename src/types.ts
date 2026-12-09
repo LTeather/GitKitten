@@ -166,6 +166,13 @@ export interface CommitDetails {
   message: string;
   files: FileChange[];
 }
+/** A commit's signature as the signing tools on this device see it. */
+export interface Signature {
+  /** `unknown` when it could not be checked here, such as without the signer's key. */
+  state: 'good' | 'untrusted' | 'expired' | 'revoked' | 'bad' | 'unknown';
+  signer: string | null;
+  key: string | null;
+}
 export interface StashDetails extends CommitDetails {
   oid: string;
 }

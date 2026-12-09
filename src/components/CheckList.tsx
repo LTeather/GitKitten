@@ -3,6 +3,7 @@ import { api } from '../api';
 import type { Check, GitHubRemote } from '../github';
 import { jobDuration } from '../issues';
 import { errorMessage } from '../types';
+import { useNow } from '../hooks/useNow';
 import { CheckIcon } from './CheckIcon';
 
 /** Links that open from the app must be on the repository's own GitHub server. */
@@ -27,13 +28,18 @@ export function CheckList({
   remote: GitHubRemote;
   onError?: (message: string) => void;
 }) {
+  const now = useNow(checks.some((check) => check.state === 'pending' && !!check.started_at));
   return (
     <ul className="pr-checks" aria-label="Checks">
       {checks.map((check, index) => (
         <li key={`${check.name}-${index}`} className={check.state}>
           <CheckIcon state={check.state} size={13} label={labels[check.state]} />
           <span className="check-name">{check.name}</span>
-          {jobDuration(check) && <span className="job-time">{jobDuration(check)}</span>}
+          {jobDuration(check, now) && (
+            <span className={`job-time${check.state === 'pending' ? ' live' : ''}`}>
+              {jobDuration(check, now)}
+            </span>
+          )}
           {check.url?.startsWith(webOrigin(remote)) && (
             <button
               className="check-link"
