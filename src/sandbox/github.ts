@@ -664,14 +664,36 @@ export class GitHubServer {
     const repo = this.repo(owner, name);
     const releases = (repo.releases ??= []);
     if (request.action === 'notes') {
-      const merged = repo.pulls.filter((pull) => pull.merged);
-      const items = merged.map(
-        (pull) =>
-          `* ${pull.title} by @${pull.user} in https://github.com/${repo.key}/pull/${pull.number}`,
-      );
+      // Like GitHub: merged pull requests, compared against the latest release.
+      const previous = releases.find(
+        (item) => !item.draft && !item.prerelease && item.tag_name !== request.tag,
+      )?.tag_name;
+      const web = `https://github.com/${repo.key}`;
+      const changelog = previous
+        ? `**Full Changelog**: ${web}/compare/${previous}...${request.tag}`
+        : `**Full Changelog**: ${web}/commits/${request.tag}`;
+      let items = repo.pulls
+        .filter((pull) => pull.merged)
+        .map((pull) => `* ${pull.title} by @${pull.user} in ${web}/pull/${pull.number}`);
+      // Like the desktop app: the commits since then when no pull request was merged.
+      const head =
+        repo.tags?.get(request.tag) ?? repo.refs.get(request.target ?? repo.defaultBranch);
+      const base = previous && repo.tags?.get(previous);
+      if (!items.length && head && base) {
+        const commits = this.store
+          .only(head, base)
+          .map((oid) => this.store.get(oid))
+          .sort((a, b) => a.date - b.date);
+        items = commits
+          .slice(0, 300)
+          .filter((commit) => commit.parents.length <= 1 && commit.message.trim())
+          .map((commit) => `* ${commit.message.trim().split('\n')[0]} (${commit.oid.slice(0, 7)})`);
+        const more = commits.length - 300;
+        if (more > 0) items.push(`* …and ${more} more commit${more === 1 ? '' : 's'}`);
+      }
       return {
         name: request.tag,
-        body: `## What's Changed\n${items.join('\n') || '* Small fixes and improvements'}`,
+        body: items.length ? `## What's Changed\n${items.join('\n')}\n\n${changelog}` : changelog,
       };
     }
     if (request.action === 'delete_draft') {

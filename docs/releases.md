@@ -34,6 +34,12 @@ reachable from HEAD, falling back to `package.json` when tags are unavailable.
 value into the frontend. Use the npm wrappers so both parts agree. Release jobs
 synchronize npm, Cargo and Tauri versions in their build checkout.
 
+The release's notes are written when its draft is created: GitHub's list of merged pull
+requests or, when there are none, up to 300 commits since the previous release
+(`scripts/release-notes.mjs`, the same rules as the app's **Generate notes**). A
+re-run keeps the draft's existing notes, and a failure to write them never stops
+the release. Edit the draft or the published release on GitHub to change them.
+
 ## Actions build time and queued runners
 
 Release targets run in parallel; separate release runs remain serialized so an

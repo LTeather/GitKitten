@@ -3,6 +3,9 @@
 use super::*;
 
 const NOTES_LIMIT: usize = 125_000;
+/// Commits listed in generated notes: three pages of GitHub's comparison.
+const COMMIT_PAGE: usize = 100;
+const COMMIT_PAGES: usize = 3;
 
 /// What a release says, for a new one or a change to one.
 #[derive(Debug, Deserialize)]
@@ -63,6 +66,12 @@ impl GitHub {
             return self.send(client().delete(url(&path))).await;
         }
         let (method, path, body) = release_plan(owner, repo, &action)?;
+        if let ReleaseAction::Notes { tag, target } = &action {
+            let notes = self.send(client().post(url(&path)).json(&body)).await?;
+            return Ok(self
+                .add_commits(owner, repo, notes, target.as_deref().unwrap_or(tag))
+                .await);
+        }
         if let ReleaseAction::Create { release } | ReleaseAction::Edit { release, .. } = &action {
             if !release.draft
                 && release.target.is_none()
@@ -81,6 +90,44 @@ impl GitHub {
             .await
     }
 
+    /// GitHub's notes list only merged pull requests, so work pushed straight to
+    /// a branch leaves just the changelog link. Then list the commits since the
+    /// release GitHub compared against instead. Any failure keeps GitHub's notes.
+    async fn add_commits(&self, owner: &str, repo: &str, mut notes: Value, head: &str) -> Value {
+        let body = notes["body"].as_str().unwrap_or_default();
+        if lists_changes(body) {
+            return notes;
+        }
+        let Some(base) = previous_tag(body) else {
+            return notes;
+        };
+        let Ok(path) = compare_path(owner, repo, &base, head) else {
+            return notes;
+        };
+        let mut lines = Vec::new();
+        let (mut total, mut seen) = (0, 0);
+        for page in 1..=COMMIT_PAGES {
+            let request = client().get(format!(
+                "{}{path}?per_page={COMMIT_PAGE}&page={page}",
+                api_base(&host())
+            ));
+            let Ok(compare) = self.send(request).await else {
+                return notes;
+            };
+            total = compare["total_commits"].as_u64().unwrap_or(0) as usize;
+            let commits = compare["commits"].as_array().cloned().unwrap_or_default();
+            seen += commits.len();
+            lines.extend(commit_lines(&commits));
+            if commits.len() < COMMIT_PAGE || page * COMMIT_PAGE >= total {
+                break;
+            }
+        }
+        if let Some(text) = with_commits(body, &lines, total.saturating_sub(seen)) {
+            notes["body"] = json!(text);
+        }
+        notes
+    }
+
     /// Whether the repository on GitHub has a tag of exactly this name.
     pub async fn has_tag(&self, owner: &str, repo: &str, tag: &str) -> Result<bool> {
         let path = tag_path(owner, repo, tag)?;
@@ -93,6 +140,72 @@ impl GitHub {
         let value = read_response(response).await?;
         Ok(value["ref"].as_str() == Some(&format!("refs/tags/{tag}")))
     }
+}
+
+/// Whether GitHub's notes already list changes, such as merged pull requests.
+fn lists_changes(body: &str) -> bool {
+    body.lines()
+        .any(|line| line.starts_with("* ") || line.starts_with("- "))
+}
+
+/// The tag GitHub compared against, from its closing `compare/A...B` link.
+fn previous_tag(body: &str) -> Option<String> {
+    let (_, link) = body.rsplit_once("/compare/")?;
+    let (base, _) = link.split_once("...")?;
+    // Decode it as a query value, keeping a literal `+` as GitHub leaves it.
+    let query = format!("t={}", base.replace('+', "%2B"));
+    let (_, tag) = url::form_urlencoded::parse(query.as_bytes()).next()?;
+    check_tag(&tag).ok()?;
+    Some(tag.into_owned())
+}
+
+fn compare_path(owner: &str, repo: &str, base: &str, head: &str) -> Result<String> {
+    check_tag(base)?;
+    check_tag(head)?;
+    let mut url = url::Url::parse("https://github.invalid").map_err(crate::git::io_error)?;
+    let basehead = format!("{base}...{head}");
+    url.path_segments_mut()
+        .map_err(|_| AppError::new("invalid_request", "Enter a valid tag name."))?
+        .push("compare")
+        .extend(basehead.split('/'));
+    Ok(format!(
+        "{}{}",
+        repo_path(Some(owner), Some(repo))?,
+        url.path()
+    ))
+}
+
+/// One line per commit, leaving out merges, whose changes are listed already.
+fn commit_lines(commits: &[Value]) -> Vec<String> {
+    commits
+        .iter()
+        .filter(|commit| commit["parents"].as_array().is_none_or(|p| p.len() <= 1))
+        .filter_map(|commit| {
+            let sha = commit["sha"].as_str()?;
+            let subject = commit["commit"]["message"].as_str()?.lines().next()?.trim();
+            let short = sha.get(..7)?;
+            (!subject.is_empty()).then(|| format!("* {subject} ({short})"))
+        })
+        .collect()
+}
+
+/// GitHub's notes with the commits listed above its changelog link.
+fn with_commits(body: &str, lines: &[String], more: usize) -> Option<String> {
+    if lines.is_empty() {
+        return None;
+    }
+    let mut text = format!("## What's Changed\n{}", lines.join("\n"));
+    match more {
+        0 => {}
+        1 => text.push_str("\n* …and 1 more commit"),
+        _ => text.push_str(&format!("\n* …and {more} more commits")),
+    }
+    let body = body.trim();
+    if !body.is_empty() {
+        text.push_str("\n\n");
+        text.push_str(body);
+    }
+    Some(text)
 }
 
 fn check_tag(tag: &str) -> Result<()> {
@@ -235,6 +348,69 @@ mod tests {
         assert_eq!(path, "/repos/cat/kitten/releases/generate-notes");
         assert_eq!(body, json!({"tag_name":"v1.0"}));
         assert!(plan(json!({"action":"delete_draft","id":9})).is_err());
+    }
+
+    #[test]
+    fn notes_list_commits_when_github_lists_no_pull_requests() {
+        let link = "**Full Changelog**: https://github.com/cat/kitten/compare/v1.0.6...v1.0.7";
+        assert!(!lists_changes(link));
+        assert!(lists_changes(&format!(
+            "## What's Changed\n* Fix by @cat in https://x/pull/1\n\n{link}"
+        )));
+        assert_eq!(previous_tag(link).as_deref(), Some("v1.0.6"));
+        assert_eq!(
+            previous_tag("https://h/cat/kitten/compare/app/v1%231...app/v2").as_deref(),
+            Some("app/v1#1")
+        );
+        assert_eq!(
+            previous_tag("https://h/c/k/compare/v1+b...v2").as_deref(),
+            Some("v1+b")
+        );
+        assert_eq!(
+            previous_tag("https://github.com/cat/kitten/commits/v1.0.0"),
+            None
+        );
+        assert_eq!(previous_tag("https://h/c/k/compare/-x...v2"), None);
+        assert_eq!(
+            compare_path("cat", "kitten", "app/v1#1", "main").unwrap(),
+            "/repos/cat/kitten/compare/app/v1%231...main"
+        );
+        assert!(compare_path("cat", "kitten", "v1", "a b").is_err());
+
+        let commit = |sha: &str, message: &str, parents: usize| json!({"sha":sha,"commit":{"message":message},"parents":vec![json!({}); parents]});
+        let lines = commit_lines(&[
+            commit(
+                "962b96a0000000000000000000000000000000000",
+                "Allow reactions\n\nBody",
+                1,
+            ),
+            commit(
+                "94cd7bb0000000000000000000000000000000000",
+                "Merge branch 'x'",
+                2,
+            ),
+            commit("626ffd80000000000000000000000000000000000", "  ", 1),
+            commit(
+                "215ae4c0000000000000000000000000000000000",
+                "Announce updates",
+                1,
+            ),
+        ]);
+        assert_eq!(
+            lines,
+            [
+                "* Allow reactions (962b96a)",
+                "* Announce updates (215ae4c)"
+            ]
+        );
+        assert_eq!(
+            with_commits(link, &lines, 2).unwrap(),
+            format!(
+                "## What's Changed\n* Allow reactions (962b96a)\n* Announce updates (215ae4c)\n\
+                 * …and 2 more commits\n\n{link}"
+            )
+        );
+        assert_eq!(with_commits(link, &[], 0), None);
     }
 
     #[test]

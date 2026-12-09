@@ -268,6 +268,26 @@ describe('sandbox releases', () => {
     expect(github.hasTag(owner, name, 'v0.9.0')).toBe(true);
     expect(() => create({ tag: 'v0.8.0' })).toThrow(/already_exists/);
   });
+  it('writes notes from the commits since the last release when no pull request was merged', () => {
+    const { github, store, repo } = open();
+    const main = repo.refs.get('main')!;
+    const tip = store.create(store.get(main).tree, 'Add runway lights\n\nDetails', [main], {
+      name: 'Cat',
+      email: 'cat@example.com',
+    });
+    repo.refs.set('main', tip);
+    const notes = github.writeRelease(owner, name, {
+      action: 'notes',
+      tag: 'v0.9.0',
+      target: 'main',
+    }) as { body: string };
+    expect(notes.body).toMatch(/^## What's Changed\n/);
+    expect(notes.body).toContain(`* Add runway lights (${tip.slice(0, 7)})`);
+    expect(notes.body).not.toContain('Details');
+    expect(notes.body).toMatch(
+      /\*\*Full Changelog\*\*: https:\/\/github\.com\/\S+\/compare\/v0\.8\.0\.\.\.v0\.9\.0$/,
+    );
+  });
   it('makes a draft’s tag only when it is published, and deletes only drafts', () => {
     const { github } = open();
     const release = { ...text, tag: 'v1.0.0', target: 'main' };

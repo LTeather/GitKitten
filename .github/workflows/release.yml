@@ -22,6 +22,9 @@ jobs:
       RELEASE_TAG: ${{ github.ref_name }}
     steps:
       - uses: actions/checkout@v5
+        with:
+          # The release notes list commits since the previous release tag.
+          fetch-depth: 0
       - uses: actions/setup-node@v5
         with:
           node-version: '26'
@@ -36,7 +39,13 @@ jobs:
         shell: bash
         run: |
           if ! gh release view "$RELEASE_TAG" --json databaseId,isDraft > release.json; then
-            gh release create "$RELEASE_TAG" --verify-tag --draft --title "GitKitten $RELEASE_TAG"
+            # Notes are a convenience: never hold the release back for them.
+            if ! node scripts/release-notes.mjs release-notes.md; then
+              echo "::warning::Could not write release notes; the release starts without them."
+              : > release-notes.md
+            fi
+            gh release create "$RELEASE_TAG" --verify-tag --draft --title "GitKitten $RELEASE_TAG" \
+              --notes-file release-notes.md
             gh release view "$RELEASE_TAG" --json databaseId,isDraft > release.json
           fi
           node --input-type=module <<'NODE'

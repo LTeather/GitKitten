@@ -356,7 +356,7 @@ default branch.
 The **Releases** tab lists releases with their notes and files. **New release** takes a tag
 GitHub already has, or creates one from a branch you choose when you publish. A tag that is
 only on your computer must be pushed first. **Generate notes** lists the merged pull
-requests. Save a draft to finish later; only drafts can be deleted here, and files are
+requests since the last release or, when none were merged, up to 300 commits since then. Save a draft to finish later; only drafts can be deleted here, and files are
 added on GitHub.
 
 ### Actions
