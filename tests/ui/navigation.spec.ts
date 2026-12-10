@@ -71,7 +71,8 @@ test('returns to the history a commit was seen in', async ({ page }) => {
   await openSample(page);
   await page.locator('.commit-row').nth(2).click();
   const chosen = page.locator('.commit-row.selected');
-  const subject = await chosen.innerText();
+  // By ID: the row's text changes as its avatar replaces the author's initials.
+  const oid = await chosen.getAttribute('data-oid');
   await look(page);
   const file = page.locator('#changes-panel [data-file]').first();
   await file.click({ button: 'right' });
@@ -81,7 +82,7 @@ test('returns to the history a commit was seen in', async ({ page }) => {
   await look(page);
   await page.keyboard.press('Alt+ArrowLeft');
   await expect(heading).toHaveCount(0);
-  await expect(chosen).toHaveText(subject.replace(/\s+/g, ' '), { useInnerText: true });
+  await expect(chosen).toHaveAttribute('data-oid', oid!);
   await page.keyboard.press('Alt+ArrowRight');
   await expect(heading).toBeVisible();
 });

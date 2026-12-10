@@ -162,6 +162,8 @@ history there, but their diffs cannot be opened.
 - Squash, fixup, reorder and drop need a clean working tree and a valid first-parent
   range. Plans that span merges keep the merges and cannot reorder them.
 - Rewriting or rewording pushed commits needs explicit confirmation.
+- Cherry-picking onto another branch, or onto a new one, switches to it first, so it
+  needs committed or stashed changes; untracked files may stay.
 - Amend, undo and reset refuse to rewrite commits a remote branch contains.
 - Force push is offered only for diverged tracking branches. It leases on the remote
   commit the user confirmed and adds `--force-if-includes`; plain `--force` is never

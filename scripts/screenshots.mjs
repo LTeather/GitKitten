@@ -93,7 +93,8 @@ const views = {
     await page.getByRole('button', { name: 'Filter history by author or date' }).click();
     await page.getByRole('group', { name: 'Filter history' }).getByRole('button').first().click();
     await page.getByRole('menu').locator('[data-value="Demo Kitten"]').click();
-    await expect(page.getByText(/matches in loaded history/)).toBeVisible();
+    // The search bar counts what the filter leaves in the loaded commits.
+    await expect(page.getByText(/in [\d,]+ loaded commits/)).toBeVisible();
     await capture(view, 'history');
     return view;
   },
