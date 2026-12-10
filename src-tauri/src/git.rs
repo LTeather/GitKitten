@@ -2160,18 +2160,36 @@ impl GitService {
         if matches!(request.action.as_str(), "pull" | "pull_ff_only") {
             return self.pull(&root, &snapshot, &args, request.changes.is_some());
         }
-        // Like GitHub Desktop, commits picked for another branch go there: switch to it first.
+        // Like GitHub Desktop, commits picked for another branch go there: switch to it
+        // first, or with `base`, create it there as a new branch.
         if matches!(request.action.as_str(), "cherry_pick" | "cherry_pick_many") {
             if let Some(target) = cherry_pick_target(&request, &snapshot) {
-                self.switch_for_cherry_pick(&root, &snapshot, target)?;
+                self.switch_for_cherry_pick(&root, &snapshot, target, start)?;
             }
         }
         self.text(&root, &args)
     }
-    /// Switches to the local branch `target` before commits are picked onto it.
-    /// Tracked changes would come along and could meet the picked commits, so
-    /// they must be committed or stashed first.
-    fn switch_for_cherry_pick(&self, root: &Path, snapshot: &Snapshot, target: &str) -> Result<()> {
+    /// Switches to the local branch `target` before commits are picked onto it, or
+    /// creates it at `start` and switches to it. Tracked changes would come along
+    /// and could meet the picked commits, so they must be committed or stashed first.
+    fn switch_for_cherry_pick(
+        &self,
+        root: &Path,
+        snapshot: &Snapshot,
+        target: &str,
+        start: Option<&str>,
+    ) -> Result<()> {
+        if snapshot.files.iter().any(|f| f.index != "?") {
+            return Err(AppError::new(
+                "invalid_request",
+                format!("Commit or stash your changes before cherry-picking to {target}."),
+            ));
+        }
+        if let Some(start) = start {
+            // A new branch: `start` is already a validated full commit ID.
+            self.check_branch(root, target)?;
+            return self.run(root, &["switch", "-c", target, start]).map(|_| ());
+        }
         validate_ref(target)?;
         if self
             .text(
@@ -2188,12 +2206,6 @@ impl GitService {
             return Err(AppError::new(
                 "invalid_ref",
                 "Choose an existing local branch to cherry-pick to.",
-            ));
-        }
-        if snapshot.files.iter().any(|f| f.index != "?") {
-            return Err(AppError::new(
-                "invalid_request",
-                format!("Commit or stash your changes before cherry-picking to {target}."),
             ));
         }
         self.run(root, &["switch", target]).map(|_| ())
@@ -3396,6 +3408,7 @@ pub struct Mutation {
     #[serde(default)]
     pub expected: Option<String>,
     /// For `branch_create` and `tag_create`: the commit to start from instead of HEAD.
+    /// For `cherry_pick` and `cherry_pick_many`: where to create `target` as a new branch.
     /// For `file_restore`: the commit whose version to bring back. For `branch_delete`
     /// and `remote_branch_delete`: delete only while the branch is at this commit.
     #[serde(default)]
@@ -3404,7 +3417,8 @@ pub struct Mutation {
     #[serde(default)]
     pub changes: Option<String>,
     /// For `branch_rename`: the branch's new name. For `cherry_pick` and
-    /// `cherry_pick_many`: the local branch to switch to and pick onto.
+    /// `cherry_pick_many`: the local branch to switch to and pick onto, which is
+    /// created at `base` when that is given.
     #[serde(default)]
     pub target: Option<String>,
     /// For `commit_selected`: replace the tip named by `base` instead.
@@ -7154,6 +7168,27 @@ b
         git.mutate(path, request("undo", Some(&undo.id), &[]))
             .unwrap();
         assert_eq!(rev("release"), main);
+
+        // With a base, the branch is created there first; an existing name is refused.
+        let fresh = |name: &str| {
+            let mut pick = pick(name);
+            pick.base = Some(main.clone());
+            pick
+        };
+        assert!(git.mutate(path, fresh("main")).is_err());
+        assert!(git.mutate(path, fresh("bad name")).is_err());
+        git.mutate(path, fresh("hotfix")).unwrap();
+        let snapshot = git.snapshot(path).unwrap();
+        assert_eq!(snapshot.branch, "hotfix");
+        assert_eq!(
+            git.text(dir.path(), &["log", "--format=%s", "-2", "hotfix"])
+                .unwrap(),
+            "feature-b\nmain"
+        );
+        // Undo takes the new branch back to where it began.
+        git.mutate(path, request("undo", Some(&snapshot.undo.unwrap().id), &[]))
+            .unwrap();
+        assert_eq!(rev("hotfix"), main);
     }
     #[test]
     fn cherry_picks_several_commits_and_undoes_the_last_operation() {

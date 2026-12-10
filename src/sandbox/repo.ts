@@ -1408,7 +1408,10 @@ ${commit.message.trimEnd()}
     // Commits picked onto another branch move that one, which becomes current.
     const target = this.cherryPickTarget(request);
     const branch = target ?? this.branch();
-    const before = target ? this.refs.get(`refs/heads/${target}`) : this.headOid();
+    // A branch made for the pick began at its base.
+    const before = target
+      ? (this.refs.get(`refs/heads/${target}`) ?? request.base)
+      : this.headOid();
     const branches = (
       request.action === 'branch_delete'
         ? [{ name: value, oid: this.refs.get(`refs/heads/${value}`) ?? '' }]
@@ -2292,7 +2295,10 @@ error: failed to push some refs`,
         }
         this.requireClean('cherry-pick');
         const target = this.cherryPickTarget(request);
-        if (target) {
+        // With a base, the branch is new: it is created there, as branch_create does.
+        if (target && request.base)
+          this.mutateOnce({ action: 'branch_create', value: target, base: request.base });
+        else if (target) {
           if (!this.refs.has(`refs/heads/${target}`))
             fail('Choose an existing local branch to cherry-pick to.', 'invalid_ref');
           this.switchTo(target);

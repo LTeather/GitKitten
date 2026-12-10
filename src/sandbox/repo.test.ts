@@ -228,6 +228,16 @@ describe('sandbox repository', () => {
     expect(r.refs.get('refs/heads/main')).toBe(main);
     r.mutate({ action: 'undo', value: r.snapshot().undo!.id });
     expect(r.refs.get('refs/heads/release')).toBe(main);
+
+    // With a base, a new branch is created there for the pick.
+    expect(
+      error(() => r.mutate({ action: 'cherry_pick', value: pick, target: 'main', base: main! })),
+    ).toMatch(/already exists/);
+    r.mutate({ action: 'cherry_pick', value: pick, target: 'hotfix', base: main! });
+    expect(r.snapshot().branch).toBe('hotfix');
+    expect(r.history(2, 'hotfix').map((c) => c.subject)).toEqual(['Feature dog', 'base']);
+    r.mutate({ action: 'undo', value: r.snapshot().undo!.id });
+    expect(r.refs.get('refs/heads/hotfix')).toBe(main);
   });
 
   it('rebases a branch, stopping on conflicts and continuing or aborting', () => {

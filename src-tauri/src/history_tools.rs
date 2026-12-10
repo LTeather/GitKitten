@@ -124,7 +124,14 @@ impl GitService {
                         ],
                     )
                     .ok()
-                    .filter(|oid| !oid.is_empty());
+                    .filter(|oid| !oid.is_empty())
+                    // A branch made for the pick: undo takes it back to where it began.
+                    .or_else(|| {
+                        request
+                            .base
+                            .clone()
+                            .filter(|base| validate_oid(base).is_ok())
+                    });
                 return oid.map_or(Before::None, |oid| Before::Head {
                     branch: target.to_string(),
                     oid,

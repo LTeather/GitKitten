@@ -229,6 +229,8 @@ const state = {
   committedPaths: [] as string[],
   /** Changed files the snapshot reports as over GitHub's size limits. */
   largeFiles: [] as { path: string; size: number }[],
+  /** A working tree with nothing changed, for actions that need one. */
+  noChanges: false,
   operation: null as string | null,
   conflicts: false,
   pullWrites: [] as { owner: string; repo: string; request: Record<string, unknown> }[],
@@ -331,23 +333,25 @@ mockIPC(
             ...ref,
             current: ref.name === `refs/heads/${state.branch}`,
           })),
-          files: (state.mode === 'file-status-preview'
-            ? [
-                { path: 'added.ts', originalPath: null, index: 'A', worktree: ' ' },
-                { path: 'deleted.ts', originalPath: null, index: ' ', worktree: 'D' },
-              ]
-            : state.mode === 'syntax-preview'
+          files: (state.noChanges
+            ? []
+            : state.mode === 'file-status-preview'
               ? [
-                  { path: 'src/Panel.tsx', originalPath: null, index: '?', worktree: '?' },
-                  { path: 'src/Settings.tsx', originalPath: null, index: 'M', worktree: 'M' },
+                  { path: 'added.ts', originalPath: null, index: 'A', worktree: ' ' },
+                  { path: 'deleted.ts', originalPath: null, index: ' ', worktree: 'D' },
                 ]
-              : state.mode === 'image-preview'
+              : state.mode === 'syntax-preview'
                 ? [
-                    { path: 'added.png', originalPath: null, index: '?', worktree: '?' },
-                    { path: 'modified.png', originalPath: null, index: 'M', worktree: 'M' },
-                    { path: 'unknown.dat', originalPath: null, index: '?', worktree: '?' },
+                    { path: 'src/Panel.tsx', originalPath: null, index: '?', worktree: '?' },
+                    { path: 'src/Settings.tsx', originalPath: null, index: 'M', worktree: 'M' },
                   ]
-                : demoSnapshot.files
+                : state.mode === 'image-preview'
+                  ? [
+                      { path: 'added.png', originalPath: null, index: '?', worktree: '?' },
+                      { path: 'modified.png', originalPath: null, index: 'M', worktree: 'M' },
+                      { path: 'unknown.dat', originalPath: null, index: '?', worktree: '?' },
+                    ]
+                  : demoSnapshot.files
           )
             .concat(
               state.conflicts

@@ -28,23 +28,65 @@ test('cherry-picks a commit to a chosen branch, like GitHub Desktop', async ({ p
 });
 
 test('cherry-picking to another branch switches to it first', async ({ page }) => {
+  await openWorkspace(page, { noChanges: true });
+  const menu = await commitMenu(page, /Add live departure status/);
+  await menu.getByRole('menuitem', { name: 'Cherry-pick commit…' }).click();
+  const dialog = page.getByRole('dialog', { name: 'Cherry-pick 1 commit to a branch' });
+  await dialog.getByRole('option', { name: /feature\/flight-board/ }).click();
+  await expect(dialog).toContainText('switch to feature/flight-board');
+  await dialog
+    .getByRole('button', { name: 'Cherry-pick 1 commit to feature/flight-board' })
+    .click();
+  await expect(dialog).toBeHidden();
+  expect(await mutations(page)).toEqual([
+    { action: 'cherry_pick', value: oid(99), target: 'feature/flight-board' },
+  ]);
+});
+
+test('cherry-picking to another branch asks for changes to be committed first', async ({
+  page,
+}) => {
   await openWorkspace(page);
   const menu = await commitMenu(page, /Add live departure status/);
   await menu.getByRole('menuitem', { name: 'Cherry-pick commit…' }).click();
   const dialog = page.getByRole('dialog', { name: 'Cherry-pick 1 commit to a branch' });
   await dialog.getByRole('option', { name: /feature\/flight-board/ }).click();
-  const pick = dialog.getByRole('button', { name: 'Cherry-pick 1 commit to feature/flight-board' });
-  // Tracked changes would travel along, so they have to be committed or stashed first.
-  if (await pick.isDisabled()) {
-    await expect(dialog).toContainText('Commit or stash your changes');
-    return;
-  }
-  await expect(dialog).toContainText('switch to feature/flight-board');
-  await pick.click();
+  await expect(dialog).toContainText(
+    'Commit or stash your changes before switching to feature/flight-board.',
+  );
+  await expect(
+    dialog.getByRole('button', { name: 'Cherry-pick 1 commit to feature/flight-board' }),
+  ).toBeDisabled();
+});
+
+test('cherry-picks to a new branch made in the dialog', async ({ page }) => {
+  await openWorkspace(page, { noChanges: true });
+  const menu = await commitMenu(page, /Add live departure status/);
+  await menu.getByRole('menuitem', { name: 'Cherry-pick commit…' }).click();
+  const dialog = page.getByRole('dialog', { name: 'Cherry-pick 1 commit to a branch' });
+  // What the filter holds becomes the new branch's name.
+  await dialog.getByRole('textbox', { name: 'Filter branches' }).fill('hot fix');
+  await dialog.getByRole('button', { name: 'New branch' }).click();
+  const name = dialog.getByRole('textbox', { name: 'Name' });
+  await expect(name).toBeFocused();
+  await expect(name).toHaveValue('hot fix');
+  await expect(dialog).toContainText('Will be created as hot-fix.');
+
+  await name.fill('main');
+  await expect(dialog).toContainText('A branch named main already exists.');
+  await expect(dialog.getByRole('button', { name: 'Cherry-pick 1 commit to main' })).toBeDisabled();
+
+  // Back to the list keeps the name typed so far.
+  await name.fill('hot-fix');
+  await dialog.getByRole('button', { name: 'Choose an existing branch' }).click();
+  await dialog.getByRole('button', { name: 'New branch' }).click();
+  await expect(name).toHaveValue('hot-fix');
+  await expect(dialog).toContainText('This will create hot-fix from main');
+  await name.press('Enter');
   await expect(dialog).toBeHidden();
-  expect(await mutations(page)).toEqual([
-    { action: 'cherry_pick', value: oid(99), target: 'feature/flight-board' },
-  ]);
+  const [request] = await mutations(page);
+  expect(request).toMatchObject({ action: 'cherry_pick', value: oid(99), target: 'hot-fix' });
+  expect(request.base).toMatch(/^[0-9a-f]{40}$/);
 });
 
 test('cherry-pick is unavailable for merge commits', async ({ page }) => {
