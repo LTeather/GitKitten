@@ -1,3 +1,4 @@
+import { DateText } from './DateText';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { chosenChanges, type CommitSelection } from '../hooks/useCommitSelection';
 import { useChanged } from '../hooks/useChanged';
@@ -100,16 +101,6 @@ interface Props {
   onCancelAmend?: () => void;
   /** Pull the upstream's new commits, when the branch is behind it. */
   onPull?: () => void;
-}
-
-/** "just now", "5 minutes ago", "3 hours ago", then a date. */
-function committedAgo(date: string, now = Date.now()) {
-  const minutes = Math.floor((now - new Date(date).getTime()) / 60000);
-  if (minutes < 1) return 'just now';
-  if (minutes < 60) return `${minutes} minute${minutes === 1 ? '' : 's'} ago`;
-  const hours = Math.floor(minutes / 60);
-  if (hours < 24) return `${hours} hour${hours === 1 ? '' : 's'} ago`;
-  return `on ${new Date(date).toLocaleDateString()}`;
 }
 
 const GITHUB_FILE_LIMIT = 100 * 1024 * 1024;
@@ -1061,7 +1052,8 @@ ${description.trimEnd()}`
             <div className="last-commit-top">
               <small>
                 <CircleCheck size={13} aria-hidden="true" />
-                Committed {committedAgo(lastCommit.date)}
+                Committed {Date.now() - new Date(lastCommit.date).getTime() >= 86_400_000 && 'on '}
+                <DateText value={lastCommit.date} format={{ dateStyle: 'medium' }} />
               </small>
               {onAmend && (
                 <button

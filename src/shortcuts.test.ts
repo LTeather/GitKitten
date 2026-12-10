@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { matchesShortcut } from './shortcuts';
+import { matchesShortcut, shortcutKeys } from './shortcuts';
 
 const key = (overrides: Partial<KeyboardEvent> = {}) =>
   ({
@@ -41,5 +41,12 @@ describe('keyboard shortcut matching', () => {
     expect(matchesShortcut(key({ ...alt, shiftKey: true }), 'nextChange')).toBe(false);
     expect(matchesShortcut(key({ ...alt, shiftKey: true }), 'nextFile')).toBe(true);
     expect(matchesShortcut(key({ ...alt, ctrlKey: true }), 'nextChange')).toBe(false);
+  });
+});
+
+describe('shortcut key labels', () => {
+  it('keeps a plus key whole and splits keys joined by plus', () => {
+    expect(shortcutKeys('zoomIn').slice(1)).toEqual(['+']);
+    expect(shortcutKeys('pull').slice(1)).toEqual(['Shift', 'P']);
   });
 });

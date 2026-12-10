@@ -104,7 +104,9 @@ test('adds and removes a submodule and manages LFS patterns', async ({ page }) =
   await expect(dialog.getByLabel('LFS tracking patterns')).not.toContainText('*.psd');
   await modules.getByRole('button', { name: 'Remove submodule vendor/tools' }).click();
   await modules.getByRole('button', { name: 'Confirm removal' }).click();
-  await expect(dialog).toContainText('This repository has no submodules.');
+  await expect(modules).not.toContainText('vendor/tools');
+  // The sample's own submodule stays.
+  await expect(modules).toContainText('vendor/runway-tools');
 });
 
 test('edits a three-way merge result and records the operation', async ({ page }) => {
@@ -124,7 +126,8 @@ test('edits a three-way merge result and records the operation', async ({ page }
   await page.getByRole('button', { name: 'Confirm', exact: true }).click();
   await page.getByRole('button', { name: 'src/components/FlightBoard.tsx', exact: true }).click();
   const editor = page.getByRole('region', { name: 'Conflict editor' });
-  await editor.getByRole('button', { name: 'Three-way view' }).click();
+  // Three-way is where the editor starts when Git has all three versions.
+  await expect(editor.getByRole('button', { name: 'Conflict choices', exact: true })).toBeVisible();
   await expect(editor.getByRole('region', { name: 'base version', exact: true })).toBeVisible();
   for (const side of ['base', 'current', 'incoming']) {
     const source = editor.getByRole('region', { name: `${side} version`, exact: true });

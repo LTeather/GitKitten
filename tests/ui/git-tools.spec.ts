@@ -71,6 +71,9 @@ test('undoes deleting a tag from the history toolbar', async ({ page }) => {
   await openSample(page);
   await page.getByRole('tab', { name: 'Repository', exact: true }).click();
   const tag = page.locator('.branch-row', { hasText: 'v0.8.0' }).first();
+  // Brought into view first, so the scroll does not close the menu it opens.
+  await tag.scrollIntoViewIfNeeded();
+  await expect(tag).toBeInViewport();
   await tag.click({ button: 'right' });
   await page.getByRole('menuitem', { name: 'Delete tag…', exact: true }).click();
   await page.getByRole('dialog').getByRole('button', { name: 'Confirm' }).click();

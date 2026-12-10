@@ -71,7 +71,8 @@ export function shortcutKeys(action: keyof typeof shortcuts): string[] {
       : mac
         ? '⌘'
         : 'Ctrl';
-  return [modifier, ...shortcut.keys.split('+')];
+  // A `+` between keys joins them; a `+` on its own, as in Zoom in, is the key.
+  return [modifier, ...shortcut.keys.split(/\+(?=.)/)];
 }
 
 /** On macOS the desktop app has a menu bar, which handles the ⌘ keys of its items. */

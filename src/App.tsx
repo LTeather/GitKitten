@@ -2286,6 +2286,8 @@ export default function App() {
                         <ConflictEditor
                           key={file.file.path}
                           path={file.file.path}
+                          operation={snapshot.operation}
+                          branch={snapshot.branch}
                           busy={!!repo.busy}
                           load={() => api.conflictFile(repo.path, file.file.path)}
                           onMutate={mutate}

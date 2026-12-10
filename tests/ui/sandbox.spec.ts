@@ -69,6 +69,8 @@ test('commits one hunk of a file and keeps the other pending', async ({ page }) 
 });
 
 test('stashes work, then resolves a merge conflict in the editor', async ({ page }) => {
+  // Three conflicted files to resolve, one after another.
+  test.setTimeout(60_000);
   await openSample(page);
   await page.getByRole('tab', { name: 'Repository', exact: true }).click();
   await page
@@ -89,13 +91,29 @@ test('stashes work, then resolves a merge conflict in the editor', async ({ page
 
   await page.getByRole('button', { name: 'src/components/FlightBoard.tsx', exact: true }).click();
   const editor = page.getByRole('region', { name: 'Conflict editor' });
+  // The editor starts in the three-way view; the sample has two conflicts in this file.
+  await editor.getByRole('button', { name: 'Conflict choices', exact: true }).click();
   await expect(editor).toContainText('Current · HEAD');
-  await editor.getByRole('button', { name: 'Use incoming' }).click();
+  await expect(editor).toContainText('0 of 2 conflicts resolved');
+  await editor.getByRole('button', { name: 'Incoming for the rest' }).click();
   await editor.getByRole('button', { name: 'Save and mark resolved' }).click();
   // Once resolved, the file is ticked to go into the merge commit.
   await expect(
     page.getByRole('checkbox', { name: 'Include src/components/FlightBoard.tsx in commit' }),
   ).toBeChecked();
+  // Both branches added to the README: keep both sections.
+  await page.getByRole('button', { name: 'README.md', exact: true }).click();
+  // The next file opens in the view used last.
+  await expect(editor.getByRole('button', { name: 'Three-way view', exact: true })).toBeVisible();
+  await editor.getByRole('button', { name: 'Use both' }).click();
+  await editor.getByRole('button', { name: 'Save and mark resolved' }).click();
+  await expect(page.getByRole('checkbox', { name: 'Include README.md in commit' })).toBeChecked();
+  // The incoming branch deleted the notes that main changed.
+  await page.getByRole('button', { name: 'docs/runway-notes.md', exact: true }).click();
+  await expect(editor).toContainText('The incoming side deleted this file');
+  await editor.getByRole('button', { name: 'Accept deletion (incoming)' }).click();
+  await page.getByRole('button', { name: 'Confirm' }).click();
+  await expect(editor).toBeHidden();
   await notice.getByRole('button', { name: 'Continue merge' }).click();
   await expect(notice).toBeHidden();
   await expect(
@@ -237,13 +255,15 @@ test('reviews and squash-merges a pull request, then fetches it', async ({ page 
 
 test('search preserves topology and keyboard selection', async ({ page }) => {
   await openSample(page);
-  await page.getByRole('textbox', { name: 'Find a commit' }).fill('runway');
+  await page.getByRole('textbox', { name: 'Find a commit' }).fill('runway spacing');
   await expect(page.locator('.search-count')).toHaveText(/^1 match in \d+ loaded commits$/);
   await page.getByRole('textbox', { name: 'Find a commit' }).press('Enter');
   await expect(page.getByRole('heading', { name: 'Tune runway spacing' })).toBeVisible();
   await page.getByLabel('Commit history', { exact: true }).focus();
   await page.keyboard.press('ArrowDown');
-  await expect(page.getByRole('heading', { name: 'Keep gate assignments in sync' })).toBeVisible();
+  await expect(
+    page.getByRole('heading', { name: 'Draw the second terminal on the airport map' }),
+  ).toBeVisible();
 });
 
 test('commit menu actions change the simulated repository', async ({ page }) => {
@@ -292,7 +312,7 @@ test('the last unpushed commit can be undone from under the changes', async ({ p
   await openSample(page);
   const bar = page.getByRole('group', { name: 'Last commit' });
   await expect(bar).toContainText('Add an arrivals board');
-  await expect(bar).toContainText(/Committed \d+ (hour|minute)s? ago|Committed on /);
+  await expect(bar).toContainText(/Committed (\d+ (hours?|min) ago|on )/);
   await page.screenshot({ path: 'test-results/last-commit-bar.png' });
   await bar.getByRole('button', { name: 'Undo' }).click();
   await expect(toast(page, 'Undid the commit.')).toBeVisible();
@@ -414,6 +434,8 @@ test('pushes a tag to origin and deletes it there', async ({ page }) => {
   await openSample(page);
   await page.getByRole('tab', { name: 'Repository', exact: true }).click();
   const tag = page.locator('.branch-row', { hasText: 'v0.8.0' }).first();
+  await tag.scrollIntoViewIfNeeded();
+  await expect(tag).toBeInViewport();
   await tag.click({ button: 'right' });
   await page.getByRole('menuitem', { name: 'Push tag to origin' }).click();
   await expect(toast(page, 'Pushed tag v0.8.0 to origin.')).toBeVisible();
@@ -575,11 +597,13 @@ test('brings back a commit that an undo left behind', async ({ page }) => {
   await page.getByRole('tab', { name: 'Repository', exact: true }).click();
   await page.getByRole('button', { name: 'Recover lost commits…' }).click();
   const dialog = page.getByRole('dialog', { name: 'Recover lost commits' });
-  await expect(dialog.locator('.recover-list > li')).toHaveCount(1);
-  await expect(dialog).toContainText('Add an arrivals board');
-  await expect(dialog).toContainText('Last on main');
+  // The sample also has a commit from a branch deleted before it was merged.
+  await expect(dialog.locator('.recover-list > li')).toHaveCount(2);
+  await expect(dialog).toContainText('Last on spike/big-font');
+  const undone = dialog.locator('.recover-list > li', { hasText: 'Add an arrivals board' });
+  await expect(undone).toContainText('Last on main');
   await dialog.screenshot({ path: 'test-results/recover-lost-commits.png' });
-  await dialog.getByRole('button', { name: /^Create branch at / }).click();
+  await undone.getByRole('button', { name: /^Create branch at / }).click();
   await page.getByRole('dialog').getByRole('textbox').fill('recovered/arrivals');
   await page.getByRole('button', { name: 'Continue' }).click();
   await expect(page.getByLabel('Current branch', { exact: true })).toContainText(
@@ -587,8 +611,9 @@ test('brings back a commit that an undo left behind', async ({ page }) => {
   );
   await expect(page.getByRole('button', { name: /Add an arrivals board/ })).toBeVisible();
 
-  // It is on a branch again, so it is no longer lost.
+  // It is on a branch again, so it is no longer lost; the deleted branch's commit still is.
   await page.getByRole('tab', { name: 'Repository', exact: true }).click();
   await page.getByRole('button', { name: 'Recover lost commits…' }).click();
-  await expect(dialog).toContainText('No lost commits.');
+  await expect(dialog.locator('.recover-list > li')).toHaveCount(1);
+  await expect(dialog).not.toContainText('Add an arrivals board');
 });

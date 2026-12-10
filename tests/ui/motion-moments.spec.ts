@@ -133,7 +133,7 @@ test('pinned repositories and branches slide to their new places', async ({ page
   await played(page, 'translate refs/heads/fix/passenger-routing');
   // Filtering is not a move.
   await forget(page);
-  await page.getByRole('textbox', { name: 'Filter branches' }).fill('fix');
+  await page.getByRole('textbox', { name: 'Filter branches' }).fill('passenger');
   await expect(page.locator('.branch-menu .branch-option')).toHaveCount(1);
   expect((await motion(page)).filter((item) => item.startsWith('translate'))).toEqual([]);
 });
@@ -150,6 +150,7 @@ test('settling the last conflict lights up the save button', async ({ page }) =>
   await page.getByRole('button', { name: 'Confirm' }).click();
   await page.getByRole('button', { name: 'src/components/FlightBoard.tsx', exact: true }).click();
   const editor = page.getByRole('region', { name: 'Conflict editor' });
+  await editor.getByRole('button', { name: 'Conflict choices', exact: true }).click();
   await expect(editor).toContainText('Current · ');
   expect(await motion(page)).not.toContain('ready-glow');
   for (const button of await editor.getByRole('button', { name: 'Use incoming' }).all())

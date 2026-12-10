@@ -2497,6 +2497,16 @@ impl GitService {
         }
         list.push(&range);
         let commits: Vec<String> = self.text(root, &list)?.lines().map(str::to_owned).collect();
+        // Git reads the plan from an environment variable, which Windows limits
+        // to 32,767 characters: about 46 a commit.
+        if commits.len() > MAX_REWRITE {
+            return Err(AppError::new(
+                "invalid_request",
+                format!(
+                    "Rewrite at most {MAX_REWRITE} commits at a time: start from a later commit."
+                ),
+            ));
+        }
         let all = self.text(root, &["rev-list", "--count", &range])?;
         let unpushed = self.text(root, &["rev-list", "--count", &range, "--not", "--remotes"])?;
         if all.trim() != unpushed.trim() && !allow_pushed {
@@ -3271,6 +3281,8 @@ pub struct Snapshot {
 /// A fixed sequence editor for merge-preserving rewrites: in Git's todo ($1),
 /// a `pick` whose abbreviated ID starts one of the full IDs in
 /// `$GITKITTEN_REBASE_CHANGES` (pairs of ID and verb) gets that verb.
+/// The most commits one interactive rebase may plan; `src/menus.ts` has the same limit.
+const MAX_REWRITE: usize = 500;
 const MERGE_TODO_EDITOR: &str = r#"f() { awk -v changes="$GITKITTEN_REBASE_CHANGES" 'BEGIN { n = split(changes, item, " "); for (i = 1; i < n; i += 2) verb[item[i]] = item[i + 1] } $1 == "pick" { for (oid in verb) if (index(oid, $2) == 1) { $1 = verb[oid]; break } } { print }' "$1" > "$1.gitkitten" && mv "$1.gitkitten" "$1"; }; f"#;
 /// GitHub warns about files over 50 MB and rejects pushes with files over 100 MB.
 pub const LARGE_FILE_WARNING: u64 = 50 * 1024 * 1024;
@@ -5205,6 +5217,46 @@ b
         assert!(dir.path().join("b").exists());
         assert!(!dir.path().join("d").exists());
         assert!(git.snapshot(path).unwrap().operation.is_none());
+    }
+
+    #[test]
+    fn rewrites_refuse_plans_too_long_to_hand_to_git() {
+        let (dir, git) = repo();
+        // fast-import builds the history in one process; one commit per file write.
+        let mut stream = String::new();
+        for n in 0..=MAX_REWRITE + 1 {
+            stream.push_str(&format!(
+                "commit refs/heads/main\ncommitter Test <test@example.com> {n} +0000\ndata 1\n{}\nM 644 inline f\ndata 1\n{}\n",
+                n % 10,
+                n % 10
+            ));
+        }
+        git.run_with_input(dir.path(), &["fast-import", "--quiet"], stream.as_bytes())
+            .unwrap();
+        git.run(dir.path(), &["reset", "--hard", "main"]).unwrap();
+        let base = git
+            .text(dir.path(), &["rev-list", "--max-parents=0", "HEAD"])
+            .unwrap();
+        let plan: Vec<RebaseStep> = git
+            .text(
+                dir.path(),
+                &["rev-list", "--reverse", &format!("{base}..HEAD")],
+            )
+            .unwrap()
+            .lines()
+            .map(|oid| RebaseStep {
+                action: "pick".into(),
+                oid: oid.into(),
+            })
+            .collect();
+        assert_eq!(plan.len(), MAX_REWRITE + 1);
+        let mut request = request("rebase_interactive", None, &[]);
+        request.base = Some(base);
+        request.plan = plan;
+        let error = git
+            .mutate(dir.path().to_str().unwrap(), request)
+            .unwrap_err();
+        assert!(error.message.contains("at most 500"), "{}", error.message);
     }
 
     #[test]

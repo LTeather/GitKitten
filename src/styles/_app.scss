@@ -3016,8 +3016,127 @@ input[type='checkbox']:disabled {
   min-height: 160px;
 }
 .image-comparison.two-images {
+  flex-direction: column;
+  align-items: center;
+  gap: 16px;
+}
+.image-pair {
   display: grid;
   grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 24px;
+  width: 100%;
+}
+.image-modes button {
+  width: auto;
+  height: 28px;
+  padding: 0 12px;
+  font-size: 12px;
+}
+.image-modes button:disabled {
+  opacity: 0.45;
+}
+/* Swipe, onion skin and difference: both images in one frame, top-left aligned. */
+.image-stack-view {
+  --stack-width: min(100%, max(var(--image-width), 320px), calc(60vh * var(--image-ratio)));
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+}
+.image-stack {
+  position: relative;
+  width: var(--stack-width);
+  aspect-ratio: var(--image-ratio);
+  border: 1px solid var(--tone-354052);
+  border-radius: 5px;
+  overflow: hidden;
+  background: repeating-conic-gradient(var(--tone-202734) 0% 25%, var(--tone-171e29) 0% 50%) 50% /
+    16px 16px;
+}
+.image-stack img {
+  position: absolute;
+  top: 0;
+  left: 0;
+  display: block;
+  pointer-events: none;
+  user-select: none;
+}
+.image-stack-view.swipe .image-stack {
+  cursor: ew-resize;
+  touch-action: none;
+}
+/* Unchanged pixels cancel out to black in either theme; changes show bright. */
+.image-stack-view.difference .image-stack {
+  background: #000;
+  isolation: isolate;
+}
+.image-stack-view.difference .image-stack-after {
+  mix-blend-mode: difference;
+}
+.image-swipe-handle {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 2px;
+  margin-left: -1px;
+  background: var(--accent);
+  box-shadow: 0 0 0 1px rgb(0 0 0 / 35%);
+  pointer-events: none;
+  &::after {
+    content: '';
+    position: absolute;
+    top: 50%;
+    left: 50%;
+    width: 14px;
+    height: 14px;
+    border: 2px solid var(--accent);
+    border-radius: 50%;
+    background: var(--tone-131822);
+    transform: translate(-50%, -50%);
+  }
+}
+.image-stack-captions {
+  display: flex;
+  justify-content: space-between;
+  width: var(--stack-width);
+  font-size: 11px;
+}
+.image-stack-view .removed,
+.image-onion .removed {
+  color: var(--tone-d6909d);
+}
+.image-stack-view .added,
+.image-onion .added {
+  color: var(--tone-8cc6a9);
+}
+.image-slider {
+  width: min(100%, 420px);
+  accent-color: var(--accent);
+}
+.image-onion {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: min(100%, 520px);
+  font-size: 11px;
+}
+.image-facts {
+  display: flex;
+  justify-content: center;
+  gap: 32px;
+  .image-side {
+    gap: 2px;
+  }
+}
+.image-facts-label {
+  font-size: 10px;
+}
+.image-side.removed .image-facts-label {
+  color: var(--tone-d6909d);
+}
+.image-side.added .image-facts-label {
+  color: var(--tone-8cc6a9);
 }
 .image-side {
   display: flex;
@@ -3077,7 +3196,7 @@ input[type='checkbox']:disabled {
 .image-checkerboard img {
   display: block;
   max-width: 100%;
-  max-height: 230px;
+  max-height: min(50vh, 480px);
   object-fit: contain;
 }
 .numbered-source {
@@ -3215,8 +3334,113 @@ span.line-toggle {
   white-space: pre-wrap;
 }
 .conflict-skipped {
-  color: var(--tone-4f5d72);
+  display: inline;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--tone-6f7f97);
+  font: inherit;
   font-style: italic;
+  text-decoration: underline dotted;
+  cursor: pointer;
+  &:hover {
+    color: var(--accent);
+  }
+}
+/* Which side is which, conflict stepping and settling the rest, kept in view. */
+.conflict-guide {
+  position: sticky;
+  top: -10px;
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 6px 14px;
+  margin: -10px -14px 8px;
+  padding: 8px 14px;
+  border-bottom: 1px solid var(--line);
+  background: var(--tone-131923);
+  p {
+    margin: 0;
+    font-size: 11px;
+    color: var(--tone-a7b4c9);
+  }
+  .button-row {
+    align-items: center;
+  }
+  button {
+    font-size: 11px;
+  }
+  button[aria-label] {
+    display: flex;
+    align-items: center;
+    padding: 4px 6px;
+  }
+}
+.conflict-position {
+  min-width: 82px;
+  line-height: 1;
+  text-align: center;
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+  color: var(--tone-a7b4c9);
+}
+.conflict-state {
+  margin-left: 8px;
+  padding: 1px 6px;
+  border-radius: 8px;
+  font-size: 9px;
+  font-weight: 600;
+  letter-spacing: 0.03em;
+  background: color-mix(in srgb, currentColor 14%, transparent);
+}
+.conflict-block:focus {
+  outline: none;
+}
+.conflict-block.current {
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--accent) 55%, transparent);
+}
+.conflict-result {
+  border-top: 1px solid var(--line);
+  border-left: 2px solid var(--tone-66bfa1);
+  pre {
+    margin: 0;
+    padding: 2px 10px 8px;
+    overflow-x: auto;
+    color: var(--tone-d5dce8);
+  }
+}
+.conflict-result-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 5px 10px 2px;
+  font-size: 9px;
+  letter-spacing: 0.04em;
+  color: var(--tone-89cfb4);
+  button {
+    padding: 2px 8px;
+    font-size: 10px;
+  }
+}
+.conflict-edit {
+  display: block;
+  width: calc(100% - 20px);
+  margin: 4px 10px 8px;
+  padding: 6px 8px;
+  resize: vertical;
+  font-family: 'Cascadia Code', 'SFMono-Regular', Consolas, monospace;
+  font-size: 12px;
+  line-height: 1.5;
+  white-space: pre;
+}
+.conflict-edit-warning {
+  display: block;
+  padding: 0 10px 8px;
+  font-size: 10px;
+  color: var(--tone-d3ba87);
 }
 .conflict-block {
   margin: 8px 0;

@@ -22,3 +22,25 @@ export function sizeDifference(before: number, after: number): string | null {
   const percent = Math.round((Math.abs(after - before) / before) * 100);
   return `${size} (${percent ? `${sign}${percent}` : '<1'}%)`;
 }
+
+/** Ways to compare a changed image, as GitHub shows them. */
+export const IMAGE_MODES = ['two-up', 'swipe', 'onion', 'difference'] as const;
+export type ImageMode = (typeof IMAGE_MODES)[number];
+
+const MODE_KEY = 'gitkitten.imageMode';
+/** The comparison last chosen on this device; 2-up at first or when unreadable. */
+export function rememberedImageMode(): ImageMode {
+  try {
+    const stored = localStorage.getItem(MODE_KEY);
+    return IMAGE_MODES.find((mode) => mode === stored) ?? 'two-up';
+  } catch {
+    return 'two-up';
+  }
+}
+export function rememberImageMode(mode: ImageMode) {
+  try {
+    localStorage.setItem(MODE_KEY, mode);
+  } catch {
+    // Storage may be full or unavailable; the choice then lasts until the view closes.
+  }
+}

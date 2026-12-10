@@ -55,7 +55,7 @@ test('compares a branch with the current one and opens a changed file', async ({
     .click({ button: 'right' });
   await page.getByRole('menuitem', { name: 'Compare with main' }).click();
   const summary = page.locator('.compare-summary');
-  await expect(summary).toContainText('feature/flight-board has 2 commits that main does not');
+  await expect(summary).toContainText('feature/flight-board has 3 commits that main does not');
   await expect(page.getByRole('list', { name: 'Commits to compare' })).toContainText(
     'Add a flight status badge',
   );
@@ -76,7 +76,7 @@ test('adds a worktree for a new branch and removes it', async ({ page }) => {
   const dialog = page.getByRole('dialog', { name: 'Worktrees and submodules' });
   const list = dialog.getByRole('list', { name: 'Worktrees' });
   await expect(list).toContainText('main worktree');
-  await expect(dialog).toContainText('This repository has no submodules.');
+  await expect(dialog).toContainText('vendor/runway-tools');
   await dialog.getByRole('textbox', { name: 'Branch', exact: true }).fill('spike/radar');
   await dialog.getByRole('textbox', { name: 'Folder', exact: true }).fill('/sandbox/radar');
   await dialog.getByRole('button', { name: 'Add worktree' }).click();
@@ -239,7 +239,10 @@ test('compares two commits, a tag and a commit with the working files', async ({
 
   // A tag shows what the branch changed since it.
   await page.getByRole('tab', { name: 'Repository', exact: true }).click();
-  await page.locator('.branch-row', { hasText: 'v0.8.0' }).first().click({ button: 'right' });
+  const tag = page.locator('.branch-row', { hasText: 'v0.8.0' }).first();
+  await tag.scrollIntoViewIfNeeded();
+  await expect(tag).toBeInViewport();
+  await tag.click({ button: 'right' });
   await page.getByRole('menuitem', { name: 'Compare with main' }).click();
   await expect(page.locator('.compare-refs')).toContainText('mainsincev0.8.0');
   await expect(summary).toContainText('main has');

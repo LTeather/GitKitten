@@ -1,11 +1,16 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useChanged } from '../hooks/useChanged';
-import { GitMerge, PencilLine, RefreshCw, X } from 'lucide-react';
+import { ChevronDown, ChevronUp, GitMerge, PencilLine, RefreshCw, X } from 'lucide-react';
 import {
   applyChoices,
   conflictCount,
   hasMarkers,
+  isSettled,
   parseConflicts,
+  rememberedThreeWay,
+  rememberThreeWay,
+  resolvedText,
+  sidesExplained,
   type Choice,
   type ConflictBlock,
 } from '../conflicts';
@@ -21,6 +26,10 @@ import { displayPath } from '../paths';
 
 interface Props {
   path: string;
+  /** The operation that stopped, such as merge or rebase, to say which side is which. */
+  operation?: string | null;
+  /** The checked-out branch's name. */
+  branch?: string;
   busy: boolean;
   load: () => Promise<ConflictFile>;
   onMutate: (request: Mutation) => Promise<boolean>;
@@ -30,28 +39,49 @@ interface Props {
 
 const CONTEXT = 3;
 
-/** Collapse long unchanged stretches between conflicts to a few lines each side. */
-function Context({ text }: { text: string }) {
+/**
+ * Collapse long unchanged stretches between conflicts to a few lines each side;
+ * the hidden lines can be shown. `edge` keeps only the lines nearest a conflict.
+ */
+function Context({ text, edge }: { text: string; edge: 'start' | 'end' | 'both' | 'none' }) {
+  const [open, setOpen] = useState(false);
   const lines = text.replace(/\n$/, '').split('\n');
-  if (lines.length <= CONTEXT * 2 + 1)
+  const head = edge === 'start' ? 0 : CONTEXT;
+  const tail = edge === 'end' ? 0 : CONTEXT;
+  if (open || edge === 'none' || lines.length <= head + tail + 1)
     return <pre className="conflict-context">{lines.join('\n')}</pre>;
+  const hidden = lines.length - head - tail;
   return (
     <pre className="conflict-context">
-      {lines.slice(0, CONTEXT).join('\n')}
-      <span className="conflict-skipped">
-        {'\n'}… {lines.length - CONTEXT * 2} unchanged lines …{'\n'}
-      </span>
-      {lines.slice(-CONTEXT).join('\n')}
+      {head > 0 && lines.slice(0, head).join('\n') + '\n'}
+      <button className="conflict-skipped" onClick={() => setOpen(true)}>
+        Show {hidden} unchanged line{hidden === 1 ? '' : 's'}
+      </button>
+      {tail > 0 && '\n' + lines.slice(-tail).join('\n')}
     </pre>
   );
 }
 
-export function ConflictEditor({ path, busy, load, onMutate, onConfirm, onClose }: Props) {
+export function ConflictEditor({
+  path,
+  operation,
+  branch = '',
+  busy,
+  load,
+  onMutate,
+  onConfirm,
+  onClose,
+}: Props) {
   const [file, setFile] = useState<ConflictFile | null>(null);
   const [loadError, setLoadError] = useState('');
   const [choices, setChoices] = useState<(Choice | undefined)[]>([]);
+  // Text typed for single conflicts, kept when another choice is tried.
+  const [edits, setEdits] = useState<(string | undefined)[]>([]);
+  const [current, setCurrent] = useState(0);
+  const blockRefs = useRef<(HTMLDivElement | null)[]>([]);
   const [manual, setManual] = useState<string | null>(null);
-  const [threeWay, setThreeWay] = useState(false);
+  // The view last used here, three-way at first; three-way needs Git's base, current and incoming versions.
+  const [threeWay, setThreeWay] = useState(rememberedThreeWay);
   const [saving, setSaving] = useState(false);
   const request = useRef(0);
   const [syncScrolling, setSyncScrolling] = useState(true);
@@ -73,6 +103,8 @@ export function ConflictEditor({ path, busy, load, onMutate, onConfirm, onClose 
     setFile(null);
     setLoadError('');
     setChoices([]);
+    setEdits([]);
+    setCurrent(0);
     setManual(null);
     navigationLine.current = -1;
     setScrollTarget(null);
@@ -91,12 +123,12 @@ export function ConflictEditor({ path, busy, load, onMutate, onConfirm, onClose 
 
   const segments = useMemo(() => (file?.text != null ? parseConflicts(file.text) : null), [file]);
   const total = segments ? conflictCount(segments) : 0;
-  const resolved = choices.filter(Boolean).length;
+  const resolved = choices.filter((choice, index) => isSettled(choice, edits[index])).length;
   const blocks = segments?.filter((s): s is ConflictBlock => s.kind === 'conflict') ?? [];
   const oursLabel = blocks[0]?.oursLabel || 'HEAD';
   const theirsLabel = blocks[0]?.theirsLabel || 'incoming';
   const editable = file?.text != null;
-  const result = manual ?? (segments ? applyChoices(segments, choices) : null);
+  const result = manual ?? (segments ? applyChoices(segments, choices, edits) : null);
   const markersLeft = manual !== null ? hasMarkers(manual) : !segments || resolved < total;
   const disabled = busy || saving;
   // The last conflict was just settled, rather than another file opened.
@@ -199,6 +231,31 @@ export function ConflictEditor({ path, busy, load, onMutate, onConfirm, onClose 
     );
   }
 
+  /** Bring a conflict into view and focus it, so keys and readers follow. */
+  function goTo(index: number) {
+    if (!total) return;
+    const next = (index + total) % total;
+    setCurrent(next);
+    const block = blockRefs.current[next];
+    block?.scrollIntoView({ block: 'nearest' });
+    block?.focus({ preventScroll: true });
+  }
+  /** Settle every conflict still open with one side, leaving chosen ones alone. */
+  function takeRest(side: 'ours' | 'theirs') {
+    setChoices((now) =>
+      Array.from({ length: total }, (_, index) =>
+        isSettled(now[index], edits[index]) ? now[index] : side,
+      ),
+    );
+  }
+  function choose(index: number, next: Choice | undefined) {
+    setChoices((now) => {
+      const copy = [...now];
+      copy[index] = next;
+      return copy;
+    });
+  }
+
   async function save() {
     if (file?.text == null || result === null || markersLeft) return;
     setSaving(true);
@@ -237,6 +294,8 @@ export function ConflictEditor({ path, busy, load, onMutate, onConfirm, onClose 
           <span>
             {!file ? (
               'Loading conflict…'
+            ) : segments && manual === null && total === 0 ? (
+              'No conflicting lines'
             ) : segments && manual === null ? (
               <>
                 <b className={`conflict-count${ticked ? ' ticked' : ''}`} key={resolved}>
@@ -275,7 +334,13 @@ export function ConflictEditor({ path, busy, load, onMutate, onConfirm, onClose 
           </button>
         )}
         {editable && file?.versions && (
-          <button aria-pressed={threeWay} onClick={() => setThreeWay(!threeWay)}>
+          <button
+            aria-pressed={threeWay}
+            onClick={() => {
+              setThreeWay(!threeWay);
+              rememberThreeWay(!threeWay);
+            }}
+          >
             {threeWay ? 'Conflict choices' : 'Three-way view'}
           </button>
         )}
@@ -426,65 +491,193 @@ export function ConflictEditor({ path, busy, load, onMutate, onConfirm, onClose 
             />
           </>
         ) : segments ? (
-          segments.map((segment, i) => {
-            if (segment.kind === 'text') return <Context key={i} text={segment.text} />;
-            const index = segments.slice(0, i).filter((s) => s.kind === 'conflict').length;
-            const choice = choices[index];
-            const pick = (next: Choice) =>
-              setChoices((current) => {
-                const copy = [...current];
-                copy[index] = copy[index] === next ? undefined : next;
-                return copy;
-              });
-            const option = (value: Choice, text: string) => (
-              <button
-                aria-pressed={choice === value}
-                disabled={disabled}
-                onClick={() => pick(value)}
-              >
-                {text}
-              </button>
-            );
-            return (
-              <div
-                className={`conflict-block ${choice ? 'resolved' : ''}`}
-                key={i}
-                role="group"
-                aria-label={`Conflict ${index + 1} of ${total}`}
-              >
-                <div className="conflict-block-heading">
-                  <strong>
-                    Conflict {index + 1} of {total}
-                  </strong>
-                  <div className="button-row">
-                    {option('ours', 'Use current')}
-                    {option('theirs', 'Use incoming')}
-                    {option('both', 'Use both')}
-                  </div>
-                </div>
-                <div className="conflict-sides">
-                  <div
-                    className={`conflict-side ours ${choice === 'ours' || choice === 'both' ? 'chosen' : choice ? 'dropped' : ''}`}
-                  >
-                    <span>Current · {segment.oursLabel || 'HEAD'}</span>
-                    <pre>{segment.ours || '(empty)'}</pre>
-                  </div>
-                  <div
-                    className={`conflict-side theirs ${choice === 'theirs' || choice === 'both' ? 'chosen' : choice ? 'dropped' : ''}`}
-                  >
-                    <span>Incoming · {segment.theirsLabel || 'incoming'}</span>
-                    <pre>{segment.theirs || '(empty)'}</pre>
-                  </div>
-                </div>
-                {segment.base !== null && (
-                  <details className="conflict-base">
-                    <summary>Original (common ancestor)</summary>
-                    <pre>{segment.base || '(empty)'}</pre>
-                  </details>
-                )}
+          <>
+            {total === 0 && (
+              <div className="notice conflict-no-markers">
+                {!file.theirs
+                  ? 'The incoming side deleted this file and the current side changed it. '
+                  : !file.ours
+                    ? 'The current side deleted this file and the incoming side changed it. '
+                    : 'Git found no conflicting lines in this file. '}
+                Save to keep it as shown below, or choose a whole version or the deletion.
               </div>
-            );
-          })
+            )}
+            {total > 0 && (
+              <div className="conflict-guide" role="group" aria-label="Conflicts">
+                <p>
+                  {sidesExplained(operation, branch, theirsLabel === 'incoming' ? '' : theirsLabel)}
+                </p>
+                <div className="button-row">
+                  <button
+                    aria-label="Previous conflict"
+                    data-tooltip="Previous conflict"
+                    disabled={total < 2}
+                    onClick={() => goTo(current - 1)}
+                  >
+                    <ChevronUp size={14} />
+                  </button>
+                  <span className="conflict-position" aria-live="polite">
+                    Conflict {current + 1} of {total}
+                  </span>
+                  <button
+                    aria-label="Next conflict"
+                    data-tooltip="Next conflict"
+                    disabled={total < 2}
+                    onClick={() => goTo(current + 1)}
+                  >
+                    <ChevronDown size={14} />
+                  </button>
+                  <button
+                    disabled={disabled || resolved === total}
+                    data-tooltip="Use the current side for every conflict not yet resolved"
+                    onClick={() => takeRest('ours')}
+                  >
+                    Current for the rest
+                  </button>
+                  <button
+                    disabled={disabled || resolved === total}
+                    data-tooltip="Use the incoming side for every conflict not yet resolved"
+                    onClick={() => takeRest('theirs')}
+                  >
+                    Incoming for the rest
+                  </button>
+                </div>
+              </div>
+            )}
+            {segments.map((segment, i) => {
+              if (segment.kind === 'text')
+                return (
+                  <Context
+                    key={i}
+                    text={segment.text}
+                    edge={
+                      segments.length === 1
+                        ? 'none'
+                        : i === 0
+                          ? 'end'
+                          : i === segments.length - 1
+                            ? 'start'
+                            : 'both'
+                    }
+                  />
+                );
+              const index = segments.slice(0, i).filter((s) => s.kind === 'conflict').length;
+              const choice = choices[index];
+              const edit = edits[index];
+              const settled = isSettled(choice, edit);
+              const both = choice === 'both' || choice === 'theirsFirst';
+              const option = (value: Choice, text: string, tooltip: string) => (
+                <button
+                  aria-pressed={value === 'both' ? both : choice === value}
+                  disabled={disabled}
+                  data-tooltip={tooltip}
+                  onClick={() => {
+                    if (value === 'custom' && choice !== 'custom' && edit === undefined)
+                      // Start from what the conflict is now, or from both sides.
+                      setEdits((now) => {
+                        const copy = [...now];
+                        copy[index] = resolvedText(segment, choice ?? 'both');
+                        return copy;
+                      });
+                    const pressed = value === 'both' ? both : choice === value;
+                    choose(index, pressed ? undefined : value);
+                  }}
+                >
+                  {text}
+                </button>
+              );
+              const side = (kind: 'ours' | 'theirs') =>
+                choice === kind || both ? 'chosen' : choice && choice !== 'custom' ? 'dropped' : '';
+              return (
+                <div
+                  className={`conflict-block ${settled ? 'resolved' : ''} ${index === current ? 'current' : ''}`}
+                  key={i}
+                  ref={(node) => {
+                    blockRefs.current[index] = node;
+                  }}
+                  tabIndex={-1}
+                  onFocus={() => setCurrent(index)}
+                  onPointerDown={() => setCurrent(index)}
+                  role="group"
+                  aria-label={`Conflict ${index + 1} of ${total}`}
+                >
+                  <div className="conflict-block-heading">
+                    <strong>
+                      Conflict {index + 1} of {total}
+                      <span className="conflict-state">{settled ? 'Resolved' : 'Unresolved'}</span>
+                    </strong>
+                    <div className="button-row">
+                      {option('ours', 'Use current', 'Keep only the current side')}
+                      {option('theirs', 'Use incoming', 'Keep only the incoming side')}
+                      {option('both', 'Use both', 'Keep both sides, one after the other')}
+                      {option('custom', 'Edit', 'Write this part yourself')}
+                    </div>
+                  </div>
+                  <div className="conflict-sides">
+                    <div className={`conflict-side ours ${side('ours')}`}>
+                      <span>Current · {segment.oursLabel || 'HEAD'}</span>
+                      <pre>{segment.ours || '(empty)'}</pre>
+                    </div>
+                    <div className={`conflict-side theirs ${side('theirs')}`}>
+                      <span>Incoming · {segment.theirsLabel || 'incoming'}</span>
+                      <pre>{segment.theirs || '(empty)'}</pre>
+                    </div>
+                  </div>
+                  {both && (
+                    <div className="conflict-result">
+                      <div className="conflict-result-heading">
+                        <span>
+                          Result:{' '}
+                          {choice === 'both' ? 'current, then incoming' : 'incoming, then current'}
+                        </span>
+                        <button
+                          disabled={disabled}
+                          onClick={() => choose(index, choice === 'both' ? 'theirsFirst' : 'both')}
+                        >
+                          {choice === 'both' ? 'Put incoming first' : 'Put current first'}
+                        </button>
+                      </div>
+                      <pre>{resolvedText(segment, choice) || '(empty)'}</pre>
+                    </div>
+                  )}
+                  {choice === 'custom' && (
+                    <div className="conflict-result editing">
+                      <div className="conflict-result-heading">
+                        <label htmlFor={`conflict-edit-${index}`}>Result: your own text</label>
+                      </div>
+                      <textarea
+                        id={`conflict-edit-${index}`}
+                        className="conflict-edit"
+                        spellCheck={false}
+                        disabled={disabled}
+                        rows={Math.min(20, Math.max(3, (edit ?? '').split('\n').length))}
+                        value={edit ?? ''}
+                        onChange={(event) => {
+                          const value = event.target.value;
+                          setEdits((now) => {
+                            const copy = [...now];
+                            copy[index] = value;
+                            return copy;
+                          });
+                        }}
+                      />
+                      {!settled && (
+                        <small className="conflict-edit-warning">
+                          Remove the conflict markers to resolve this conflict.
+                        </small>
+                      )}
+                    </div>
+                  )}
+                  {segment.base !== null && (
+                    <details className="conflict-base">
+                      <summary>Original before either change (common ancestor)</summary>
+                      <pre>{segment.base || '(empty)'}</pre>
+                    </details>
+                  )}
+                </div>
+              );
+            })}
+          </>
         ) : (
           <div className="conflict-whole">
             <p>
@@ -505,11 +698,29 @@ export function ConflictEditor({ path, busy, load, onMutate, onConfirm, onClose 
       {file && (
         <div className="conflict-footer">
           <div className="button-row">
-            <button disabled={disabled} onClick={() => take('ours')}>
-              {file.ours ? `Keep current file (${oursLabel})` : 'Accept deletion (current)'}
+            <button
+              disabled={disabled}
+              data-tooltip={
+                file.ours
+                  ? 'Replace the whole file with the current version, dropping every incoming change in it, even ones Git merged cleanly'
+                  : undefined
+              }
+              onClick={() => take('ours')}
+            >
+              {file.ours ? `Use whole current file (${oursLabel})` : 'Accept deletion (current)'}
             </button>
-            <button disabled={disabled} onClick={() => take('theirs')}>
-              {file.theirs ? `Keep incoming file (${theirsLabel})` : 'Accept deletion (incoming)'}
+            <button
+              disabled={disabled}
+              data-tooltip={
+                file.theirs
+                  ? 'Replace the whole file with the incoming version, dropping every current change in it, even ones Git merged cleanly'
+                  : undefined
+              }
+              onClick={() => take('theirs')}
+            >
+              {file.theirs
+                ? `Use whole incoming file (${theirsLabel})`
+                : 'Accept deletion (incoming)'}
             </button>
           </div>
           {editable && (

@@ -151,10 +151,12 @@ const views = {
     await page.getByRole('button', { name: 'Confirm' }).click();
     await expect(page.locator('.operation-notice')).toContainText('Merge in progress');
     await page.getByRole('button', { name: 'src/components/FlightBoard.tsx', exact: true }).click();
-    await page
-      .getByRole('region', { name: 'Conflict editor' })
-      .getByRole('button', { name: 'Three-way view', exact: true })
-      .click();
+    // A fresh browser opens conflicts in the three-way view.
+    await expect(
+      page
+        .getByRole('region', { name: 'Conflict editor' })
+        .getByRole('button', { name: 'Conflict choices', exact: true }),
+    ).toBeVisible();
     await capture(view, 'merge-editor');
     return view;
   },

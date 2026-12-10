@@ -94,4 +94,26 @@ describe('sandbox merges', () => {
     );
     expect(merge3('a\n', 'b\n', null, labels)).toEqual({ text: 'b\n', conflict: true });
   });
+
+  it('gives each overlap its own conflict and merges the changes between them', () => {
+    const merged = merge3(
+      file(20),
+      file(20, { 2: 'main top', 18: 'main end' }),
+      file(20, { 2: 'feature top', 10: 'feature middle', 18: 'feature end' }),
+      labels,
+    );
+    expect(merged.conflict).toBe(true);
+    expect(merged.text!.match(/^<{7} HEAD$/gm)).toHaveLength(2);
+    expect(merged.text).toContain('line 9\nfeature middle\nline 11\n');
+    expect(merged.text).toContain(
+      '<<<<<<< HEAD\nmain top\n=======\nfeature top\n>>>>>>> feature\n',
+    );
+    // The same change on both sides is taken once.
+    expect(merge3(file(5), file(5, { 3: 'same' }), file(5, { 3: 'same', 5: 'x' }), labels)).toEqual(
+      {
+        text: file(5, { 3: 'same', 5: 'x' }),
+        conflict: false,
+      },
+    );
+  });
 });

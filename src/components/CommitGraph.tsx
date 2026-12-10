@@ -123,7 +123,10 @@ function initials(name: string) {
   ).toUpperCase();
 }
 
-/** One label per branch name: a local branch and its remote share a label. */
+/**
+ * One label per branch name: a local branch and its remote share a label. A remote
+ * branch without its local one is named with its remote, such as origin/main.
+ */
 interface RefGroup {
   name: string;
   local?: Reference;
@@ -148,6 +151,9 @@ function groupRefs(refs: Reference[]): RefGroup[] {
     else group.local = ref;
     groups.set(name, group);
   }
+  // Alone, a remote branch shows its remote, so it never reads as the local branch.
+  for (const group of groups.values())
+    if (group.remote && !group.local) group.name = shortRef(group.remote.name);
   const rank = (group: RefGroup) =>
     group.local?.current ? 0 : group.local ? 1 : group.remote ? 2 : 3;
   return [...groups.values()].sort((a, b) => rank(a) - rank(b));
@@ -924,7 +930,7 @@ const Graph = memo(function Graph({
                 <span className={`ref-cell ${first ? 'has-refs' : ''}`}>
                   {shown.map((group) => (
                     <span
-                      key={group.tag ? `tag:${group.name}` : group.name}
+                      key={(group.local ?? group.remote ?? group.tag)!.name}
                       data-ref={(group.local ?? group.remote ?? group.tag)!.name}
                       className={`ref-label ${group.tag ? 'tag' : 'branch'} ${group.local?.current ? 'current' : ''}${group.local && onDropCommit ? ' takes-commit' : ''}`}
                       {...(group.local && onDropCommit

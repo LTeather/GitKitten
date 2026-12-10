@@ -6,7 +6,11 @@ This guide explains how to do everyday work in the GitKitten desktop app. Each s
 starts with the common task, then covers the details.
 
 The browser sandbox (`npm run dev`) simulates these workflows with invented data. It
-never touches real repositories or accounts.
+never touches real repositories or accounts. Its sample project has something to try for
+each feature: changed text and image files, a stash, unpushed commits, branches to merge
+(merging `feature/flight-board` into `main` stops with several kinds of conflict),
+branches to clean up, a deleted branch's commit to recover, a linked worktree, a
+submodule, and pull requests, issues, workflow runs, releases and security alerts.
 
 ![GitKitten workspace with changed files, the commit form and a labelled branch graph](images/workspace.png)
 
@@ -218,7 +222,9 @@ commits you have not pushed.
 - Text size and line wrapping are in Settings. Diffs over 2,000 lines do not wrap, so
   they stay quick.
 - Image diffs show both versions with their dimensions, file sizes and the difference
-  in bytes and percent.
+  in bytes and percent. Compare them **2-up** (side by side), with a **Swipe** divider
+  you drag across the image, as an **Onion skin** that fades one into the other, or as a
+  **Difference** where unchanged pixels turn black. The last mode you chose is kept.
 - On Linux, file names that are not valid UTF-8 appear with escapes such as
   `caf\xE9.txt`. Git still gets the real name; copying the label does not change it.
 
@@ -433,11 +439,22 @@ entries, usually after 30 to 90 days.
 
 When a merge, rebase, cherry-pick or revert stops on conflicts:
 
-1. Open each conflicted file in **Changes**.
+1. Open each conflicted file in **Changes**. It opens in the editor view you used last,
+   starting with **Three-way view**.
 2. Choose the current version, the incoming one or both, or edit the text yourself.
 3. Remove every conflict marker, then **Save and mark resolved**.
 4. When all files are resolved, continue the operation from the notice in **Changes**.
    Merges can also be aborted; rebases, cherry-picks and reverts can also skip a commit.
+
+**Conflict choices** settles one conflict at a time. A line at the top says which side
+is which: during a merge **Current** is your branch, but during a rebase it is the branch
+you are rebasing onto and **Incoming** is your own commit. Step between conflicts with
+the arrows, or give every remaining one the same side with **Current for the rest** or
+**Incoming for the rest**. Each conflict offers **Use current**, **Use incoming**,
+**Use both** (with **Put incoming first** to swap the order) and **Edit**, which opens a
+box for that conflict alone. Hidden unchanged lines can be shown. **Use whole current
+file** and **Use whole incoming file** replace the entire file, dropping even the
+changes Git merged cleanly from the other side.
 
 **Three-way view** shows Base, Current and Incoming side by side, with the editable
 result underneath. All four panes have syntax highlighting and line numbers; large or

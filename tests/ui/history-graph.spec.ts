@@ -60,6 +60,14 @@ test('history header retains branches sharing lanes and remote-only branches', a
     await expect(menu.getByRole('menuitemradio', { name, exact: true })).toBeVisible();
   }
   await page.keyboard.press('Escape');
+  // Its row label names the remote too, so it never reads as a local branch.
+  await expect(
+    page.locator(".ref-label[data-ref='refs/remotes/origin/main'] .ref-name"),
+  ).toHaveText('origin/main');
+  await expect(page.locator('.ref-more').first()).toHaveAttribute(
+    'data-tooltip',
+    /origin\/release-only/,
+  );
 });
 
 test('legacy narrow graph widths keep complete nodes, halos and header controls', async ({

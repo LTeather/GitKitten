@@ -147,7 +147,11 @@ export const githubPatch = (before: string | null, after: string | null) =>
     .map((hunk) => hunk.text)
     .join('\n');
 
+/** Binary sample files are stored as data URLs; Git counts no lines for them. */
+export const isBinaryContent = (text: string | null) => !!text?.startsWith('data:');
+
 export function lineCounts(before: string | null, after: string | null) {
+  if (isBinaryContent(before) || isBinaryContent(after)) return {};
   const all = ops(before ?? '', after ?? '');
   return {
     additions: all.filter((op) => op.kind === '+').length,
@@ -252,26 +256,27 @@ export function merge3(
   const tail = o.slice(o.length - end).join('');
   if (midOurs === midBase) return { text: head + midTheirs + tail, conflict: false };
   if (midTheirs === midBase) return { text: head + midOurs + tail, conflict: false };
-  // Try merging non-overlapping hunks: apply theirs' hunks to ours when ours
-  // left those regions of the base unchanged.
-  const combined = mergeHunks(midBase, midOurs, midTheirs);
-  if (combined !== null) return { text: head + combined + tail, conflict: false };
-  const ensure = (text: string) => (text && !text.endsWith('\n') ? `${text}\n` : text);
-  return {
-    text:
-      head +
-      `<<<<<<< ${labels.ours}\n${ensure(midOurs)}=======\n${ensure(midTheirs)}>>>>>>> ${labels.theirs}\n` +
-      tail,
-    conflict: true,
-  };
+  // Like Git, changes far apart merge cleanly and each overlap is a conflict of its own.
+  const merged = mergeHunks(midBase, midOurs, midTheirs, labels);
+  return { text: head + merged.text + tail, conflict: merged.conflict };
 }
 
-/** Changed base-line ranges for each side; null when the two sides overlap. */
-function mergeHunks(base: string, ours: string, theirs: string): string | null {
-  const regions = (after: string) => {
-    const result: { from: number; to: number; text: string }[] = [];
+/**
+ * Each side's changes applied to the base. Changes from both sides that overlap
+ * or touch become one conflict block, with markers around just that stretch;
+ * the same change made on both sides is taken once.
+ */
+function mergeHunks(
+  base: string,
+  ours: string,
+  theirs: string,
+  labels: { ours: string; theirs: string },
+): { text: string; conflict: boolean } {
+  type Region = { from: number; to: number; text: string; side: 'ours' | 'theirs' };
+  const regions = (after: string, side: Region['side']) => {
+    const result: Region[] = [];
     let line = 0;
-    let current: { from: number; to: number; text: string } | null = null;
+    let current: Region | null = null;
     for (const op of ops(base, after)) {
       if (op.kind === ' ') {
         if (current) result.push(current);
@@ -279,24 +284,50 @@ function mergeHunks(base: string, ours: string, theirs: string): string | null {
         line++;
         continue;
       }
-      current ??= { from: line, to: line, text: '' };
+      current ??= { from: line, to: line, text: '', side };
       if (op.kind === '-') current.to = ++line;
       else current.text += op.text;
     }
     if (current) result.push(current);
     return result;
   };
-  const mine = regions(ours);
-  const others = regions(theirs);
-  // Like Git, changes that overlap or touch are a conflict.
-  for (const a of mine) for (const b of others) if (a.from <= b.to && b.from <= a.to) return null;
-  const all = [...mine, ...others].sort((x, y) => x.from - y.from);
+  const all = [...regions(ours, 'ours'), ...regions(theirs, 'theirs')].sort(
+    (x, y) => x.from - y.from || x.to - y.to,
+  );
+  const clusters: { from: number; to: number; items: Region[] }[] = [];
+  for (const region of all) {
+    const last = clusters.at(-1);
+    if (last && region.from <= last.to) {
+      last.items.push(region);
+      last.to = Math.max(last.to, region.to);
+    } else clusters.push({ from: region.from, to: region.to, items: [region] });
+  }
   const baseLines = lines(base);
+  const ensure = (text: string) => (text && !text.endsWith('\n') ? `${text}\n` : text);
   let out = '';
   let line = 0;
-  for (const region of all) {
-    out += baseLines.slice(line, region.from).join('') + region.text;
-    line = region.to;
+  let conflict = false;
+  for (const cluster of clusters) {
+    /** The cluster's stretch of the base with one side's changes in it. */
+    const side = (name: Region['side']) => {
+      let text = '';
+      let at = cluster.from;
+      for (const region of cluster.items.filter((item) => item.side === name)) {
+        text += baseLines.slice(at, region.from).join('') + region.text;
+        at = region.to;
+      }
+      return text + baseLines.slice(at, cluster.to).join('');
+    };
+    out += baseLines.slice(line, cluster.from).join('');
+    const [mine, others] = [side('ours'), side('theirs')];
+    const sides = new Set(cluster.items.map((item) => item.side));
+    if (sides.size === 1) out += sides.has('ours') ? mine : others;
+    else if (mine === others) out += mine;
+    else {
+      conflict = true;
+      out += `<<<<<<< ${labels.ours}\n${ensure(mine)}=======\n${ensure(others)}>>>>>>> ${labels.theirs}\n`;
+    }
+    line = cluster.to;
   }
-  return out + baseLines.slice(line).join('');
+  return { text: out + baseLines.slice(line).join(''), conflict };
 }

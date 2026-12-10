@@ -33,7 +33,7 @@ import type {
   WorkflowJob,
 } from '../issues';
 import { workflowInputs } from '../workflowInputs';
-import { githubPatch, lineCounts } from './diff';
+import { githubPatch, isBinaryContent, lineCounts } from './diff';
 import { fail, mergeTrees, type ObjectStore, type Person, type RemoteServer } from './repo';
 
 export interface SandboxPull {
@@ -334,8 +334,11 @@ export class GitHubServer {
         return {
           filename: path,
           status: a === null ? 'added' : b === null ? 'removed' : 'modified',
+          // GitHub counts no lines and sends no patch for binary files.
+          additions: 0,
+          deletions: 0,
           ...lineCounts(a, b),
-          patch: githubPatch(a, b),
+          ...(isBinaryContent(a) || isBinaryContent(b) ? {} : { patch: githubPatch(a, b) }),
         };
       });
   }

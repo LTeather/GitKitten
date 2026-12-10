@@ -399,6 +399,9 @@ export function addChangesBlocker(
 export const isPushed = (commit: Commit, snapshot: Snapshot) =>
   !snapshot.unpushed.includes(commit.oid);
 
+/** The most commits one rewrite may plan; the backend has the same limit. */
+export const REWRITE_LIMIT = 500;
+
 /**
  * The commits from `commit` to the current branch's tip, oldest first, following
  * first parents; null when `commit` is not on that line or history is missing.
@@ -437,8 +440,10 @@ export function rewriteBlocker(
   if (!commit.parents.length) return 'The first commit in a repository cannot be rewritten.';
   if (commit.parents.length > 1) return 'Start from a commit that is not a merge.';
   if (snapshot.files.length) return 'Commit or stash your changes first.';
-  if (!rewriteRange(commit, snapshot, history))
-    return "Only commits on the current branch's own line can be rewritten.";
+  const range = rewriteRange(commit, snapshot, history);
+  if (!range) return "Only commits on the current branch's own line can be rewritten.";
+  if (range.length > REWRITE_LIMIT)
+    return `Rewrite at most ${REWRITE_LIMIT} commits at a time: start from a later commit.`;
   return false;
 }
 

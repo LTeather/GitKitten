@@ -2,6 +2,7 @@
 // a stash, uncommitted work and pull requests, arranged so that every feature
 // has something to act on. Everything here is invented example content.
 import { failingLog, GitHubServer, passingLog, type SandboxRun, type ServerRepo } from './github';
+import { airportMap, badgePng, nightBadgePng } from './images';
 import { ObjectStore, SandboxRepo, type Person, type Tree } from './repo';
 
 export const viewer = {
@@ -10,6 +11,8 @@ export const viewer = {
   email: 'demo-kitten@example.com',
 };
 const tabby: Person = { name: 'Tabby Reviewer', email: 'tabby@example.com' };
+// The address the sandbox's GitHub knows for calico-ops, so avatars and co-authors match.
+const calico: Person = { name: 'Calico Ops', email: 'calico-ops@example.com' };
 export const SAMPLE_PATH = '/sandbox/idle-airways';
 /** A second clone, behind its remote, so the project list shows commits to pull. */
 export const TOOLS_PATH = '/sandbox/runway-tools';
@@ -83,6 +86,13 @@ npm install
 npm run dev
 ${extra}`;
 
+const runwayNotes = (extra = '') => `# Runway notes
+
+- Planes wait at the hold line until the runway is clear.
+- Spacing is set in src/simulation/runway.ts.
+${extra}`;
+const arrivalsReadme = '\n## Arrivals\n\nThe arrivals board lists the next landings.\n';
+
 const packageJson = (version: string) => `{
   "name": "idle-airways",
   "version": "${version}",
@@ -141,6 +151,13 @@ export function createSandbox(): Sandbox {
       'src/components/FlightBoard.tsx': board('Departures', ['Time', 'Destination']),
       'src/simulation/runway.ts': runway(90),
       'src/styles/terminal.css': terminal('#1d1a2e', '#ffcf6e'),
+      'public/badge.png': badgePng,
+      'docs/airport-map.svg': airportMap(1),
+      'docs/runway-notes.md': runwayNotes(),
+      'docs/checklist.md':
+        '# Release checklist\n\n- Run the simulator for a full day\n- Check the boards at night\n',
+      '.gitmodules':
+        '[submodule "vendor/runway-tools"]\n\tpath = vendor/runway-tools\n\turl = https://github.com/kitten/runway-tools.git\n',
     },
     'Start the airport simulator',
     ago(14),
@@ -158,23 +175,45 @@ export function createSandbox(): Sandbox {
     'Keep gate assignments in sync',
     ago(10),
   );
-  const spacing = commit(
+  // An image changed in history: the map grows a second terminal.
+  const map = commit(
     sync,
+    { 'docs/airport-map.svg': airportMap(2) },
+    'Draw the second terminal on the airport map',
+    ago(8),
+    calico,
+  );
+  const spacing = commit(
+    map,
     { 'src/simulation/runway.ts': runway(75) },
     'Tune runway spacing',
     ago(7),
     tabby,
   );
 
-  // feature/flight-board edits the board title, which main also renames later.
+  // feature/flight-board edits the board's title and footer, which main also
+  // changes later, and both add to the README: merging it into main stops with
+  // two conflicts in FlightBoard.tsx, one in README.md and the notes it deletes.
   const live = commit(
     spacing,
-    { 'src/components/FlightBoard.tsx': board('Live departures', ['Time', 'Destination', 'Gate']) },
+    {
+      'src/components/FlightBoard.tsx': board(
+        'Live departures',
+        ['Time', 'Destination', 'Gate'],
+        'Updated live',
+      ),
+      'README.md': readme(
+        '\n## Live status\n\nThe board shows each flight as on time, boarding or delayed.\n',
+      ),
+    },
     'Show live departure status',
     ago(5),
   );
+  const tidy = commit(live, {}, 'Remove the old runway notes', ago(4, 22), me, [
+    'docs/runway-notes.md',
+  ]);
   const badge = commit(
-    live,
+    tidy,
     {
       'src/components/StatusBadge.tsx':
         'export const StatusBadge = ({ status }: { status: string }) => (\n  <span className={`badge ${status}`}>{status}</span>\n);\n',
@@ -185,7 +224,12 @@ export function createSandbox(): Sandbox {
   const rename = commit(
     spacing,
     {
-      'src/components/FlightBoard.tsx': board('Departures today', ['Time', 'Destination', 'Gate']),
+      'src/components/FlightBoard.tsx': board(
+        'Departures today',
+        ['Time', 'Destination', 'Gate'],
+        'Refreshed every minute',
+      ),
+      'docs/runway-notes.md': runwayNotes('- Night flights use the teal lights.\n'),
     },
     'Rename the departure board',
     ago(4),
@@ -205,6 +249,7 @@ export function createSandbox(): Sandbox {
   const arrivals = commit(
     rename,
     {
+      'README.md': readme(arrivalsReadme),
       'src/components/ArrivalsBoard.tsx':
         'export function ArrivalsBoard() {\n  return <section className="arrivals-board">Arrivals</section>;\n}\n',
     },
@@ -232,6 +277,28 @@ export function createSandbox(): Sandbox {
     'Try a night-time terminal',
     ago(0, 6),
     tabby,
+  );
+
+  // For branch cleanup: one branch already merged, one whose remote branch is gone.
+  const radar = commit(
+    start,
+    {
+      'src/simulation/radar.ts':
+        'export const sweepSeconds = 4;\nexport const rings = [5, 10, 20];\n',
+    },
+    'Sketch a radar sweep',
+    ago(11),
+    calico,
+  );
+  // For Recover lost commits: a branch deleted before its commit was merged.
+  const bigFont = commit(
+    rename,
+    {
+      'src/components/ArrivalsBoard.tsx':
+        'export function ArrivalsBoard() {\n  return <section className="arrivals-board large">Arrivals</section>;\n}\n',
+    },
+    'Try a bigger arrivals font',
+    ago(2, 4),
   );
 
   /** A job that started 20 seconds after its run was created at `created`. */
@@ -648,16 +715,30 @@ export function createSandbox(): Sandbox {
     ['refs/remotes/origin/main', rename],
     ['refs/remotes/origin/feature/flight-board', badge],
     ['refs/remotes/origin/fix/passenger-routing', routing],
+    ['refs/heads/fix/typo-in-readme', gates],
+    ['refs/heads/feature/old-radar', radar],
+    ['refs/heads/release/0.8', sync],
     ['refs/tags/v0.8.0', sync],
   ]);
-  for (const branch of ['main', 'feature/flight-board', 'fix/passenger-routing'])
+  for (const branch of [
+    'main',
+    'feature/flight-board',
+    'fix/passenger-routing',
+    'feature/old-radar',
+  ])
     local.upstreams.set(branch, `origin/${branch}`);
+  // Deleting a branch is noted like Git's reflog, so its commit can be recovered.
+  local.refs.set('refs/heads/spike/big-font', bigFont);
+  local.refs.delete('refs/heads/spike/big-font');
+  // release/0.8 is checked out in a linked worktree beside this one.
+  local.worktrees = [{ path: '/sandbox/idle-airways-release', branch: 'release/0.8' }];
+  local.submodules = [{ path: 'vendor/runway-tools', oid: toolsDocs, state: 'uninitialized' }];
   // Some checkout history, so the branch dropdown has recent branches to show.
   local.recent = ['main', 'fix/passenger-routing'];
   const tree = store.get(arrivals).tree;
   local.index = {
     ...tree,
-    'README.md': readme('\nSee docs/simulation.md for how the runway works.\n'),
+    'README.md': readme(arrivalsReadme + '\nSee docs/simulation.md for how the runway works.\n'),
   };
   local.worktree = {
     ...local.index,
@@ -672,7 +753,10 @@ export function createSandbox(): Sandbox {
       'opacity: 0.6',
     ),
     'src/hooks/useGates.ts': "export function useGates() {\n  return ['A2', 'B7', 'C1'];\n}\n",
+    // An image to compare in 2-up, swipe, onion skin and difference.
+    'public/badge.png': nightBadgePng,
   };
+  delete local.worktree['docs/checklist.md'];
   local.stashes = [
     {
       message: 'On main: WIP: bump the version',

@@ -91,8 +91,10 @@ test('steps through changes and files from the keyboard, and between panels', as
   const diff = diffOf(page);
   await page.keyboard.press('Alt+Shift+ArrowDown');
   await expect(diff.locator('.diff-heading strong')).toHaveText('README.md');
-  await page.keyboard.press('Alt+Shift+ArrowDown');
-  await expect(diff.locator('.diff-heading strong')).toHaveText('src/components/FlightBoard.tsx');
+  for (const next of ['docs/checklist.md', 'public/badge.png', 'src/components/FlightBoard.tsx']) {
+    await page.keyboard.press('Alt+Shift+ArrowDown');
+    await expect(diff.locator('.diff-heading strong')).toHaveText(next);
+  }
   const current = diff.locator('.current-change');
   await page.keyboard.press('Alt+ArrowDown');
   await expect(current.first()).toContainText('Departures');
@@ -101,8 +103,10 @@ test('steps through changes and files from the keyboard, and between panels', as
   await page.screenshot({ path: 'test-results/current-change.png' });
   await page.keyboard.press('Alt+ArrowDown');
   await expect(current.first()).toContainText('Departures');
-  await page.keyboard.press('Alt+Shift+ArrowUp');
-  await expect(diff.locator('.diff-heading strong')).toHaveText('README.md');
+  for (const previous of ['public/badge.png', 'docs/checklist.md', 'README.md']) {
+    await page.keyboard.press('Alt+Shift+ArrowUp');
+    await expect(diff.locator('.diff-heading strong')).toHaveText(previous);
+  }
 
   const tab = (name: string) => page.getByRole('tab', { name, exact: true });
   await page.keyboard.press('Control+3');
@@ -138,6 +142,12 @@ test('cleans up merged branches, leaving risky ones unticked, and undoes it', as
   const merged = dialog.getByRole('checkbox', { name: 'Delete old-idea' });
   await expect(merged).toBeChecked();
   await expect(dialog).toContainText('Merged into main');
+  // The sample's merged branch is ticked too; a branch whose remote is gone is not.
+  await expect(dialog.getByRole('checkbox', { name: 'Delete fix/typo-in-readme' })).toBeChecked();
+  await expect(
+    dialog.getByRole('checkbox', { name: 'Delete feature/old-radar' }),
+  ).not.toBeChecked();
+  await dialog.getByRole('checkbox', { name: 'Delete fix/typo-in-readme' }).uncheck();
   await dialog.getByRole('button', { name: 'Delete 1 branch' }).click();
   await expect(dialog).toBeHidden();
   const row = page.locator('.branch-row', { hasText: 'old-idea' });

@@ -64,6 +64,36 @@ test('added and changed images render while unsupported binary files stay readab
   );
   await expect(preview.locator('.image-difference')).toHaveText(/^Diff: \+1\.\d+ KB \(\+\d+%\)$/);
   await page.screenshot({ path: 'test-results/image-sizes.png' });
+  // The stacked views keep both images in one frame, scaled alike and top-left aligned.
+  const modes = preview.getByRole('group', { name: 'Compare images' });
+  await modes.getByRole('button', { name: 'Swipe', exact: true }).click();
+  const stack = preview.locator('.image-stack');
+  const frame = (await stack.boundingBox())!;
+  const [old, next] = await Promise.all(
+    ['Before', 'After'].map(async (label) =>
+      preview.getByRole('img', { name: `${label}: modified.png` }).boundingBox(),
+    ),
+  );
+  expect(next!.width).toBeCloseTo(frame.width - 2, 0);
+  expect(old!.width / next!.width).toBeCloseTo(96 / 128, 2);
+  expect(old!.x).toBe(next!.x);
+  const slider = preview.getByRole('slider', { name: /Swipe position/ });
+  await expect(slider).toHaveValue('50');
+  // Clicking the image moves the divider there.
+  await stack.click({ position: { x: frame.width / 4, y: frame.height / 2 } });
+  await expect(slider).toHaveValue(/^2[45](\.\d)?$/);
+  await expect(preview.locator('.image-stack-after')).toHaveCSS(
+    'clip-path',
+    /inset\(0(px)? 0(px)? 0(px)? 2[45]/,
+  );
+  await modes.getByRole('button', { name: 'Onion skin', exact: true }).click();
+  await preview.getByRole('slider', { name: 'Opacity of the new image' }).fill('20');
+  await expect(preview.locator('.image-stack-after')).toHaveCSS('opacity', '0.2');
+  await modes.getByRole('button', { name: 'Difference', exact: true }).click();
+  await expect(preview.locator('.image-stack-after')).toHaveCSS('mix-blend-mode', 'difference');
+  await page.screenshot({ path: 'test-results/image-difference.png' });
+  // The choice is remembered on this device for the next image.
+  expect(await page.evaluate(() => localStorage.getItem('gitkitten.imageMode'))).toBe('difference');
   await page.getByRole('button', { name: 'unknown.dat', exact: true }).click();
   await expect(page.getByText('Binary file — no text preview available.')).toBeVisible();
 });

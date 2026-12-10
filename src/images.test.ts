@@ -1,5 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import { dataUrlBytes, formatBytes, sizeDifference } from './images';
+import {
+  dataUrlBytes,
+  formatBytes,
+  rememberedImageMode,
+  rememberImageMode,
+  sizeDifference,
+} from './images';
 
 describe('image sizes', () => {
   it('measures the file inside a data URL', () => {
@@ -18,5 +24,20 @@ describe('image sizes', () => {
     expect(sizeDifference(2048, 1024)).toBe('−1 KB (−50%)');
     expect(sizeDifference(100_000, 100_001)).toBe('+1 B (<1%)');
     expect(sizeDifference(10, 10)).toBeNull();
+  });
+});
+
+describe('image comparison mode', () => {
+  it('remembers a known mode and falls back to 2-up', () => {
+    const store = new Map<string, string>();
+    globalThis.localStorage = {
+      getItem: (key: string) => store.get(key) ?? null,
+      setItem: (key: string, value: string) => void store.set(key, value),
+    } as Storage;
+    expect(rememberedImageMode()).toBe('two-up');
+    rememberImageMode('onion');
+    expect(rememberedImageMode()).toBe('onion');
+    store.set('gitkitten.imageMode', '<script>');
+    expect(rememberedImageMode()).toBe('two-up');
   });
 });

@@ -161,11 +161,7 @@ test('suggests co-authors when the field is clicked or typed in', async ({ page 
   const people = page.getByRole('listbox', { name: 'People' });
   await field.click();
   // From the history, then GitHub; never the user, and nobody twice.
-  await expect(people.getByRole('option')).toHaveText([
-    /^Tabby Reviewer/,
-    /^calico-ops/,
-    /Copilot/,
-  ]);
+  await expect(people.getByRole('option')).toHaveText([/^Tabby Reviewer/, /Calico Ops/, /Copilot/]);
   await page.waitForTimeout(300);
   await page.screenshot({ path: 'test-results/co-author-suggestions.png' });
   await people.getByRole('option', { name: /Tabby/ }).click();
@@ -186,7 +182,7 @@ test('suggests co-authors when the field is clicked or typed in', async ({ page 
   // Those already added are left out; Escape closes the list and Down opens it again.
   await field.press('End');
   await page.keyboard.press('ArrowDown');
-  await expect(people.getByRole('option')).toHaveText([/^calico-ops/]);
+  await expect(people.getByRole('option')).toHaveText([/^Calico Ops/]);
   await page.keyboard.press('Escape');
   await expect(people).toHaveCount(0);
   await page.keyboard.press('ArrowDown');

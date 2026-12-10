@@ -35,7 +35,8 @@ test('merge navigation cycles unresolved blocks, synchronizes panes and toggles 
       versions: { base, current, incoming },
     },
   });
-  await editor.getByRole('button', { name: 'Three-way view', exact: true }).click();
+  // Three-way is where the editor starts when Git has all three versions.
+  await expect(editor.getByRole('button', { name: 'Conflict choices', exact: true })).toBeVisible();
   await editor.getByRole('button', { name: 'Next unresolved', exact: true }).click();
   await expect(editor.getByRole('status')).toHaveText('Unresolved conflict 1 of 2');
   await expect
@@ -110,7 +111,10 @@ for (const theme of ['dark', 'light'] as const) {
         versions: { base, current, incoming },
       },
     });
-    await editor.getByRole('button', { name: 'Three-way view' }).click();
+    // Three-way is where the editor starts when Git has all three versions.
+    await expect(
+      editor.getByRole('button', { name: 'Conflict choices', exact: true }),
+    ).toBeVisible();
     for (const side of ['base', 'current', 'incoming']) {
       const pane = editor.getByRole('region', { name: `${side} version`, exact: true });
       await expect(pane.locator('.hljs-keyword').first()).toBeVisible();
@@ -181,7 +185,8 @@ test('merge highlights distinguish added, modified and removed lines without cha
       versions: { base, current, incoming: base },
     },
   });
-  await editor.getByRole('button', { name: 'Three-way view' }).click();
+  // Three-way is where the editor starts when Git has all three versions.
+  await expect(editor.getByRole('button', { name: 'Conflict choices', exact: true })).toBeVisible();
   const source = editor.getByRole('region', { name: 'current version', exact: true });
   await expect(source.locator('.source-line.merge-line-modified')).toHaveCount(1);
   await expect(source.locator('.source-line.merge-line-added')).toHaveCount(1);
@@ -296,4 +301,64 @@ test('a file deleted on one side is resolved by keeping or deleting it', async (
   expect(await mutations(page)).toEqual([
     { action: 'conflict_take', value: 'theirs', paths: ['src/Gate.tsx'] },
   ]);
+});
+
+test('explains the sides, orders both, edits one conflict and settles the rest', async ({
+  page,
+}) => {
+  const editor = await openConflict(page);
+  const guide = editor.getByRole('group', { name: 'Conflicts', exact: true });
+  await expect(guide).toContainText(
+    /Current is .+, your branch\. Incoming is the branch being merged in \(feature\/flight-board\)\./,
+  );
+  await guide.getByRole('button', { name: 'Next conflict' }).click();
+  await expect(guide).toContainText('Conflict 2 of 2');
+  await expect(editor.getByRole('group', { name: 'Conflict 2 of 2' })).toBeFocused();
+
+  // Both sides, then the other way round.
+  const first = editor.getByRole('group', { name: 'Conflict 1 of 2' });
+  await first.getByRole('button', { name: 'Use both' }).click();
+  await expect(first).toContainText('Result: current, then incoming');
+  await first.getByRole('button', { name: 'Put incoming first' }).click();
+  await expect(first).toContainText('Result: incoming, then current');
+
+  // One conflict written by hand, starting from both sides; markers keep it open.
+  const second = editor.getByRole('group', { name: 'Conflict 2 of 2' });
+  await second.getByRole('button', { name: 'Edit', exact: true }).click();
+  const own = second.getByRole('textbox', { name: 'Result: your own text' });
+  await expect(own).not.toHaveValue('');
+  await own.fill('=======\n');
+  await expect(second).toContainText('Remove the conflict markers');
+  await expect(editor).toContainText('1 of 2 conflicts resolved');
+  await own.fill("export const open = 'soon';\n");
+  await expect(editor).toContainText('2 of 2 conflicts resolved');
+
+  await editor.getByRole('button', { name: 'Save and mark resolved' }).click();
+  await expect(editor).toBeHidden();
+  const [saved] = await mutations(page);
+  expect(saved.value).toContain("export const open = 'soon';\n");
+  expect(saved.value.indexOf("'B1'")).toBeLessThan(saved.value.indexOf("'A1'"));
+});
+
+test('settles every open conflict with one side, keeping choices already made', async ({
+  page,
+}) => {
+  const editor = await openConflict(page);
+  await editor
+    .getByRole('group', { name: 'Conflict 1 of 2' })
+    .getByRole('button', { name: 'Use current' })
+    .click();
+  await editor.getByRole('button', { name: 'Incoming for the rest' }).click();
+  await expect(editor).toContainText('2 of 2 conflicts resolved');
+  await expect(
+    editor
+      .getByRole('group', { name: 'Conflict 1 of 2' })
+      .getByRole('button', { name: 'Use current' }),
+  ).toHaveAttribute('aria-pressed', 'true');
+  await expect(
+    editor
+      .getByRole('group', { name: 'Conflict 2 of 2' })
+      .getByRole('button', { name: 'Use incoming' }),
+  ).toHaveAttribute('aria-pressed', 'true');
+  await expect(editor.getByRole('button', { name: /Use whole current file/ })).toBeVisible();
 });

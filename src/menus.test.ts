@@ -1,7 +1,14 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { MenuItem } from './components/ContextMenu';
 import { demoCommits, demoSnapshot } from './demo';
-import { commitMenu, pickedMenu, refMenu, type MenuActions } from './menus';
+import {
+  commitMenu,
+  pickedMenu,
+  refMenu,
+  REWRITE_LIMIT,
+  rewriteBlocker,
+  type MenuActions,
+} from './menus';
 import type { Snapshot } from './types';
 
 const actions = (): MenuActions => ({
@@ -386,5 +393,24 @@ describe('adding changes to an earlier commit', () => {
     expect(labels(pinned)).not.toContain('Move pin down');
     const tag = demoSnapshot.references.find((item) => item.name.startsWith('refs/tags/'))!;
     expect(labels(menu([], tag))).not.toContain('Pin branch');
+  });
+});
+
+describe('rewriting commits', () => {
+  it('refuses more commits than Git can be handed at once', () => {
+    const base = demoCommits[0];
+    const history = Array.from({ length: REWRITE_LIMIT + 2 }, (_, n) => ({
+      ...base,
+      oid: n.toString(16).padStart(40, '0'),
+      parents: n ? [(n - 1).toString(16).padStart(40, '0')] : [],
+    })).reverse();
+    const snapshot: Snapshot = {
+      ...demoSnapshot,
+      files: [],
+      references: [{ ...demoSnapshot.references[0], current: true, oid: history[0].oid }],
+    };
+    // From the tip back, the limit itself is allowed and one more is not.
+    expect(rewriteBlocker(history[REWRITE_LIMIT - 1], snapshot, history)).toBe(false);
+    expect(rewriteBlocker(history[REWRITE_LIMIT], snapshot, history)).toMatch(/at most 500/);
   });
 });

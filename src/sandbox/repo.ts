@@ -19,7 +19,7 @@ import type {
   StaleBranches,
   StashDetails,
 } from '../types';
-import { lineCounts, lineOps, lines, merge3, patch, withoutHunks } from './diff';
+import { isBinaryContent, lineCounts, lineOps, lines, merge3, patch, withoutHunks } from './diff';
 import { isFiltering, passesFilter, type HistoryFilter } from '../historyFilter';
 
 export type Tree = Record<string, string>;
@@ -99,6 +99,28 @@ export class ObjectStore {
     const skip = exclude ? this.ancestors(exclude) : new Set<string>();
     return [...this.ancestors(tip)].filter((oid) => !skip.has(oid));
   }
+}
+
+const IMAGE_TYPES: Record<string, string> = {
+  png: 'image/png',
+  jpg: 'image/jpeg',
+  jpeg: 'image/jpeg',
+  gif: 'image/gif',
+  webp: 'image/webp',
+  bmp: 'image/bmp',
+  ico: 'image/x-icon',
+  svg: 'image/svg+xml',
+};
+/** The image type the desktop app previews for this file name, if any. */
+const imageType = (file: string) => IMAGE_TYPES[file.split('.').pop()?.toLowerCase() ?? ''];
+/** A stored file as an image the preview can show: binary files are data URLs already. */
+function imageUrl(content: string | null, type: string) {
+  if (content === null) return null;
+  if (isBinaryContent(content)) return content;
+  const bytes = new TextEncoder().encode(content);
+  let binary = '';
+  for (const byte of bytes) binary += String.fromCharCode(byte);
+  return `data:${type};base64,${btoa(binary)}`;
 }
 
 /** Merge two trees against a base, file by file. */
@@ -822,37 +844,50 @@ export class SandboxRepo {
     context = 3,
     ignoreWhitespace = false,
   ): Diff {
-    const preview = (file: string, before: string | null, after: string | null) =>
-      patch(file, before, after, context, ignoreWhitespace);
     const head = this.headTree();
-    const text = (() => {
+    const [before, after] = ((): [string | null, string | null] => {
       switch (source) {
         case 'untracked':
-          return this.worktree[file] ?? fail(`${file} no longer exists.`);
+          return [null, this.worktree[file] ?? fail(`${file} no longer exists.`)];
         case 'working':
-          return preview(file, head[file] ?? null, this.worktree[file] ?? null);
+          return [head[file] ?? null, this.worktree[file] ?? null];
         case 'staged':
-          return preview(file, head[file] ?? null, this.index[file] ?? null);
+          return [head[file] ?? null, this.index[file] ?? null];
         case 'unstaged':
-          return preview(file, this.index[file] ?? null, this.worktree[file] ?? null);
+          return [this.index[file] ?? null, this.worktree[file] ?? null];
         case 'compare': {
           // "<from>.." compares the working file.
           const [from, to] = (oid ?? '').split('..');
           if (!from || to === undefined) return fail('Choose what to compare.', 'invalid_request');
-          const before = this.store.get(from).tree;
-          const after = to ? this.store.get(to).tree : this.worktree;
-          return preview(file, before[file] ?? null, after[file] ?? null);
+          const old = this.store.get(from).tree;
+          const now = to ? this.store.get(to).tree : this.worktree;
+          return [old[file] ?? null, now[file] ?? null];
         }
         case 'stash':
         case 'commit': {
           const commit = this.store.get(oid ?? '');
           const parent = commit.parents[0] ? this.store.get(commit.parents[0]).tree : {};
-          return preview(file, parent[file] ?? null, commit.tree[file] ?? null);
+          return [parent[file] ?? null, commit.tree[file] ?? null];
         }
         default:
           return fail('Unknown diff source', 'invalid_request');
       }
     })();
+    // Like the desktop app: images by their extension, other binary files without text.
+    const kind = imageType(file);
+    if (kind)
+      return {
+        text: '',
+        binary: true,
+        truncated: false,
+        image: { before: imageUrl(before, kind), after: imageUrl(after, kind) },
+      };
+    if (isBinaryContent(before) || isBinaryContent(after))
+      return { text: 'Binary file — no text preview available.', binary: true, truncated: false };
+    const text =
+      source === 'untracked'
+        ? (after ?? '')
+        : patch(file, before, after, context, ignoreWhitespace);
     return { text, binary: false, truncated: false };
   }
 
