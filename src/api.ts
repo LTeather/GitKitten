@@ -38,6 +38,7 @@ import type {
 import type { OpenRequest } from './openRequests';
 import type { Alerts, StartedRun } from './alerts';
 import type { Inbox } from './inbox';
+import type { Security } from './security';
 import type { HistoryFilter } from './historyFilter';
 import type { CommentAction, Talk } from './comments';
 import type { ReleaseAction } from './releases';
@@ -201,6 +202,9 @@ export const api = {
   githubAlerts: () => invoke<Alerts>('github_alerts'),
   /** Pull requests and issues waiting for the account, read when the inbox opens. */
   githubInbox: () => invoke<Inbox>('github_inbox'),
+  /** A repository's open Dependabot and code scanning alerts. */
+  githubSecurity: (owner: string, repo: string) =>
+    invoke<Security>('github_security', { owner, repo }),
   /** Commits the base branch has that a pull request's head commit lacks. */
   githubBehind: (owner: string, repo: string, base: string, head: string) =>
     invoke<number>('github_behind', { owner, repo, base, head }),

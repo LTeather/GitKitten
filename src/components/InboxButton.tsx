@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useRef, useState, type KeyboardEvent } from 'react';
-import { Bell, CheckCheck, CircleDot, GitPullRequest } from 'lucide-react';
+import { Bell, CheckCheck, CircleDot, GitPullRequest, ShieldAlert } from 'lucide-react';
 import { api } from '../api';
 import {
+  inboxKey,
   inboxRows,
   loadInboxSeen,
   saveInboxSeen,
@@ -10,6 +11,7 @@ import {
   type Inbox,
   type InboxItem,
 } from '../inbox';
+import { mergeSecurityItems, securityInboxItems } from '../security';
 import { errorMessage } from '../types';
 import { DateText } from './DateText';
 import { RefreshIcon } from './Spinner';
@@ -18,9 +20,36 @@ import { RefreshIcon } from './Spinner';
 const STALE = 3 * 60_000;
 /** The first look waits for the app to settle after it starts. */
 const FIRST_LOOK = 8_000;
+/** Recent repositories whose security alerts are read, the open one first. */
+const SECURITY_PROJECTS = 5;
+
+/**
+ * Urgent security alerts in the most recent repositories that have a GitHub
+ * remote. One that cannot be read, or whose alerts are turned off, is skipped.
+ */
+async function securityItems(projects: string[]) {
+  const remotes = await Promise.all(
+    projects.slice(0, SECURITY_PROJECTS).map((path) => api.githubRemote(path).catch(() => null)),
+  );
+  const names = [
+    ...new Set(remotes.flatMap((remote) => (remote ? [`${remote.owner}/${remote.repo}`] : []))),
+  ];
+  const lists = await Promise.all(
+    names.map((name) => {
+      const [owner, repo] = name.split('/');
+      return api
+        .githubSecurity(owner, repo)
+        .then((security) => securityInboxItems(name, security))
+        .catch(() => []);
+    }),
+  );
+  return mergeSecurityItems(lists);
+}
 
 interface Props {
   login: string;
+  /** Recent repositories, newest first; their urgent security alerts are listed too. */
+  projects: string[];
   /** Show an item: in the app when its repository is here, otherwise on GitHub. */
   onOpen: (item: InboxItem) => void;
 }
@@ -30,7 +59,7 @@ interface Props {
  * GitHub is asked when the app starts, when the bell opens, and when the window
  * comes back after a while; never on a timer.
  */
-export function InboxButton({ login, onOpen }: Props) {
+export function InboxButton({ login, projects, onOpen }: Props) {
   const [open, setOpen] = useState(false);
   const [inbox, setInbox] = useState<Inbox | null>(null);
   const [loading, setLoading] = useState(false);
@@ -50,15 +79,16 @@ export function InboxButton({ login, onOpen }: Props) {
   const list = useRef<HTMLDivElement>(null);
   const looked = useRef(0);
   const request = useRef(0);
+  const recent = useRef(projects);
+  recent.current = projects;
 
   const look = useCallback(() => {
     const current = ++request.current;
     looked.current = Date.now();
     setLoading(true);
     setError('');
-    void api
-      .githubInbox()
-      .then((found) => current === request.current && setInbox(found))
+    void Promise.all([api.githubInbox(), securityItems(recent.current)])
+      .then(([found, security]) => current === request.current && setInbox({ ...found, security }))
       .catch((error) => current === request.current && setError(errorMessage(error)))
       .finally(() => current === request.current && setLoading(false));
   }, []);
@@ -168,7 +198,7 @@ export function InboxButton({ login, onOpen }: Props) {
               <h3>{section.title}</h3>
               {section.items.map((item) => (
                 <button
-                  key={`${item.repo}#${item.number}`}
+                  key={inboxKey(item)}
                   className="inbox-item"
                   onClick={() => {
                     markRead([item]);
@@ -176,7 +206,13 @@ export function InboxButton({ login, onOpen }: Props) {
                     onOpen(item);
                   }}
                 >
-                  {item.pull ? (
+                  {item.alert ? (
+                    <ShieldAlert
+                      size={14}
+                      className={`state-icon severity-${item.alert.severity}`}
+                      aria-hidden="true"
+                    />
+                  ) : item.pull ? (
                     <GitPullRequest size={14} className="state-icon open" aria-hidden="true" />
                   ) : (
                     <CircleDot size={14} className="state-icon open" aria-hidden="true" />
@@ -184,7 +220,11 @@ export function InboxButton({ login, onOpen }: Props) {
                   <span className="inbox-text">
                     <span className="inbox-title">{item.title}</span>
                     <small>
-                      {item.repo}#{item.number}
+                      {item.alert
+                        ? `${item.repo} · ${item.alert.severity} · ${
+                            item.alert.source === 'dependabot' ? 'Dependabot' : 'Code scanning'
+                          }`
+                        : `${item.repo}#${item.number}`}
                       {item.author ? ` · ${item.author}` : ''}
                       {item.updated && (
                         <>
@@ -194,7 +234,7 @@ export function InboxButton({ login, onOpen }: Props) {
                       )}
                     </small>
                   </span>
-                  {seen[`${item.repo}#${item.number}`] !== item.updated && (
+                  {seen[inboxKey(item)] !== item.updated && (
                     <span className="inbox-new" aria-label="Unread" />
                   )}
                 </button>

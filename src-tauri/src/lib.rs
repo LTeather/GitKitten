@@ -860,6 +860,15 @@ async fn github_alerts(state: State<'_, AppState>) -> Result<github::Alerts> {
 async fn github_inbox(state: State<'_, AppState>) -> Result<github::Inbox> {
     state.github.inbox().await
 }
+/// A repository's open Dependabot and code scanning alerts. Only reads.
+#[tauri::command]
+async fn github_security(
+    state: State<'_, AppState>,
+    owner: String,
+    repo: String,
+) -> Result<github::Security> {
+    state.github.security(&owner, &repo).await
+}
 /// How many commits a pull request's base branch has that its head lacks.
 #[tauri::command]
 async fn github_behind(
@@ -1226,6 +1235,7 @@ pub fn run() {
             github_search_pulls,
             github_alerts,
             github_inbox,
+            github_security,
             github_behind,
             github_started_runs,
             notify,

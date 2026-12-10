@@ -299,3 +299,19 @@ describe('sandbox releases', () => {
     expect(() => write({ action: 'delete_draft', id })).toThrow(/published/);
   });
 });
+
+describe('sandbox security alerts', () => {
+  it('lists the sample alerts and reports turned-off kinds elsewhere', () => {
+    const { github } = open();
+    const found = github.security(owner, name);
+    expect(found.dependabot.alerts.map((alert) => alert.severity)).toEqual(['critical', 'medium']);
+    expect(found.code_scanning.alerts[0]).toMatchObject({ line: 14, severity: 'high' });
+    // Answers are copies: changing one leaves the sample alone.
+    found.dependabot.alerts.length = 0;
+    expect(github.security(owner, name).dependabot.alerts).toHaveLength(2);
+    const tools = github.security('kitten', 'runway-tools');
+    expect(tools.dependabot.unavailable).toMatch(/disabled/);
+    expect(tools.code_scanning.alerts).toEqual([]);
+    expect(() => github.security('kitten', 'missing')).toThrow(/Not Found/);
+  });
+});

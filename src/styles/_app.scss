@@ -2045,13 +2045,14 @@ mark {
 .github-panel {
   overflow-x: clip;
 }
-/* Four tabs and Refresh fit the sidebar's default width. */
+/* Five tabs and Refresh fit the sidebar's default width. */
 .github-panel .tab-bar {
   flex-wrap: wrap;
-  gap: 2px;
+  gap: 1px;
+  padding-inline: 6px;
 }
 .github-panel .tab-bar button {
-  padding-inline: 7px;
+  padding-inline: 5px;
   white-space: nowrap;
 }
 .github-card {
@@ -7663,9 +7664,8 @@ button.blame-commit:hover {
 .alert-detail {
   display: flex;
   flex-direction: column;
-  gap: 10px;
-  margin-top: 10px;
-  padding-top: 10px;
+  gap: 12px;
+  padding: 12px 14px 14px;
   font-size: 12px;
 }
 .alert-detail dl {
@@ -7739,6 +7739,9 @@ button.blame-commit:hover {
   font-weight: 400;
   color: var(--tone-8592a7);
 }
+.insights-weeks {
+  margin-left: auto;
+}
 .insights-bars {
   display: flex;
   align-items: stretch;
@@ -7787,18 +7790,18 @@ button.blame-commit:hover {
   display: flex;
   align-items: center;
   justify-content: center;
-  aspect-ratio: 1;
+  height: 18px;
   border-radius: 4px;
   background: var(--hover-05);
 }
 .insights-cell > span {
-  width: 100%;
-  height: 100%;
+  width: 14px;
+  height: 14px;
   border-radius: 50%;
   background: var(--accent);
 }
 .insights-hour-axis .insights-cell {
-  aspect-ratio: auto;
+  height: auto;
   justify-content: flex-start;
   overflow: visible;
   background: none;

@@ -77,6 +77,7 @@ The benchmark generates a disposable temporary repository without network access
 | `src/historyIndex.ts`                                                | Cached graph refs, search matches and viewport preparation        |
 | `src/historyFilter.ts`, `src/components/HistoryFilters.tsx`          | Author and date filters for loaded and full-history search        |
 | `src/hiddenRefs.ts`                                                  | Branches hidden from the graph on this device                     |
+| `src/insights.ts`, `src/components/InsightsDialog.tsx`               | Commit activity and contributors over the loaded history          |
 | `src/diffFind.ts`, `src/codeDisplay.ts`                              | Find in diff, change stepping, diff text size and wrapping        |
 | `src/visits.ts`, `src/hooks/useVisits.ts`                            | Back and forward through viewed commits and files                 |
 | `src/syntax.ts`, `scripts/file-icons.mjs`                            | Safe syntax tokens and bundled Material file icons                |
@@ -143,6 +144,7 @@ The benchmark generates a disposable temporary repository without network access
 | `src/hooks/useNow.ts`                                                                     | A clock that ticks only while something is running                |
 | `src/workflowInputs.ts`, `src/components/RunWorkflow.tsx`                                 | Starting workflows with `workflow_dispatch` inputs                |
 | `src/releases.ts`, `src/components/ReleasesPanel.tsx`, `src-tauri/src/github/releases.rs` | GitHub releases and their tags                                    |
+| `src/security.ts`, `src/components/SecurityPanel.tsx`, `src-tauri/src/github/security.rs` | Read-only Dependabot and code scanning alerts                     |
 | `src/components/ToggleList.tsx`, `src/hooks/useRepositoryNames.ts`                        | Reviewer, label and assignee editing                              |
 | `src/suggest.ts`, `src/components/SuggestField.tsx`                                       | Issue and people suggestions in message fields                    |
 | `src/components/ItemCard.tsx`, `src/components/LabelChips.tsx`                            | Shared cards and label colours of the GitHub lists                |

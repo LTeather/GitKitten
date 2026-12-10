@@ -10,11 +10,19 @@ export interface InboxItem {
   /** When it last changed (ISO 8601). */
   updated: string;
   author: string | null;
+  /** A security alert rather than an issue or pull request. */
+  alert?: {
+    source: 'dependabot' | 'code_scanning';
+    severity: 'critical' | 'high' | 'medium' | 'low';
+    url: string;
+  };
 }
 export interface Inbox {
   reviews: InboxItem[];
   failing: InboxItem[];
   changes: InboxItem[];
+  /** Urgent alerts in recent repositories, read beside GitHub's searches. */
+  security?: InboxItem[];
   mentions: InboxItem[];
   assigned: InboxItem[];
 }
@@ -25,11 +33,15 @@ export const inboxSections: { kind: InboxKind; title: string }[] = [
   { kind: 'reviews', title: 'Waiting for your review' },
   { kind: 'failing', title: 'Your pull requests with failing checks' },
   { kind: 'changes', title: 'Changes requested on your pull requests' },
+  { kind: 'security', title: 'Security alerts in your repositories' },
   { kind: 'mentions', title: 'Mentioning you' },
   { kind: 'assigned', title: 'Assigned to you' },
 ];
 
-const key = (item: InboxItem) => `${item.repo}#${item.number}`;
+/** An item's identity; alerts have their own numbers, apart from issues'. */
+export const inboxKey = (item: InboxItem) =>
+  item.alert ? `${item.repo}!${item.alert.source}-${item.number}` : `${item.repo}#${item.number}`;
+const key = inboxKey;
 
 /**
  * Each item once, in the first section it belongs to: a pull request that needs
@@ -41,7 +53,7 @@ export function inboxRows(inbox: Inbox) {
     .map(({ kind, title }) => ({
       kind,
       title,
-      items: inbox[kind].filter((item) => {
+      items: (inbox[kind] ?? []).filter((item) => {
         if (seen.has(key(item))) return false;
         seen.add(key(item));
         return true;

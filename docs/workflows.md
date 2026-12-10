@@ -74,6 +74,7 @@ The bell collects, across all your repositories:
 
 - pull requests waiting for your review;
 - your pull requests with failing checks or requested changes;
+- critical and high security alerts in your five most recent repositories;
 - issues and pull requests that mention you or are assigned to you.
 
 Each item appears once, in its most pressing group. A dot marks unread items; opening
@@ -248,13 +249,24 @@ Author nodes show avatars or initials. Older commits load as you scroll.
 
 ### Search and filter history
 
-- **Find a commit** (**Ctrl+F** with no diff open) highlights matches in loaded history.
-- **Search all history** finds older commits by message, author or ID.
-- **Search changes** finds commits that added or removed some text (`git log -S`).
+- **Find a commit** (**Ctrl+F** with no diff open) marks matches in loaded history.
+  **Enter** and **Shift+Enter**, or the arrows beside the count, go to the next and
+  previous match; **Esc** clears the search.
+- **Search all history** finds older commits by message, author or ID. Results marked
+  **older** are not loaded yet; choosing one shows history from that commit.
+- **Search file changes** finds commits that added or removed some text (`git log -S`).
 - The **filter** button beside the search box shows **Author** and **Date** filters.
   Commits that do not match are dimmed, and **Search all history** applies the same
   filters. **Clear filters** removes them; they also reset when you open another
   repository.
+
+### Repository insights
+
+**Repository insights…** (in the **Repository** tab, the command palette or the macOS
+**Repository** menu) summarises the commits loaded in History: commits per week for up
+to a year, the weekdays and hours people commit at (in your time zone), and the
+contributors, matched by email. Merge commits are not counted. **Load older commits**
+reads more history, which the graph then shows too.
 
 ### Commit details
 
@@ -543,6 +555,15 @@ The **Releases** tab lists releases with their notes and files.
   there are none, up to 300 commits since then.
 - Save a draft to finish later. Only drafts can be deleted here, and files are added on
   GitHub.
+
+### Security
+
+The **Security** tab lists the repository's open Dependabot and code scanning alerts,
+most severe first, with counts by severity. Open one to see the package and the version
+that fixes it, or the rule and the line it found. Dismissing or fixing an alert happens
+on GitHub or in the code; **Open on GitHub** goes there. When either kind is turned off,
+not set up or hidden from your account, the tab says so instead. Only the first 100
+alerts of each kind are listed.
 
 ### Actions
 

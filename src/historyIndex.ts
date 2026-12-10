@@ -22,6 +22,40 @@ export function matchingCommits(commits: Commit[], query: string) {
       : [],
   );
 }
+/** Highlights in one line of text at most; the rest of it stays plain. */
+export const HIGHLIGHT_LIMIT = 20;
+/**
+ * Text split around each case-insensitive, literal occurrence of `query`, as
+ * the history search matches it, so the matched parts can be marked.
+ */
+export function highlightParts(text: string, query: string) {
+  const parts: { text: string; match: boolean }[] = [];
+  const needle = query.toLowerCase();
+  const haystack = text.toLowerCase();
+  let from = 0;
+  let marked = 0;
+  // Lower-casing can change a string's length; then the plain text is safer.
+  let found = needle && haystack.length === text.length ? haystack.indexOf(needle) : -1;
+  while (found >= 0 && marked < HIGHLIGHT_LIMIT) {
+    if (found > from) parts.push({ text: text.slice(from, found), match: false });
+    parts.push({ text: text.slice(found, found + needle.length), match: true });
+    marked++;
+    from = found + needle.length;
+    found = haystack.indexOf(needle, from);
+  }
+  if (from < text.length || !parts.length) parts.push({ text: text.slice(from), match: false });
+  return parts;
+}
+/**
+ * The index of the next item to visit after `current` (or before it, with
+ * `by` -1) among sorted `indexes`, going round at either end.
+ */
+export function stepIndex(indexes: number[], current: number, by: 1 | -1) {
+  if (!indexes.length) return -1;
+  if (by > 0) return indexes.find((index) => index > current) ?? indexes[0];
+  for (let at = indexes.length - 1; at >= 0; at--) if (indexes[at] < current) return indexes[at];
+  return indexes[indexes.length - 1];
+}
 export function graphLanes(rows: GraphRow[]) {
   return rows.reduce(
     (max, row) => Math.max(max, row.before.length, row.after.length, row.lane + 1),

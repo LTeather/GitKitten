@@ -238,8 +238,8 @@ test('reviews and squash-merges a pull request, then fetches it', async ({ page 
 test('search preserves topology and keyboard selection', async ({ page }) => {
   await openSample(page);
   await page.getByRole('textbox', { name: 'Find a commit' }).fill('runway');
-  await expect(page.getByText('1 matches in loaded history.')).toBeVisible();
-  await page.getByRole('button', { name: 'Jump to first' }).click();
+  await expect(page.locator('.search-count')).toHaveText(/^1 match in \d+ loaded commits$/);
+  await page.getByRole('textbox', { name: 'Find a commit' }).press('Enter');
   await expect(page.getByRole('heading', { name: 'Tune runway spacing' })).toBeVisible();
   await page.getByLabel('Commit history', { exact: true }).focus();
   await page.keyboard.press('ArrowDown');

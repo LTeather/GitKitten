@@ -21,6 +21,8 @@ import {
   LifeBuoy,
   Github,
   Trash2,
+  ShieldAlert,
+  ChartColumn,
 } from 'lucide-react';
 import type { GitHubTab } from './GitHubPanel';
 import { useState, type MouseEvent, type ReactNode } from 'react';
@@ -44,6 +46,8 @@ interface Props {
   onApplyPatch?: () => void;
   /** Find commits no branch has any more, as after a reset. */
   onRecover?: () => void;
+  /** Commit activity and contributors over the loaded history. */
+  onInsights?: () => void;
   /** Choose merged and abandoned local branches to delete. */
   onCleanup?: () => void;
 }
@@ -115,6 +119,7 @@ export function Sidebar({
   onLinked,
   onApplyPatch,
   onRecover,
+  onInsights,
   onCleanup,
 }: Props) {
   const pins = usePins().branches[snapshot.root] ?? [];
@@ -209,6 +214,11 @@ export function Sidebar({
         View releases
         <Github size={13} className="muted" />
       </button>
+      <button className="nav-item" onClick={() => onGitHub('security')}>
+        <ShieldAlert size={16} />
+        View security alerts
+        <Github size={13} className="muted" />
+      </button>
       {onLinked && (
         <button className="nav-item" onClick={onLinked}>
           <FolderTree size={16} />
@@ -225,6 +235,12 @@ export function Sidebar({
         <button className="nav-item" onClick={onRecover}>
           <LifeBuoy size={16} />
           Recover lost commits…
+        </button>
+      )}
+      {onInsights && (
+        <button className="nav-item" onClick={onInsights}>
+          <ChartColumn size={16} />
+          Repository insights…
         </button>
       )}
       <Section

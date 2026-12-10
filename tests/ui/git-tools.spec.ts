@@ -84,7 +84,7 @@ test('undoes deleting a tag from the history toolbar', async ({ page }) => {
 test('searches for commits that changed some text', async ({ page }) => {
   await openSample(page);
   await page.getByRole('textbox', { name: 'Find a commit' }).fill('StatusBadge');
-  await page.getByRole('button', { name: 'Search changes' }).click();
+  await page.getByRole('button', { name: 'Search file changes' }).click();
   const results = page.getByRole('list', { name: 'Commits that changed this text' });
   await expect(results).toContainText('Add a flight status badge');
 });

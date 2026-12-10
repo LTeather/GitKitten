@@ -41,6 +41,7 @@ const VIEW: &[Item] = &[
     ("issues", "Issues", "Cmd+5"),
     ("actions", "Actions", "Cmd+6"),
     ("releases", "Releases", "Cmd+7"),
+    ("security", "Security Alerts", ""),
     LINE,
     ("activity", "Activity Log", ""),
     ("refresh", "Refresh", "Cmd+R"),
@@ -63,6 +64,7 @@ const REPOSITORY: &[Item] = &[
     LINE,
     ("undo", "Undo Last Operation…", ""),
     ("remotes", "Manage Remotes…", ""),
+    ("insights", "Repository Insights…", ""),
 ];
 const BRANCH: &[Item] = &[
     ("new_branch", "New Branch…", "Cmd+Shift+N"),

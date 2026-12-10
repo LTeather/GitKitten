@@ -38,6 +38,14 @@ export const paletteActions: Partial<Record<MenuAction, PaletteAction>> = {
   issues: { label: 'Show issues', shortcut: 'issues', words: 'github' },
   actions: { label: 'Show workflow runs', shortcut: 'actions', words: 'github actions ci' },
   releases: { label: 'Show releases', shortcut: 'releases', words: 'github tag version notes' },
+  security: {
+    label: 'Show security alerts',
+    words: 'github dependabot code scanning vulnerabilities codeql',
+  },
+  insights: {
+    label: 'Repository insights…',
+    words: 'activity contributors statistics stats chart authors commits',
+  },
   back: { label: 'Back', shortcut: 'back', words: 'previous commit file last' },
   forward: { label: 'Forward', shortcut: 'forward', words: 'next commit file' },
   find: { label: 'Find in diff or history', shortcut: 'find', words: 'search' },

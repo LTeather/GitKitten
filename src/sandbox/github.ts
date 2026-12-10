@@ -23,6 +23,7 @@ import {
   type Talk,
 } from '../comments';
 import { validTag, type Release, type ReleaseAction } from '../releases';
+import type { Security } from '../security';
 import type {
   IssueFilter,
   IssueAction,
@@ -113,6 +114,8 @@ export interface ServerRepo extends RemoteServer {
   resolved?: Map<number, string>;
   /** CI results by commit, as check runs and statuses would report them. */
   checks?: Map<string, Check[]>;
+  /** Open security alerts; without them, both kinds are turned off. */
+  security?: Security;
 }
 
 const rejected = (message: string, status: number, code = 'github_request') =>
@@ -870,6 +873,25 @@ export class GitHubServer {
       reviews: open.filter(({ pull }) => pull.reviewers?.includes(login)).map((x) => x.alert),
       failing: open.filter(({ pull, failed }) => pull.user === login && failed).map((x) => x.alert),
     };
+  }
+
+  /** Open security alerts, or why each kind is unavailable, as GitHub reports them. */
+  security(owner: string, name: string): Security {
+    const repo = this.repo(owner, name);
+    return structuredClone(
+      repo.security ?? {
+        dependabot: {
+          alerts: [],
+          unavailable: 'Dependabot alerts are disabled for this repository.',
+          complete: true,
+        },
+        code_scanning: {
+          alerts: [],
+          unavailable: 'Not set up, or this account cannot see these alerts.',
+          complete: true,
+        },
+      },
+    );
   }
 
   /** The bell's lists, from the same sample pull requests and issues. */

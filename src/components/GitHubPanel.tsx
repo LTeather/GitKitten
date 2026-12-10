@@ -30,6 +30,7 @@ import { headBranch, PullRequestCreate, remoteBranches } from './PullRequestCrea
 import { ChecksBadge } from './ChecksBadge';
 import { PullRequestDetail, type FinishPull } from './PullRequestDetail';
 import { ReleasesPanel } from './ReleasesPanel';
+import { SecurityPanel } from './SecurityPanel';
 
 const pullIcons = {
   Open: GitPullRequest,
@@ -49,7 +50,7 @@ function PullIcon({ pr }: { pr: PullRequest }) {
   );
 }
 
-export type GitHubTab = 'pulls' | 'issues' | 'actions' | 'releases';
+export type GitHubTab = 'pulls' | 'issues' | 'actions' | 'releases' | 'security';
 interface Props {
   path: string;
   /** The open repository, used to create pull requests from its current branch. */
@@ -261,6 +262,12 @@ export function GitHubPanel({
           Releases
         </button>
         <button
+          className={tab === 'security' ? 'active' : ''}
+          onClick={() => changeTab('security')}
+        >
+          Security
+        </button>
+        <button
           data-tooltip="Refresh GitHub"
           aria-label="Refresh GitHub"
           onClick={() => reloadList()}
@@ -301,6 +308,15 @@ export function GitHubPanel({
           onLoading={setListLoading}
           branches={snapshot ? remoteBranches(snapshot, remote) : []}
           branch={snapshot ? headBranch(snapshot, remote) : null}
+          onError={onError}
+          onSettings={onSettings}
+        />
+      ) : tab === 'security' ? (
+        <SecurityPanel
+          key={`${remote.owner}/${remote.repo}`}
+          remote={remote}
+          generation={generation}
+          onLoading={setListLoading}
           onError={onError}
           onSettings={onSettings}
         />

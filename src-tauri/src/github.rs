@@ -6,8 +6,10 @@ use std::sync::{Mutex, RwLock};
 
 mod comments;
 mod releases;
+mod security;
 pub use comments::{CommentAction, Talk};
 pub use releases::ReleaseAction;
+pub use security::Security;
 
 const DEFAULT_TOKEN_SERVICE: &str = "dev.gitkitten.desktop";
 pub const DEFAULT_HOST: &str = "github.com";

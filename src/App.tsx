@@ -4,11 +4,18 @@ import { StashDialog } from './components/StashDialog';
 import { Modal } from './components/Modal';
 import { KeyboardShortcuts } from './components/KeyboardShortcuts';
 import { availableActions, runAction, useMenuActions, useMenuEvents } from './appMenu';
-import { isTyping, matchesShortcut, shortcutsBlocked, type shortcuts } from './shortcuts';
+import {
+  isTyping,
+  matchesShortcut,
+  shortcutKeys,
+  shortcutsBlocked,
+  type shortcuts,
+} from './shortcuts';
 import { paletteActions, type PaletteItem } from './palette';
 import { CommandPalette } from './components/CommandPalette';
 import { CleanupDialog } from './components/CleanupDialog';
 import { RecoverDialog } from './components/RecoverDialog';
+import { InsightsDialog } from './components/InsightsDialog';
 import { FolderDrop } from './components/FolderDrop';
 import { CodeDisplayContext, codeDisplay } from './codeDisplay';
 import {
@@ -248,6 +255,8 @@ export default function App() {
     [file?.file.path, file?.source, file?.oid, repo.path],
   );
   const [query, setQuery] = useState('');
+  // Enter and Shift+Enter in the history search step between matches.
+  const [findStep, setFindStep] = useState<{ by: 1 | -1 } | null>(null);
   const [filtersShown, setFiltersShown] = useState(false);
   const [filterChoice, setFilterChoice] = useState<FilterChoice>(NO_CHOICE);
   const historyFilter = useMemo<HistoryFilter>(
@@ -313,6 +322,7 @@ export default function App() {
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [cleaning, setCleaning] = useState(false);
   const [recovering, setRecovering] = useState(false);
+  const [insightsOpen, setInsightsOpen] = useState(false);
   // A listed repository whose folder could not be found.
   const [missing, setMissing] = useState<string | null>(null);
   const pins = usePins();
@@ -710,20 +720,28 @@ export default function App() {
     toast.info(`Interface size ${zoom}%`);
   }
   const openInboxItem = (item: InboxItem) =>
-    void openOnGitHub(item.repo, item.pull ? { pull: item.number } : { issue: item.number });
+    void openOnGitHub(
+      item.repo,
+      item.alert
+        ? { security: item.alert.url }
+        : item.pull
+          ? { pull: item.number }
+          : { issue: item.number },
+    );
   /**
    * Show a pull request, issue or workflow run of `owner/name` in its repository when
    * it is one of the recent ones, otherwise on GitHub.
    */
   async function openOnGitHub(
     name: string,
-    place: { pull?: number; issue?: number; run?: number },
+    place: { pull?: number; issue?: number; run?: number; security?: string },
   ) {
     const [owner, repoName] = name.split('/');
     const projects = [repo.path, ...environment.settings.recentRepositories].filter(Boolean);
     const path = await findClone(projects, owner, repoName);
     if (!path) {
       const host = environment.settings.githubHost || 'github.com';
+      if (place.security) return attempt(api.openUrl(place.security));
       const page = place.pull
         ? `pull/${place.pull}`
         : place.issue
@@ -737,7 +755,11 @@ export default function App() {
     setSelected(null);
     setPullRequestForm(0);
     setGithubTab(
-      place.issue ? { tab: 'issues', issue: place.issue } : { tab: 'actions', run: place.run },
+      place.security
+        ? { tab: 'security' }
+        : place.issue
+          ? { tab: 'issues', issue: place.issue }
+          : { tab: 'actions', run: place.run },
     );
     setSidebarTab('changes');
     setGithubVisible(true);
@@ -1427,6 +1449,7 @@ export default function App() {
     zoom_reset: () => zoomBy(0),
     cleanup_branches: cleanUpBranches,
     recover_commits: recoverCommits,
+    insights: !!snapshot && (() => setInsightsOpen(true)),
     settings: () => setDialog({ kind: 'settings' }),
     new_repository: initializeRepository,
     open: chooseRepository,
@@ -1446,6 +1469,7 @@ export default function App() {
       issues: () => showGitHub('issues'),
       actions: () => showGitHub('actions'),
       releases: () => showGitHub('releases'),
+      security: () => showGitHub('security'),
       refresh: idle && (() => void repo.refresh()),
       undo: idle && !!snapshot.undo && !snapshot.operation && undoLastOperation,
       rename_branch:
@@ -1660,7 +1684,13 @@ export default function App() {
           <Keyboard size={18} />
         </button>
       )}
-      {auth.account && <InboxButton login={auth.account.login} onOpen={openInboxItem} />}
+      {auth.account && (
+        <InboxButton
+          login={auth.account.login}
+          projects={[repo.path, ...environment.settings.recentRepositories].filter(Boolean)}
+          onOpen={openInboxItem}
+        />
+      )}
       {auth.account ? (
         <AccountMenu
           account={auth.account}
@@ -1844,6 +1874,7 @@ export default function App() {
                         onApplyPatch={() => setPatching(true)}
                         onCleanup={() => setCleaning(true)}
                         onRecover={() => setRecovering(true)}
+                        onInsights={() => setInsightsOpen(true)}
                       />
                     </div>
                     <div
@@ -2059,10 +2090,39 @@ export default function App() {
                               id="history-search"
                               value={query}
                               onChange={(event) => setQuery(event.target.value)}
+                              onKeyDown={(event) => {
+                                if (event.key === 'Enter' && query) {
+                                  event.preventDefault();
+                                  setFindStep({ by: event.shiftKey ? -1 : 1 });
+                                } else if (event.key === 'Escape') {
+                                  event.preventDefault();
+                                  if (query) setQuery('');
+                                  else event.currentTarget.blur();
+                                }
+                              }}
                               placeholder="Find a commit…"
                               aria-label="Find a commit"
+                              aria-describedby="history-search-help"
                             />
-                            <kbd>⌘ F</kbd>
+                            <span id="history-search-help" hidden>
+                              Enter goes to the next match, Shift+Enter to the previous one, and
+                              Escape clears the search.
+                            </span>
+                            {query ? (
+                              <button
+                                className="search-clear"
+                                aria-label="Clear search"
+                                data-tooltip="Clear · Esc"
+                                onClick={() => {
+                                  setQuery('');
+                                  document.getElementById('history-search')?.focus();
+                                }}
+                              >
+                                <X size={13} />
+                              </button>
+                            ) : (
+                              <kbd>{shortcutKeys('find').join(' ')}</kbd>
+                            )}
                           </div>
                           <button
                             className={`history-filter-toggle${filtered ? ' active' : ''}`}
@@ -2153,6 +2213,7 @@ export default function App() {
                           }}
                           loading={repo.loading}
                           query={query}
+                          step={findStep}
                           onCommitMenu={(commit, event) => {
                             if (picked.length > 1 && picked.includes(commit.oid)) {
                               // History lists newest first; picks apply oldest first.
@@ -2561,6 +2622,20 @@ export default function App() {
               onClose={closeDialog}
               onSubmit={submitDialog}
               onValue={setDialogValue}
+            />
+          )}
+          {insightsOpen && snapshot && (
+            <InsightsDialog
+              commits={repo.commits}
+              scope={
+                repo.historyFile
+                  ? displayPath(repo.historyFile)
+                  : repo.reference.replace(/^refs\/(heads|remotes|tags)\//, '')
+              }
+              hasMore={repo.hasMore}
+              loading={repo.loading}
+              onLoadMore={repo.loadMore}
+              onClose={() => setInsightsOpen(false)}
             />
           )}
           {recovering && snapshot && (

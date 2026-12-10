@@ -3,12 +3,15 @@ import { demoCommits, demoSnapshot } from './demo';
 import {
   arrivedCommits,
   graphLanes,
+  HIGHLIGHT_LIMIT,
+  highlightParts,
   indexReferences,
   matchingCommits,
   rewrittenCommits,
   sameDiff,
   sameHistory,
   sameSnapshot,
+  stepIndex,
 } from './historyIndex';
 import { layoutGraph } from './graph';
 it('indexes references and literal matches while preserving immutable history on refresh', () => {
@@ -59,4 +62,29 @@ it('tells rewritten commits from new ones', () => {
   // Rebasing keeps each commit's author and time, wherever it lands.
   const rebased = { ...second, oid: 'b'.repeat(40), parents: [first.oid] };
   expect(rewritten([second, third], [rebased, first, third])).toEqual([rebased.oid]);
+});
+
+it('marks each literal, case-insensitive match of the search in a subject', () => {
+  const marked = (text: string, query: string) =>
+    highlightParts(text, query)
+      .map((part) => (part.match ? `[${part.text}]` : part.text))
+      .join('');
+  expect(marked('Add the Board, then board.', 'board')).toBe('Add the [Board], then [board].');
+  expect(marked('a.b*c', '.b*')).toBe('a[.b*]c');
+  expect(marked('Nothing here', 'xyz')).toBe('Nothing here');
+  expect(marked('Anything', '')).toBe('Anything');
+  expect(highlightParts('', 'x')).toEqual([{ text: '', match: false }]);
+  const many = highlightParts('a'.repeat(100), 'a');
+  expect(many.filter((part) => part.match)).toHaveLength(HIGHLIGHT_LIMIT);
+  expect(many.map((part) => part.text).join('')).toBe('a'.repeat(100));
+});
+
+it('steps to the next or previous match, going round at the ends', () => {
+  expect(stepIndex([2, 5, 9], -1, 1)).toBe(2);
+  expect(stepIndex([2, 5, 9], 5, 1)).toBe(9);
+  expect(stepIndex([2, 5, 9], 9, 1)).toBe(2);
+  expect(stepIndex([2, 5, 9], 5, -1)).toBe(2);
+  expect(stepIndex([2, 5, 9], 2, -1)).toBe(9);
+  expect(stepIndex([2, 5, 9], 7, -1)).toBe(5);
+  expect(stepIndex([], 3, 1)).toBe(-1);
 });

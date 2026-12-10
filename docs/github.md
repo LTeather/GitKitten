@@ -113,6 +113,15 @@ reactions and the review threads with one fixed query, and `github_release` writ
 assignable people, so those pickers are not an exhaustive list for very large
 repositories. Issue text and label search terms remain literal in the backend.
 
+`github_security` only reads: one page of 100 open Dependabot alerts and one of code
+scanning alerts, through `src-tauri/src/github/security.rs`, which accepts only a
+validated owner and repository. A 403 or 404 that is not a rate limit becomes that kind's
+`unavailable` reason rather than an error, since GitHub answers so when alerts are turned
+off, code scanning never ran or the account may not see them. The OAuth `repo` scope
+includes `security_events`, so no new permission is asked for. The inbox reads alerts
+only when it reads GitHub's searches, for at most five recent repositories, and lists
+only critical and high ones; a repository whose alerts cannot be read is skipped.
+
 `useAlerts.ts` starts checking after 15 seconds and polls review requests/failed
 checks every minute. Workflow tracking covers at most ten recent projects, checks
 active runs every 15 seconds, checks other projects every five minutes and schedules

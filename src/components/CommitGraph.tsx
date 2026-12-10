@@ -1,5 +1,6 @@
 import { commitDrop, startDrag } from '../dragging';
 import {
+  Fragment,
   memo,
   useEffect,
   useMemo,
@@ -10,7 +11,18 @@ import {
 } from 'react';
 import { useStableCallback } from '../hooks/useStableCallback';
 import { useGraphMotion } from '../hooks/useGraphMotion';
-import { ArrowUp, Cloud, GitBranch, GitMerge, Tag } from 'lucide-react';
+import {
+  ArrowUp,
+  ChevronDown,
+  ChevronUp,
+  Cloud,
+  FileSearch,
+  GitBranch,
+  GitMerge,
+  History,
+  Tag,
+  X,
+} from 'lucide-react';
 import {
   bandAt,
   laneBands,
@@ -20,7 +32,13 @@ import {
   type LaneBand,
 } from '../graph';
 import { shortRef, type Commit, type Reference } from '../types';
-import { graphLanes, indexReferences, matchingCommits } from '../historyIndex';
+import {
+  graphLanes,
+  highlightParts,
+  indexReferences,
+  matchingCommits,
+  stepIndex,
+} from '../historyIndex';
 import { isFiltering, passesFilter, type HistoryFilter } from '../historyFilter';
 import { DateText } from './DateText';
 import { SleepingKitten } from './SleepingKitten';
@@ -267,6 +285,20 @@ interface Props {
   onFound?: (commit: Commit) => void;
   /** Compact rows are shorter. */
   density?: 'comfortable' | 'compact';
+  /** Go to the next or previous match of the search; a new object asks again. */
+  step?: { by: 1 | -1 } | null;
+}
+
+/** Text with each match of the history search marked. */
+function Highlighted({ text, query }: { text: string; query: string }) {
+  if (!query) return text;
+  return highlightParts(text, query).map((part, index) =>
+    part.match ? (
+      <mark key={index}>{part.text}</mark>
+    ) : (
+      <Fragment key={index}>{part.text}</Fragment>
+    ),
+  );
 }
 
 /** Typing a commit message or opening a menu renders the app, but not the history again. */
@@ -320,6 +352,7 @@ const Graph = memo(function Graph({
   picked = NO_OIDS,
   onPick,
   density = 'comfortable',
+  step,
 }: Props) {
   const ROW_HEIGHT = ROW_HEIGHTS[density];
   const MID = ROW_HEIGHT / 2;
@@ -579,6 +612,27 @@ const Graph = memo(function Graph({
     // `matching` reads only these.
     [commits, matches, query, filter, filtering, searching],
   );
+  // Where each match is in the loaded history, to step between them.
+  const matchRows = useMemo(
+    () => (searching ? commits.flatMap((commit, index) => (matching(commit) ? [index] : [])) : []),
+    // `matching` reads only these.
+    [commits, matches, query, filter, filtering, searching],
+  );
+  const selectedRow = selected ? commits.findIndex((commit) => commit.oid === selected) : -1;
+  const position = matchRows.indexOf(selectedRow);
+  const loadedOids = useMemo(() => new Set(commits.map((commit) => commit.oid)), [commits]);
+  /** Select the next or previous match and bring it to the middle of the view. */
+  function stepMatch(by: 1 | -1) {
+    const index = stepIndex(matchRows, selectedRow, by);
+    if (index < 0) return;
+    onSelect(commits[index].oid);
+    const node = scroll.current;
+    node?.scrollTo({ top: Math.max(0, (index + 0.5) * ROW_HEIGHT - node.clientHeight / 2) });
+  }
+  useEffect(() => {
+    if (step) stepMatch(step.by);
+    // Runs once for each request, with the matches as they are then.
+  }, [step]);
 
   // Where a Shift+arrow range started.
   const anchor = useRef<string | null>(null);
@@ -671,64 +725,125 @@ const Graph = memo(function Graph({
       </div>
       {searching && (
         <div className="search-summary">
-          {matchCount} matches in loaded history.{' '}
-          <button
-            onClick={() => {
-              const index = commits.findIndex(matching);
-              if (index >= 0) {
-                onSelect(commits[index].oid);
-                scroll.current?.scrollTo({ top: index * ROW_HEIGHT });
-              }
-            }}
-          >
-            Jump to first
-          </button>
-          {onSearchAll && (
-            <>
-              {' · '}
+          <div className="search-bar">
+            <span className="search-count" role="status">
+              {!matchCount
+                ? 'No matches'
+                : position >= 0
+                  ? `Match ${position + 1} of ${matchCount}`
+                  : `${matchCount} ${matchCount === 1 ? 'match' : 'matches'}`}
+              <small> in {commits.length.toLocaleString()} loaded commits</small>
+            </span>
+            <span className="search-step">
               <button
-                disabled={results === null}
-                onClick={() => searchAll(false)}
-                data-tooltip="Messages, authors and commit IDs in every branch and tag"
+                aria-label="Previous match"
+                data-tooltip="Previous match · Shift+Enter"
+                disabled={!matchCount}
+                onClick={() => stepMatch(-1)}
               >
-                {results === null && !found?.content && <Spinner />}
-                {results === null && !found?.content ? 'Searching…' : 'Search all history'}
+                <ChevronUp size={15} />
               </button>
-              {' · '}
               <button
-                disabled={results === null || !query}
-                onClick={() => searchAll(true)}
-                data-tooltip="Commits that added or removed this text in a file (git log -S)"
+                aria-label="Next match"
+                data-tooltip="Next match · Enter"
+                disabled={!matchCount}
+                onClick={() => stepMatch(1)}
               >
-                {results === null && found?.content && <Spinner />}
-                {results === null && found?.content ? 'Searching…' : 'Search changes'}
+                <ChevronDown size={15} />
               </button>
-            </>
-          )}
+            </span>
+            {onSearchAll && (
+              <span className="search-scope">
+                <button
+                  className={results && !found?.content ? 'active' : ''}
+                  disabled={results === null}
+                  onClick={() => searchAll(false)}
+                  data-tooltip="Messages, authors and commit IDs in every branch and tag"
+                >
+                  {results === null && !found?.content ? <Spinner /> : <History size={13} />}
+                  {results === null && !found?.content ? 'Searching…' : 'Search all history'}
+                </button>
+                <button
+                  className={results && found?.content ? 'active' : ''}
+                  disabled={results === null || !query}
+                  onClick={() => searchAll(true)}
+                  data-tooltip="Commits that added or removed this text in a file (git log -S)"
+                >
+                  {results === null && found?.content ? <Spinner /> : <FileSearch size={13} />}
+                  {results === null && found?.content ? 'Searching…' : 'Search file changes'}
+                </button>
+              </span>
+            )}
+          </div>
           {results && (
-            <ul
-              className="search-results"
-              aria-label={
-                found?.content ? 'Commits that changed this text' : 'Matches in all history'
-              }
-            >
-              {!results.length && <li className="subtle-empty">No commits match.</li>}
-              {results.map((commit) => (
-                <li key={commit.oid}>
-                  <button onClick={() => onFound?.(commit)}>
-                    <code>{commit.oid.slice(0, 7)}</code>
-                    <span>{commit.subject}</span>
-                    <small>
-                      {commit.author} ·{' '}
+            <div className="search-results-panel">
+              <div className="search-results-heading">
+                <strong>
+                  {results.length.toLocaleString()} {results.length === 1 ? 'commit' : 'commits'}
+                </strong>
+                <span>
+                  {found?.content
+                    ? query
+                      ? `that added or removed “${query}”`
+                      : 'that changed matching text'
+                    : 'in all branches and tags'}
+                </span>
+                <button
+                  aria-label="Close results"
+                  data-tooltip="Close results"
+                  onClick={() => setFound(null)}
+                >
+                  <X size={14} />
+                </button>
+              </div>
+              <ul
+                className="search-results"
+                aria-label={
+                  found?.content ? 'Commits that changed this text' : 'Matches in all history'
+                }
+                onKeyDown={(event) => {
+                  if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') return;
+                  const buttons = [...event.currentTarget.querySelectorAll('button')];
+                  const at = buttons.indexOf(document.activeElement as HTMLButtonElement);
+                  const next = buttons[at + (event.key === 'ArrowDown' ? 1 : -1)];
+                  if (!next) return;
+                  event.preventDefault();
+                  next.focus();
+                }}
+              >
+                {!results.length && <li className="subtle-empty">No commits match.</li>}
+                {results.map((commit) => (
+                  <li key={commit.oid}>
+                    <button
+                      className={commit.oid === selected ? 'current' : ''}
+                      onClick={() => onFound?.(commit)}
+                    >
+                      <code>{commit.oid.slice(0, 7)}</code>
+                      <span className="search-result-subject">
+                        <Highlighted text={commit.subject} query={found?.content ? '' : query} />
+                      </span>
+                      <span>
+                        {!loadedOids.has(commit.oid) && (
+                          <span
+                            className="search-result-older"
+                            data-tooltip="Not in the loaded history: opens history from this commit"
+                          >
+                            older
+                          </span>
+                        )}
+                      </span>
+                      <span className="search-result-author">
+                        <Highlighted text={commit.author} query={found?.content ? '' : query} />
+                      </span>
                       <DateText
                         value={commit.date}
                         format={{ year: 'numeric', month: 'short', day: 'numeric' }}
                       />
-                    </small>
-                  </button>
-                </li>
-              ))}
-            </ul>
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            </div>
           )}
         </div>
       )}
@@ -965,7 +1080,11 @@ const Graph = memo(function Graph({
                     </span>
                   )}
                   <span className="commit-subject" data-tooltip={commit.subject}>
-                    {commit.subject}
+                    {query && matches.has(commit.oid) ? (
+                      <Highlighted text={commit.subject} query={query} />
+                    ) : (
+                      commit.subject
+                    )}
                   </span>
                 </span>
                 <span className="commit-author">{commit.author}</span>

@@ -359,6 +359,9 @@ export function installSandbox() {
         case 'github_inbox':
           requireSignIn();
           return github.inbox();
+        case 'github_security':
+          requireSignIn();
+          return github.security(String(args.owner), String(args.repo));
         case 'github_behind':
           requireSignIn();
           return github.behind(
