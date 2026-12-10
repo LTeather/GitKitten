@@ -97,7 +97,7 @@ import { PatchDialog } from './components/PatchDialog';
 import { BisectBar } from './components/BisectBar';
 import { RewriteDialog } from './components/RewriteDialog';
 import { PublishRepositoryDialog } from './components/PublishRepositoryDialog';
-import type { DragPayload } from './dragging';
+import { draggedOids, type CommitDrag, type DragPayload } from './dragging';
 import { CompareView } from './components/CompareView';
 import { LinkedDialog } from './components/LinkedDialog';
 import { BlameView } from './components/BlameView';
@@ -1012,31 +1012,56 @@ export default function App() {
       { action: 'push_force_lease', base: expected },
     );
   }
-  /** Dropping a commit cherry-picks it; dropping a branch merges it. */
-  /** A commit dropped on a local branch: choose to cherry-pick it there, with it chosen. */
-  function dropCommitOnBranch(ref: Reference, drop: { oid: string; label: string }) {
-    if (!snapshot || repo.busy || snapshot.operation) return;
-    // One found by searching all history may not be loaded; the backend checks it then.
-    const commit =
-      commits.find((item) => item.oid === drop.oid) ??
-      ({ oid: drop.oid, subject: drop.label, parents: [drop.oid] } as unknown as Commit);
-    if (commit.parents.length !== 1)
-      return setError('Merge and root commits cannot be cherry-picked.');
-    setCherryPicking({ commits: [commit], branch: ref.name });
+  /**
+   * The dragged commits, oldest first, or why they cannot be cherry-picked. One found by
+   * searching all history may not be loaded; the backend checks it then.
+   */
+  function droppedCommits(drop: CommitDrag): Commit[] | null {
+    const list = draggedOids(drop).map(
+      (oid) =>
+        commits.find((item) => item.oid === oid) ??
+        ({ oid, subject: drop.label, parents: [oid] } as unknown as Commit),
+    );
+    if (list.some((commit) => commit.parents.length !== 1)) {
+      setError('Merge and root commits cannot be cherry-picked.');
+      return null;
+    }
+    return list;
   }
+  /** Commits dropped on a local branch: choose to cherry-pick them there, with it chosen. */
+  function dropCommitOnBranch(ref: Reference, drop: CommitDrag) {
+    if (!snapshot || repo.busy || snapshot.operation) return;
+    const list = droppedCommits(drop);
+    if (list) setCherryPicking({ commits: list, branch: ref.name });
+  }
+  /** Dropping commits cherry-picks them; dropping a branch merges it. */
   function dropOnBranch(drop: DragPayload) {
     if (!snapshot) return;
-    if (drop.kind === 'commit')
-      confirm(
+    if (drop.kind === 'ref')
+      return confirm('Merge branch?', `Merge ${shortRef(drop.name)} into ${snapshot.branch}?`, {
+        action: 'merge',
+        value: drop.name,
+      });
+    const list = droppedCommits(drop);
+    if (!list) return;
+    if (list.length === 1)
+      return confirm(
         'Cherry-pick commit?',
         `Apply ${drop.oid.slice(0, 7)} “${drop.label}” as a new commit on ${snapshot.branch}? If it conflicts, resolve the files and continue, or abort.`,
         { action: 'cherry_pick', value: drop.oid },
       );
-    else
-      confirm('Merge branch?', `Merge ${shortRef(drop.name)} into ${snapshot.branch}?`, {
-        action: 'merge',
-        value: drop.name,
-      });
+    // As the picked commits' menu asks, with the same check.
+    const tip = snapshot.references.find((ref) => ref.current)?.oid;
+    if (list.some((commit) => commit.oid === tip))
+      return setError('The tip of the current branch is already on it.');
+    const count = `${list.length} commits`;
+    confirm(
+      `Cherry-pick ${count}?`,
+      `Apply ${count} to ${snapshot.branch} as new commits, oldest first: ${list
+        .map((commit) => commit.oid.slice(0, 7))
+        .join(', ')}. If one conflicts, resolve it and continue, or abort to undo them all.`,
+      { action: 'cherry_pick_many', oids: list.map((commit) => commit.oid) },
+    );
   }
 
   function input(action: string, title: string, placeholder: string, base?: string) {

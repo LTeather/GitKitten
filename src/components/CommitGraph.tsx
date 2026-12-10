@@ -1,4 +1,4 @@
-import { commitDrop, startDrag } from '../dragging';
+import { commitDrop, startDrag, type CommitDrag } from '../dragging';
 import {
   Fragment,
   memo,
@@ -270,7 +270,7 @@ interface Props {
   /** Right-click on a branch or tag label within a row. */
   onRefMenu: (ref: Reference, event: MouseEvent<HTMLElement>) => void;
   /** A commit dragged onto a local branch's label, to cherry-pick it there. */
-  onDropCommit?: (ref: Reference, drop: { oid: string; label: string }) => void;
+  onDropCommit?: (ref: Reference, drop: CommitDrag) => void;
   /**
    * Search all of history, beyond the loaded commits; with `content`, for
    * commits that added or removed the text.
@@ -907,6 +907,15 @@ const Graph = memo(function Graph({
                     kind: 'commit',
                     oid: commit.oid,
                     label: commit.subject,
+                    // One of several picked commits takes them all, oldest first.
+                    ...(picked.length > 1 && pickedSet.has(commit.oid)
+                      ? {
+                          oids: commits
+                            .filter((item) => pickedSet.has(item.oid))
+                            .reverse()
+                            .map((item) => item.oid),
+                        }
+                      : {}),
                   })
                 }
                 aria-pressed={picked.length ? pickedSet.has(commit.oid) : isSelected}

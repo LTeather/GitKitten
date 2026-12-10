@@ -321,7 +321,8 @@ branches and the rest, with their latest activity.
   chosen. While you drag, every place that takes it glows. GitKitten asks before any of
   these.
 - **Pick several commits** with Ctrl-click (Cmd-click) or Shift-click, then right-click
-  one to cherry-pick them all to a branch, oldest first. From the keyboard:
+  one to cherry-pick them all to a branch, oldest first, or drag any of them to take
+  them all to a branch. From the keyboard:
   **Shift+↑/↓** extends the picks, **Space** adds or removes one, **Esc** clears them,
   and the Menu key or **Shift+F10** opens the actions.
 - **Compare other things** directly, without a merge base: right-click a commit and

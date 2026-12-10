@@ -4,9 +4,15 @@ import { shortRef } from './types';
 // Drag and drop between the history, the branch list and the current branch:
 // drop a commit to cherry-pick it, or a branch to merge it. A commit can also be
 // dropped on another local branch, to cherry-pick it there.
-export type DragPayload =
-  | { kind: 'commit'; oid: string; label: string }
-  | { kind: 'ref'; name: string };
+export type DragPayload = CommitDrag | { kind: 'ref'; name: string };
+/**
+ * The commit under the pointer, with `oids` when it is one of several picked commits:
+ * all of them, oldest first, so they apply in history order.
+ */
+export type CommitDrag = { kind: 'commit'; oid: string; label: string; oids?: string[] };
+
+/** The commits a drag carries, oldest first. */
+export const draggedOids = (drop: CommitDrag) => drop.oids ?? [drop.oid];
 
 const TYPE = 'application/x-gitkitten';
 
@@ -32,9 +38,11 @@ function showChip(data: DataTransfer, payload: DragPayload) {
   action.textContent = payload.kind === 'commit' ? 'Cherry-pick' : 'Merge';
   const item = document.createElement('span');
   item.textContent =
-    payload.kind === 'commit'
-      ? `${payload.oid.slice(0, 7)} ${payload.label}`
-      : shortRef(payload.name);
+    payload.kind !== 'commit'
+      ? shortRef(payload.name)
+      : payload.oids && payload.oids.length > 1
+        ? `${payload.oids.length} commits`
+        : `${payload.oid.slice(0, 7)} ${payload.label}`;
   chip.append(action, item);
   document.body.append(chip);
   data.setDragImage(chip, -12, -8);
@@ -70,7 +78,18 @@ export function readDrag(data: DataTransfer, peek = false): DragPayload | boolea
   if (peek) return data.types.includes(TYPE);
   try {
     const value = JSON.parse(data.getData(TYPE)) as DragPayload;
-    if (value.kind === 'commit' && /^[0-9a-f]{40}$/.test(value.oid)) return value;
+    const full = (oid: unknown) => typeof oid === 'string' && /^[0-9a-f]{40}$/.test(oid);
+    if (
+      value.kind === 'commit' &&
+      full(value.oid) &&
+      (value.oids === undefined ||
+        (Array.isArray(value.oids) &&
+          value.oids.length >= 1 &&
+          value.oids.length <= 100 &&
+          value.oids.every(full) &&
+          value.oids.includes(value.oid)))
+    )
+      return value;
     if (value.kind === 'ref' && /^refs\/(heads|remotes)\//.test(value.name)) return value;
   } catch {
     // Not ours.
@@ -83,7 +102,7 @@ export function readDrag(data: DataTransfer, peek = false): DragPayload | boolea
  * over it. Dragged branches pass by: only commits are picked onto another branch.
  * Give the element the `takes-commit` class so it glows while a commit is dragged.
  */
-export function commitDrop(onCommit: (drop: { oid: string; label: string }) => void) {
+export function commitDrop(onCommit: (drop: CommitDrag) => void) {
   const over = (event: DragEvent<HTMLElement>, on: boolean) =>
     event.currentTarget.classList.toggle('dropping', on);
   return {

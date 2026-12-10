@@ -97,6 +97,18 @@ describe('workflow helpers', () => {
     expect(readDrag(data, true)).toBe(true);
     // Its kind is a type of its own, which places that take only commits look for.
     expect(data.types).toContain('application/x-gitkitten-commit');
+    // Several picked commits travel together, but only as full IDs that include its own.
+    const several = fake();
+    writeDrag(several, { kind: 'commit', oid: oid(5), label: 'Fix it', oids: [oid(4), oid(5)] });
+    expect(readDrag(several)).toMatchObject({ oids: [oid(4), oid(5)] });
+    for (const oids of [[oid(4)], ['HEAD', oid(5)], [], Array(101).fill(oid(5))]) {
+      const bad = fake();
+      bad.setData(
+        'application/x-gitkitten',
+        JSON.stringify({ kind: 'commit', oid: oid(5), label: 'x', oids }),
+      );
+      expect(readDrag(bad)).toBeNull();
+    }
     expect(readDrag(data)).toEqual({ kind: 'commit', oid: oid(5), label: 'Fix it' });
     const other = fake();
     other.setData('application/x-gitkitten', JSON.stringify({ kind: 'ref', name: 'HEAD; rm' }));

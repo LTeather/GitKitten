@@ -1,4 +1,4 @@
-import { commitDrop, startDrag } from '../dragging';
+import { commitDrop, startDrag, type CommitDrag } from '../dragging';
 import { useSlide } from '../hooks/useSlide';
 import { Fold } from './Fold';
 import { defaultFirst } from '../branches';
@@ -36,7 +36,7 @@ interface Props {
   /** Opens the branch or tag menu, from a right-click or the row's menu button. */
   onRefMenu: (ref: Reference, event: MouseEvent<HTMLElement>) => void;
   /** A commit dragged onto a local branch, to cherry-pick it there. */
-  onDropCommit?: (ref: Reference, drop: { oid: string; label: string }) => void;
+  onDropCommit?: (ref: Reference, drop: CommitDrag) => void;
   onStash: (name: string) => void;
   onInput: (action: string, title: string, placeholder: string) => void;
   onConfirm: (title: string, message: string, request: Mutation) => void;

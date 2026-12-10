@@ -185,6 +185,39 @@ test('drops a commit on another branch to cherry-pick it there', async ({ page }
   );
 });
 
+test('drags several picked commits together', async ({ page }) => {
+  await openSample(page);
+  // The history lists newest first: the badge came before the queueing fix.
+  const older = page.getByRole('button', { name: /Add a flight status badge/ });
+  const newer = page.getByRole('button', { name: /Stop passengers queueing at security/ });
+  await older.click();
+  await newer.click({ modifiers: ['ControlOrMeta'] });
+  await expect(page.locator('.commit-row.picked')).toHaveCount(2);
+
+  // Onto another branch: the dialog opens for both, with that branch chosen.
+  await page.getByRole('tab', { name: 'Repository', exact: true }).click();
+  const row = page.locator('.branch-row', { hasText: 'fix/passenger-routing' }).first();
+  await newer.dragTo(row);
+  const dialog = page.getByRole('dialog', { name: 'Cherry-pick 2 commits to a branch' });
+  await expect(dialog.getByRole('option', { name: /fix\/passenger-routing/ })).toHaveAttribute(
+    'aria-selected',
+    'true',
+  );
+  await dialog.getByRole('button', { name: 'Close dialog' }).click();
+
+  // Onto the current branch: it asks, oldest first, as the picked commits' menu does.
+  await newer.dragTo(page.locator('.branch-drop'));
+  const confirm = page.getByRole('dialog', { name: 'Cherry-pick 2 commits?' });
+  const [first, second] = await Promise.all(
+    [older, newer].map((commit) =>
+      commit.evaluate((node) => node.getAttribute('data-oid')!.slice(0, 7)),
+    ),
+  );
+  await expect(confirm).toContainText(`oldest first: ${first}, ${second}`);
+  await confirm.getByRole('button', { name: 'Cancel' }).click();
+  await expect(page.locator('.commit-row.picked')).toHaveCount(2);
+});
+
 test('warns before committing a file GitHub will reject', async ({ page }) => {
   await openWorkspace(page, { largeFiles: [{ path: 'README.md', size: 150 * 1024 * 1024 }] });
   await page.getByRole('textbox', { name: 'Commit summary' }).fill('Add the recording');
