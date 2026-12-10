@@ -1,13 +1,16 @@
 import { useCallback, useEffect, useRef, useState, type KeyboardEvent } from 'react';
-import { Bell, CheckCheck, CircleDot, GitPullRequest, ShieldAlert } from 'lucide-react';
+import { Bell, CheckCheck, CircleDot, GitPullRequest, ShieldAlert, X } from 'lucide-react';
 import { api } from '../api';
 import {
   inboxKey,
   inboxRows,
+  loadInboxDismissed,
   loadInboxSeen,
+  saveInboxDismissed,
   saveInboxSeen,
   seenState,
   unseenCount,
+  withoutDismissed,
   type Inbox,
   type InboxItem,
 } from '../inbox';
@@ -74,6 +77,20 @@ export function InboxButton({ login, projects, onOpen }: Props) {
     setSeen(next);
     saveInboxSeen(login, next);
   };
+  // Items dismissed as they were then; one that changes on GitHub comes back.
+  const [dismissed, setDismissed] = useState(() => loadInboxDismissed(login));
+  const dismiss = (item: InboxItem, row: HTMLElement | null) => {
+    // Keep the keyboard in the list: on the next item, or the one before.
+    const rows = [...(list.current?.querySelectorAll<HTMLElement>('.inbox-row') ?? [])];
+    const at = row ? rows.indexOf(row) : -1;
+    const neighbour = (rows[at + 1] ?? rows[at - 1])?.querySelector<HTMLElement>('.inbox-item');
+    const key = inboxKey(item);
+    const kept = Object.entries(dismissed).filter(([name]) => name !== key);
+    const next = { ...Object.fromEntries(kept), [key]: item.updated };
+    setDismissed(next);
+    saveInboxDismissed(login, next);
+    requestAnimationFrame(() => (neighbour ?? list.current)?.focus());
+  };
   const root = useRef<HTMLDivElement>(null);
   const trigger = useRef<HTMLButtonElement>(null);
   const list = useRef<HTMLDivElement>(null);
@@ -95,6 +112,7 @@ export function InboxButton({ login, projects, onOpen }: Props) {
 
   useEffect(() => {
     setSeen(loadInboxSeen(login));
+    setDismissed(loadInboxDismissed(login));
     setInbox(null);
     const first = window.setTimeout(look, FIRST_LOOK);
     const focused = () => {
@@ -139,8 +157,9 @@ export function InboxButton({ login, projects, onOpen }: Props) {
     }
   }
 
-  const unseen = inbox ? unseenCount(inbox, seen) : 0;
-  const sections = inbox ? inboxRows(inbox) : [];
+  const shown = inbox && withoutDismissed(inbox, dismissed);
+  const unseen = shown ? unseenCount(shown, seen) : 0;
+  const sections = shown ? inboxRows(shown) : [];
   return (
     <div className="inbox-menu" ref={root}>
       <button
@@ -165,6 +184,7 @@ export function InboxButton({ login, projects, onOpen }: Props) {
           aria-label="Inbox"
           onKeyDown={keydown}
           ref={list}
+          tabIndex={-1}
         >
           <div className="inbox-header">
             <strong>Inbox</strong>
@@ -190,54 +210,63 @@ export function InboxButton({ login, projects, onOpen }: Props) {
             </p>
           )}
           {!inbox && !error && <p className="inbox-note loading-message">Looking on GitHub…</p>}
-          {inbox && !sections.length && !error && (
+          {shown && !sections.length && !error && (
             <p className="inbox-note">Nothing is waiting for you.</p>
           )}
           {sections.map((section) => (
             <section key={section.kind} aria-label={section.title}>
               <h3>{section.title}</h3>
               {section.items.map((item) => (
-                <button
-                  key={inboxKey(item)}
-                  className="inbox-item"
-                  onClick={() => {
-                    markRead([item]);
-                    setOpen(false);
-                    onOpen(item);
-                  }}
-                >
-                  {item.alert ? (
-                    <ShieldAlert
-                      size={14}
-                      className={`state-icon severity-${item.alert.severity}`}
-                      aria-hidden="true"
-                    />
-                  ) : item.pull ? (
-                    <GitPullRequest size={14} className="state-icon open" aria-hidden="true" />
-                  ) : (
-                    <CircleDot size={14} className="state-icon open" aria-hidden="true" />
-                  )}
-                  <span className="inbox-text">
-                    <span className="inbox-title">{item.title}</span>
-                    <small>
-                      {item.alert
-                        ? `${item.repo} · ${item.alert.severity} · ${
-                            item.alert.source === 'dependabot' ? 'Dependabot' : 'Code scanning'
-                          }`
-                        : `${item.repo}#${item.number}`}
-                      {item.author ? ` · ${item.author}` : ''}
-                      {item.updated && (
-                        <>
-                          {' · '}
-                          <DateText value={item.updated} />
-                        </>
-                      )}
-                    </small>
-                  </span>
-                  {seen[inboxKey(item)] !== item.updated && (
-                    <span className="inbox-new" aria-label="Unread" />
-                  )}
-                </button>
+                <div key={inboxKey(item)} className="inbox-row">
+                  <button
+                    className="inbox-item"
+                    onClick={() => {
+                      markRead([item]);
+                      setOpen(false);
+                      onOpen(item);
+                    }}
+                  >
+                    {item.alert ? (
+                      <ShieldAlert
+                        size={14}
+                        className={`state-icon severity-${item.alert.severity}`}
+                        aria-hidden="true"
+                      />
+                    ) : item.pull ? (
+                      <GitPullRequest size={14} className="state-icon open" aria-hidden="true" />
+                    ) : (
+                      <CircleDot size={14} className="state-icon open" aria-hidden="true" />
+                    )}
+                    <span className="inbox-text">
+                      <span className="inbox-title">{item.title}</span>
+                      <small>
+                        {item.alert
+                          ? `${item.repo} · ${item.alert.severity} · ${
+                              item.alert.source === 'dependabot' ? 'Dependabot' : 'Code scanning'
+                            }`
+                          : `${item.repo}#${item.number}`}
+                        {item.author ? ` · ${item.author}` : ''}
+                        {item.updated && (
+                          <>
+                            {' · '}
+                            <DateText value={item.updated} />
+                          </>
+                        )}
+                      </small>
+                    </span>
+                    {seen[inboxKey(item)] !== item.updated && (
+                      <span className="inbox-new" aria-label="Unread" />
+                    )}
+                  </button>
+                  <button
+                    className="inbox-dismiss"
+                    aria-label={`Remove ${item.title} from the inbox`}
+                    data-tooltip="Remove · comes back if it changes"
+                    onClick={(event) => dismiss(item, event.currentTarget.closest('.inbox-row'))}
+                  >
+                    <X size={13} />
+                  </button>
+                </div>
               ))}
             </section>
           ))}

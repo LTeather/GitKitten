@@ -103,3 +103,46 @@ export function saveInboxSeen(login: string, seen: Record<string, string>) {
     // Without storage, the badge counts everything again next time.
   }
 }
+
+/**
+ * The inbox without the items dismissed as they are now: one that changes on
+ * GitHub after being dismissed comes back.
+ */
+export function withoutDismissed(inbox: Inbox, dismissed: Record<string, string>): Inbox {
+  const kept = (items: InboxItem[] = []) =>
+    items.filter((item) => dismissed[key(item)] !== item.updated);
+  return {
+    reviews: kept(inbox.reviews),
+    failing: kept(inbox.failing),
+    changes: kept(inbox.changes),
+    security: kept(inbox.security),
+    mentions: kept(inbox.mentions),
+    assigned: kept(inbox.assigned),
+  };
+}
+
+const dismissedKey = (login: string) => `gitkitten-inbox-dismissed:${login}`;
+/** Items dismissed from the inbox, kept on this device by key and update time only. */
+export function loadInboxDismissed(login: string): Record<string, string> {
+  try {
+    const value: unknown = JSON.parse(localStorage.getItem(dismissedKey(login)) ?? '{}');
+    if (!value || typeof value !== 'object' || Array.isArray(value)) return {};
+    return Object.fromEntries(
+      Object.entries(value).filter(
+        (entry): entry is [string, string] => typeof entry[1] === 'string',
+      ),
+    );
+  } catch {
+    return {};
+  }
+}
+export function saveInboxDismissed(login: string, dismissed: Record<string, string>) {
+  try {
+    localStorage.setItem(
+      dismissedKey(login),
+      JSON.stringify(Object.fromEntries(Object.entries(dismissed).slice(-SEEN_LIMIT))),
+    );
+  } catch {
+    // Without storage, dismissed items come back next time.
+  }
+}

@@ -7454,7 +7454,38 @@ button.blame-commit:hover {
   font-size: 11px;
   color: var(--tone-8492aa);
 }
+.inbox-row {
+  display: flex;
+  align-items: flex-start;
+  border-radius: 6px;
+}
+.inbox-row:hover,
+.inbox-row:focus-within {
+  background: var(--hover-05);
+}
+.inbox-dismiss {
+  flex-shrink: 0;
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  margin: 5px 6px 0 0;
+  padding: 0;
+  border-radius: 5px;
+  color: var(--tone-8492aa);
+  opacity: 0.8;
+}
+.inbox-row:hover .inbox-dismiss,
+.inbox-dismiss:focus-visible {
+  opacity: 1;
+}
+.inbox-dismiss:hover {
+  background: var(--hover-08);
+  color: var(--tone-e0e6ef);
+}
 .inbox-item {
+  flex: 1;
+  min-width: 0;
   width: 100%;
   justify-content: flex-start;
   align-items: flex-start;

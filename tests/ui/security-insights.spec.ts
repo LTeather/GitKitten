@@ -48,12 +48,12 @@ test('puts urgent security alerts in the inbox and opens them in the Security ta
   await openSample(page);
   await page.getByRole('button', { name: /^Inbox/ }).click();
   const section = page.getByRole('region', { name: 'Security alerts in your repositories' });
-  await expect(section.getByRole('button')).toHaveCount(2);
-  await expect(section.getByRole('button').first()).toContainText(
+  await expect(section.locator('.inbox-item')).toHaveCount(2);
+  await expect(section.locator('.inbox-item').first()).toContainText(
     'flight-schedule-parser: Crafted schedules can run code while parsing',
   );
   await expect(section).toContainText('kitten/idle-airways · critical · Dependabot');
-  await section.getByRole('button').first().click();
+  await section.locator('.inbox-item').first().click();
   await expect(page.getByRole('list', { name: 'Open alerts by severity' })).toBeVisible();
   await expect(page.locator('.github-panel .tab-bar .active')).toHaveText('Security');
 });
@@ -99,4 +99,26 @@ test('steps through history matches with Enter and clears with Escape', async ({
   await page.getByRole('button', { name: 'Clear search' }).click();
   await expect(search).toHaveValue('');
   await expect(search).toBeFocused();
+});
+
+test('removes an item from the inbox, and keeps it removed after refreshing', async ({ page }) => {
+  await openSample(page);
+  const bell = page.getByRole('button', { name: /^Inbox/ });
+  await bell.click();
+  const section = page.getByRole('region', { name: 'Security alerts in your repositories' });
+  await expect(section.locator('.inbox-item')).toHaveCount(2);
+  await section
+    .getByRole('button', { name: /^Remove flight-schedule-parser: Crafted schedules/ })
+    .click();
+  await expect(section.locator('.inbox-item')).toHaveCount(1);
+  await expect(section).not.toContainText('flight-schedule-parser');
+  // The keyboard stays in the list, on the next item.
+  await expect(section.locator('.inbox-item')).toBeFocused();
+
+  await page.keyboard.press('Escape');
+  await bell.click();
+  await expect(section.locator('.inbox-item')).toHaveCount(1);
+  // Refreshing asks GitHub again; what was removed stays removed.
+  await page.getByRole('button', { name: 'Refresh inbox' }).click();
+  await expect(section.locator('.inbox-item')).toHaveCount(1);
 });
