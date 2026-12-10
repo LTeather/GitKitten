@@ -88,7 +88,9 @@ test('shows a failed job, its log and re-runs it', async ({ page }) => {
   await run.getByRole('button', { name: 'Log of test' }).click();
   const dialog = page.getByRole('dialog', { name: 'Log: test' });
   await expect(dialog).toContainText('1 error · showing the end of a long log');
-  await expect(dialog.locator('.log-error')).toHaveText('Process completed with exit code 1.');
+  await expect(dialog.locator('.log-error')).toHaveText(
+    'Error: Process completed with exit code 1.',
+  );
   await expect(dialog.getByRole('region', { name: 'Job log' })).not.toContainText('##[');
   await page.screenshot({ path: 'test-results/job-log.png' });
   await page.keyboard.press('Escape');

@@ -181,7 +181,10 @@ test('a menu opened while its dialog is still appearing stays open and in place'
   await expect(menu).toBeVisible();
   const placed = (await menu.boundingBox())!;
   expect(Math.abs(placed.x - box.x)).toBeLessThan(2);
-  expect(Math.abs(placed.y - (box.y + box.height + 6))).toBeLessThan(12);
+  // Against the trigger: below it, or above it when only above has room.
+  const below = Math.abs(placed.y - (box.y + box.height + 6));
+  const above = Math.abs(placed.y + placed.height - (box.y - 6));
+  expect(Math.min(below, above)).toBeLessThan(12);
 });
 
 test('the Reduced motion switch follows the system, then overrides it and is remembered', async ({

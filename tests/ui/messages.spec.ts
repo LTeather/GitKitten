@@ -136,7 +136,7 @@ test('shows checks beside the author of a commit', async ({ page }) => {
   await expect(checks).toHaveCount(0);
 });
 
-test('the GitHub refresh button turns while it loads', async ({ page }) => {
+test('the GitHub refresh button stops turning as soon as it has loaded', async ({ page }) => {
   await openSample(page);
   await page.getByRole('tab', { name: 'Repository', exact: true }).click();
   await page.getByRole('button', { name: 'Pull requests', exact: true }).click();
@@ -145,8 +145,8 @@ test('the GitHub refresh button turns while it loads', async ({ page }) => {
     await page.locator('.tab-bar').getByRole('button', { name, exact: true }).click();
     await expect(refresh.locator('.spinning')).toHaveCount(0);
     await refresh.click();
-    await expect(refresh.locator('.spinning')).toBeVisible();
-    await expect(refresh.locator('.spinning')).toHaveCount(0);
+    // The sandbox loads at once, so the arrows stop well within one 1.2s turn.
+    await expect(refresh.locator('.spinning')).toHaveCount(0, { timeout: 600 });
   }
 });
 

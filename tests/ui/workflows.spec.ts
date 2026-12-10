@@ -92,7 +92,10 @@ test('opens the pull request form from the branch menu and shows CI checks', asy
   const checks = page.getByRole('list', { name: 'Checks' });
   await expect(checks).toContainText('build');
   await expect(checks.getByRole('img', { name: 'In progress' })).toBeVisible();
-  await expect(page.locator('.check-summary')).toHaveText('1 in progress');
+  // Unresolved review threads have a summary of their own beside it.
+  await expect(page.locator('.check-summary', { hasText: 'in progress' })).toHaveText(
+    '1 in progress',
+  );
 });
 
 test('squashes an unpushed commit into the one before it', async ({ page }) => {
