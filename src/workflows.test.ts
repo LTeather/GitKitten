@@ -95,6 +95,8 @@ describe('workflow helpers', () => {
     const data = fake();
     writeDrag(data, { kind: 'commit', oid: oid(5), label: 'Fix it' });
     expect(readDrag(data, true)).toBe(true);
+    // Its kind is a type of its own, which places that take only commits look for.
+    expect(data.types).toContain('application/x-gitkitten-commit');
     expect(readDrag(data)).toEqual({ kind: 'commit', oid: oid(5), label: 'Fix it' });
     const other = fake();
     other.setData('application/x-gitkitten', JSON.stringify({ kind: 'ref', name: 'HEAD; rm' }));

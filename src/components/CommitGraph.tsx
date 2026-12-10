@@ -1,4 +1,4 @@
-import { startDrag } from '../dragging';
+import { commitDrop, startDrag } from '../dragging';
 import {
   memo,
   useEffect,
@@ -251,6 +251,8 @@ interface Props {
   onCommitMenu: (commit: Commit, event: MouseEvent<HTMLElement>) => void;
   /** Right-click on a branch or tag label within a row. */
   onRefMenu: (ref: Reference, event: MouseEvent<HTMLElement>) => void;
+  /** A commit dragged onto a local branch's label, to cherry-pick it there. */
+  onDropCommit?: (ref: Reference, drop: { oid: string; label: string }) => void;
   /**
    * Search all of history, beyond the loaded commits; with `content`, for
    * commits that added or removed the text.
@@ -273,6 +275,7 @@ export function CommitGraph(props: Props) {
   const onLoadMore = useStableCallback(props.onLoadMore);
   const onCommitMenu = useStableCallback(props.onCommitMenu);
   const onRefMenu = useStableCallback(props.onRefMenu);
+  const onDropCommit = useStableCallback(props.onDropCommit);
   const onSearchAll = useStableCallback(props.onSearchAll);
   const onFound = useStableCallback(props.onFound);
   return (
@@ -282,6 +285,7 @@ export function CommitGraph(props: Props) {
       onLoadMore={onLoadMore}
       onCommitMenu={onCommitMenu}
       onRefMenu={onRefMenu}
+      onDropCommit={onDropCommit}
       onSearchAll={onSearchAll}
       onFound={onFound}
     />
@@ -309,6 +313,7 @@ const Graph = memo(function Graph({
   query,
   onCommitMenu,
   onRefMenu,
+  onDropCommit,
   onSearchAll,
   onFound,
   filter = NO_FILTER,
@@ -797,7 +802,10 @@ const Graph = memo(function Graph({
                     <span
                       key={group.tag ? `tag:${group.name}` : group.name}
                       data-ref={(group.local ?? group.remote ?? group.tag)!.name}
-                      className={`ref-label ${group.tag ? 'tag' : 'branch'} ${group.local?.current ? 'current' : ''}`}
+                      className={`ref-label ${group.tag ? 'tag' : 'branch'} ${group.local?.current ? 'current' : ''}${group.local && onDropCommit ? ' takes-commit' : ''}`}
+                      {...(group.local && onDropCommit
+                        ? commitDrop((drop) => onDropCommit(group.local!, drop))
+                        : undefined)}
                       data-tooltip={[group.local, group.remote, group.tag]
                         .filter((ref): ref is Reference => !!ref)
                         .map((ref) => shortRef(ref.name))

@@ -292,7 +292,11 @@ export default function App() {
   const [remotesOpen, setRemotesOpen] = useState(false);
   const [rewording, setRewording] = useState<Commit | null>(null);
   // Commits to copy to a branch the user chooses, oldest first.
-  const [cherryPicking, setCherryPicking] = useState<Commit[] | null>(null);
+  const [cherryPicking, setCherryPicking] = useState<{
+    commits: Commit[];
+    /** A branch already chosen, as when a commit is dropped on it. */
+    branch?: string;
+  } | null>(null);
   const [deleting, setDeleting] = useState<{ branch: Reference; snapshot: Snapshot } | null>(null);
   const [tagging, setTagging] = useState<{ title: string; base?: string } | null>(null);
   const [patching, setPatching] = useState(false);
@@ -987,6 +991,17 @@ export default function App() {
     );
   }
   /** Dropping a commit cherry-picks it; dropping a branch merges it. */
+  /** A commit dropped on a local branch: choose to cherry-pick it there, with it chosen. */
+  function dropCommitOnBranch(ref: Reference, drop: { oid: string; label: string }) {
+    if (!snapshot || repo.busy || snapshot.operation) return;
+    // One found by searching all history may not be loaded; the backend checks it then.
+    const commit =
+      commits.find((item) => item.oid === drop.oid) ??
+      ({ oid: drop.oid, subject: drop.label, parents: [drop.oid] } as unknown as Commit);
+    if (commit.parents.length !== 1)
+      return setError('Merge and root commits cannot be cherry-picked.');
+    setCherryPicking({ commits: [commit], branch: ref.name });
+  }
   function dropOnBranch(drop: DragPayload) {
     if (!snapshot) return;
     if (drop.kind === 'commit')
@@ -1064,7 +1079,7 @@ export default function App() {
         });
     },
     rewordCommit: setRewording,
-    cherryPick: setCherryPicking,
+    cherryPick: (commits) => setCherryPicking({ commits }),
     rewriteCommits: (commit) => {
       if (snapshot) setRewriting(rewriteRange(commit, snapshot, commits));
     },
@@ -1819,6 +1834,7 @@ export default function App() {
                           setFile(null);
                         }}
                         onRefMenu={openRefMenu}
+                        onDropCommit={dropCommitOnBranch}
                         onStash={setSelectedStash}
                         onInput={input}
                         onConfirm={confirm}
@@ -2163,6 +2179,7 @@ export default function App() {
                             );
                           }}
                           onRefMenu={openRefMenu}
+                          onDropCommit={dropCommitOnBranch}
                         />
                       </div>
                       {blameFile ? (
@@ -2373,7 +2390,8 @@ export default function App() {
           {cherryPicking && snapshot && (
             <CherryPickDialog
               snapshot={snapshot}
-              commits={cherryPicking}
+              commits={cherryPicking.commits}
+              branch={cherryPicking.branch}
               busy={!!repo.busy}
               onMutate={mutate}
               onClose={() => setCherryPicking(null)}

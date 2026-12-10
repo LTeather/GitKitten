@@ -6005,6 +6005,21 @@ button.blame-commit:hover {
   outline-color: var(--accent);
   animation: none;
 }
+/* Other local branches take a dragged commit too, and glow the same way. */
+[data-dragging='commit'] .takes-commit {
+  background: color-mix(in srgb, var(--accent) 12%, transparent);
+  outline: 2px dashed color-mix(in srgb, var(--accent) 50%, transparent);
+  outline-offset: -2px;
+  animation: drop-hint 0.7s ease-in-out 2;
+}
+[data-dragging='commit'] .ref-label.takes-commit {
+  outline-offset: 1px;
+}
+[data-dragging='commit'] .takes-commit.dropping {
+  background: color-mix(in srgb, var(--accent) 24%, transparent);
+  outline-color: var(--accent);
+  animation: none;
+}
 /* Out of sight: the browser draws it at the pointer. */
 .drag-chip {
   position: fixed;

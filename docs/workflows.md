@@ -298,12 +298,20 @@ branches and the rest, with their latest activity.
 - **Right-click a branch** to compare it with the current branch, merge it, rebase onto
   it or create a branch from it. Comparison shows the branch's commits and changes
   since the merge base, as a pull request would.
+- **Cherry-pick** a commit from its right-click menu. As in GitHub Desktop, a dialog
+  lists your local branches: pick one, and GitKitten switches to it and applies the
+  commit there. **New branch** beside the filter names a new branch instead, started
+  from the default or the current branch. Switching branches needs your changes
+  committed or stashed first. Undo moves the branch back to where it was.
 - **Drag** a commit onto the current branch to cherry-pick it, or drag a branch to
-  merge it. GitKitten asks before either.
+  merge it. A commit can also go onto another local branch, in the **Repository** tab
+  or on its label in the history; that opens the cherry-pick dialog with the branch
+  chosen. While you drag, every place that takes it glows. GitKitten asks before any of
+  these.
 - **Pick several commits** with Ctrl-click (Cmd-click) or Shift-click, then right-click
-  one to cherry-pick them all, oldest first. From the keyboard: **Shift+↑/↓** extends the
-  picks, **Space** adds or removes one, **Esc** clears them, and the Menu key or
-  **Shift+F10** opens the actions.
+  one to cherry-pick them all to a branch, oldest first. From the keyboard:
+  **Shift+↑/↓** extends the picks, **Space** adds or removes one, **Esc** clears them,
+  and the Menu key or **Shift+F10** opens the actions.
 - **Compare other things** directly, without a merge base: right-click a commit and
   choose **Compare with working files**, pick two commits and choose **Compare 2
   commits**, or right-click a tag and choose **Compare with** your current branch.

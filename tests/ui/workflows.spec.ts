@@ -152,6 +152,39 @@ test('drags a commit or a branch onto the current branch', async ({ page }) => {
   );
 });
 
+test('drops a commit on another branch to cherry-pick it there', async ({ page }) => {
+  await openSample(page);
+  const html = page.locator('html');
+  const commit = page.getByRole('button', { name: /Show live departure status/ });
+  await page.getByRole('tab', { name: 'Repository', exact: true }).click();
+  const row = page.locator('.branch-row', { hasText: 'feature/flight-board' }).first();
+
+  // While a commit is dragged, the branches that take it glow like the current branch.
+  await commit.hover();
+  await page.mouse.down();
+  await page.mouse.move(700, 400, { steps: 4 });
+  await expect(html).toHaveAttribute('data-dragging', 'commit');
+  await expect(row).toHaveCSS('animation-name', 'drop-hint');
+  await page.mouse.up();
+  await expect(html).not.toHaveAttribute('data-dragging');
+
+  await commit.dragTo(row);
+  const dialog = page.getByRole('dialog', { name: 'Cherry-pick 1 commit to a branch' });
+  await expect(dialog.getByRole('option', { name: /feature\/flight-board/ })).toHaveAttribute(
+    'aria-selected',
+    'true',
+  );
+  await dialog.getByRole('button', { name: 'Close dialog' }).click();
+
+  // A local branch's label in the history takes it too.
+  const label = page.locator(".ref-label[data-ref='refs/heads/fix/passenger-routing']").first();
+  await commit.dragTo(label);
+  await expect(dialog.getByRole('option', { name: /fix\/passenger-routing/ })).toHaveAttribute(
+    'aria-selected',
+    'true',
+  );
+});
+
 test('warns before committing a file GitHub will reject', async ({ page }) => {
   await openWorkspace(page, { largeFiles: [{ path: 'README.md', size: 150 * 1024 * 1024 }] });
   await page.getByRole('textbox', { name: 'Commit summary' }).fill('Add the recording');

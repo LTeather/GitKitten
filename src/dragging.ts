@@ -1,7 +1,9 @@
+import type { DragEvent } from 'react';
 import { shortRef } from './types';
 
 // Drag and drop between the history, the branch list and the current branch:
-// drop a commit to cherry-pick it, or a branch to merge it.
+// drop a commit to cherry-pick it, or a branch to merge it. A commit can also be
+// dropped on another local branch, to cherry-pick it there.
 export type DragPayload =
   | { kind: 'commit'; oid: string; label: string }
   | { kind: 'ref'; name: string };
@@ -11,12 +13,14 @@ const TYPE = 'application/x-gitkitten';
 export function startDrag(data: DataTransfer, payload: DragPayload) {
   writeDrag(data, payload);
   showChip(data, payload);
-  markDragging();
+  markDragging(payload.kind);
 }
 
 export function writeDrag(data: DataTransfer, payload: DragPayload) {
   data.effectAllowed = 'copy';
   data.setData(TYPE, JSON.stringify(payload));
+  // Its kind as a type of its own, which dragover can see before the drop.
+  data.setData(`${TYPE}-${payload.kind}`, '');
   data.setData('text/plain', payload.kind === 'commit' ? payload.oid : payload.name);
 }
 
@@ -38,10 +42,13 @@ function showChip(data: DataTransfer, payload: DragPayload) {
   setTimeout(() => chip.remove());
 }
 
-/** Lets the current branch show that it takes the dragged item (`data-dragging`). */
-function markDragging() {
+/**
+ * Lets places that take the dragged item show it (`data-dragging`, set to its kind):
+ * the current branch takes both, other local branches only commits.
+ */
+function markDragging(kind: DragPayload['kind']) {
   const root = document.documentElement;
-  root.dataset.dragging = '';
+  root.dataset.dragging = kind;
   const ended = new AbortController();
   const end = () => {
     delete root.dataset.dragging;
@@ -69,4 +76,35 @@ export function readDrag(data: DataTransfer, peek = false): DragPayload | boolea
     // Not ours.
   }
   return null;
+}
+
+/**
+ * Handlers that let an element take a dragged commit, marked `dropping` while one is
+ * over it. Dragged branches pass by: only commits are picked onto another branch.
+ * Give the element the `takes-commit` class so it glows while a commit is dragged.
+ */
+export function commitDrop(onCommit: (drop: { oid: string; label: string }) => void) {
+  const over = (event: DragEvent<HTMLElement>, on: boolean) =>
+    event.currentTarget.classList.toggle('dropping', on);
+  return {
+    onDragOver(event: DragEvent<HTMLElement>) {
+      if (!event.dataTransfer.types.includes(`${TYPE}-commit`)) return;
+      event.preventDefault();
+      // Not the commit row's own drop handling, nor the current branch's.
+      event.stopPropagation();
+      event.dataTransfer.dropEffect = 'copy';
+      over(event, true);
+    },
+    onDragLeave(event: DragEvent<HTMLElement>) {
+      over(event, false);
+    },
+    onDrop(event: DragEvent<HTMLElement>) {
+      over(event, false);
+      const drop = readDrag(event.dataTransfer);
+      if (drop?.kind !== 'commit') return;
+      event.preventDefault();
+      event.stopPropagation();
+      onCommit(drop);
+    },
+  };
 }

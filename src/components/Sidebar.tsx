@@ -1,4 +1,4 @@
-import { startDrag } from '../dragging';
+import { commitDrop, startDrag } from '../dragging';
 import { useSlide } from '../hooks/useSlide';
 import { Fold } from './Fold';
 import { defaultFirst } from '../branches';
@@ -33,6 +33,8 @@ interface Props {
   onReference: (reference: string) => void;
   /** Opens the branch or tag menu, from a right-click or the row's menu button. */
   onRefMenu: (ref: Reference, event: MouseEvent<HTMLElement>) => void;
+  /** A commit dragged onto a local branch, to cherry-pick it there. */
+  onDropCommit?: (ref: Reference, drop: { oid: string; label: string }) => void;
   onStash: (name: string) => void;
   onInput: (action: string, title: string, placeholder: string) => void;
   onConfirm: (title: string, message: string, request: Mutation) => void;
@@ -104,6 +106,7 @@ export function Sidebar({
   busy,
   onReference,
   onRefMenu,
+  onDropCommit,
   onStash,
   onInput,
   onConfirm,
@@ -148,16 +151,23 @@ export function Sidebar({
 
   const branchRow = (ref: Reference) => (
     <div
-      className={`branch-row ${reference === ref.name ? 'active' : ''}`}
+      className={`branch-row ${reference === ref.name ? 'active' : ''}${onDropCommit && !busy && ref.name.startsWith('refs/heads/') ? ' takes-commit' : ''}`}
       key={ref.name}
       data-slide={ref.name}
       onContextMenu={(event) => onRefMenu(ref, event)}
       draggable={!ref.current && !ref.name.endsWith('/HEAD')}
       onDragStart={(event) => startDrag(event.dataTransfer, { kind: 'ref', name: ref.name })}
+      {...(onDropCommit && !busy && ref.name.startsWith('refs/heads/')
+        ? commitDrop((drop) => onDropCommit(ref, drop))
+        : undefined)}
     >
       <button
         className="branch-name"
-        data-tooltip={`Filter history: ${shortRef(ref.name)} · drag onto the current branch to merge`}
+        data-tooltip={
+          ref.name.startsWith('refs/heads/')
+            ? `Filter history: ${shortRef(ref.name)} · drag onto the current branch to merge, or drop a commit here to cherry-pick it`
+            : `Filter history: ${shortRef(ref.name)} · drag onto the current branch to merge`
+        }
         onClick={() => onReference(ref.name)}
       >
         <GitBranch size={14} />

@@ -10,6 +10,8 @@ interface Props {
   snapshot: Snapshot;
   /** Oldest first, so they apply in history order. */
   commits: Commit[];
+  /** The full name of a branch to start with chosen, as when a commit is dropped on it. */
+  branch?: string;
   busy: boolean;
   onMutate: (request: Mutation) => Promise<boolean>;
   onClose: () => void;
@@ -22,9 +24,11 @@ const INVALID_NAME = /[~^:?*[\\\x00-\x20\x7f]|\.\.|@\{|^[-.]|[./]$|\.lock$|\/\//
  * Pick a local branch and copy commits onto it, as in GitHub Desktop: GitKitten
  * switches to that branch, or creates a new one, and applies them there, oldest first.
  */
-export function CherryPickDialog({ snapshot, commits, busy, onMutate, onClose }: Props) {
+export function CherryPickDialog({ snapshot, commits, branch, busy, onMutate, onClose }: Props) {
   const [query, setQuery] = useState('');
-  const [selected, setSelected] = useState<Reference | null>(null);
+  const [selected, setSelected] = useState<Reference | null>(
+    () => snapshot.references.find((ref) => ref.name === branch) ?? null,
+  );
   // A new branch, named here and started from the default or the current branch.
   const [creating, setCreating] = useState(false);
   const [newName, setNewName] = useState('');
