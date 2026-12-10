@@ -10,18 +10,44 @@ const commitMenu = async (page: import('@playwright/test').Page, subject: RegExp
   return page.getByRole('menu');
 };
 
-test('cherry-picks a commit from its right-click menu after confirmation', async ({ page }) => {
+test('cherry-picks a commit to a chosen branch, like GitHub Desktop', async ({ page }) => {
   await openWorkspace(page);
   const menu = await commitMenu(page, /Add live departure status/);
   await menu.getByRole('menuitem', { name: 'Cherry-pick commit…' }).click();
   await expect(menu).toBeHidden();
-  await expect(page.getByRole('dialog')).toContainText('as a new commit on main');
-  await page.getByRole('button', { name: 'Confirm' }).click();
-  await expect(page.getByRole('dialog')).toBeHidden();
+  const dialog = page.getByRole('dialog', { name: 'Cherry-pick 1 commit to a branch' });
+  const pick = dialog.getByRole('button', { name: /^Cherry-pick 1 commit/ });
+  await expect(pick).toBeDisabled();
+  // Only local branches are offered.
+  await expect(dialog.getByRole('option', { name: /origin\// })).toHaveCount(0);
+  await dialog.getByRole('option', { name: /^main/ }).click();
+  await expect(dialog).toContainText('the current branch');
+  await dialog.getByRole('button', { name: 'Cherry-pick 1 commit to main' }).click();
+  await expect(dialog).toBeHidden();
   expect(await mutations(page)).toEqual([{ action: 'cherry_pick', value: oid(99) }]);
 });
 
-test('cherry-pick is unavailable for merge commits and the branch tip', async ({ page }) => {
+test('cherry-picking to another branch switches to it first', async ({ page }) => {
+  await openWorkspace(page);
+  const menu = await commitMenu(page, /Add live departure status/);
+  await menu.getByRole('menuitem', { name: 'Cherry-pick commit…' }).click();
+  const dialog = page.getByRole('dialog', { name: 'Cherry-pick 1 commit to a branch' });
+  await dialog.getByRole('option', { name: /feature\/flight-board/ }).click();
+  const pick = dialog.getByRole('button', { name: 'Cherry-pick 1 commit to feature/flight-board' });
+  // Tracked changes would travel along, so they have to be committed or stashed first.
+  if (await pick.isDisabled()) {
+    await expect(dialog).toContainText('Commit or stash your changes');
+    return;
+  }
+  await expect(dialog).toContainText('switch to feature/flight-board');
+  await pick.click();
+  await expect(dialog).toBeHidden();
+  expect(await mutations(page)).toEqual([
+    { action: 'cherry_pick', value: oid(99), target: 'feature/flight-board' },
+  ]);
+});
+
+test('cherry-pick is unavailable for merge commits', async ({ page }) => {
   await openWorkspace(page);
   for (const subject of [
     /Merge branch ‘fix\/passenger-routing’/,
@@ -38,7 +64,8 @@ test('a conflicting cherry-pick opens the resolution panel and can continue', as
   await openWorkspace(page, { mode: 'conflict' });
   const menu = await commitMenu(page, /Add live departure status/);
   await menu.getByRole('menuitem', { name: 'Cherry-pick commit…' }).click();
-  await page.getByRole('button', { name: 'Confirm' }).click();
+  await page.getByRole('option', { name: /^main/ }).click();
+  await page.getByRole('button', { name: 'Cherry-pick 1 commit to main' }).click();
   await expect(page.getByRole('dialog')).toBeHidden();
   await expect(page.getByRole('alert')).toContainText('CONFLICT');
   const notice = page.locator('.operation-notice');
@@ -149,7 +176,8 @@ test('conflicts are announced together with the files to resolve', async ({ page
   await holdOperation(page);
   const menu = await commitMenu(page, /Add live departure status/);
   await menu.getByRole('menuitem', { name: 'Cherry-pick commit…' }).click();
-  await page.getByRole('button', { name: 'Confirm' }).click();
+  await page.getByRole('option', { name: /^main/ }).click();
+  await page.getByRole('button', { name: 'Cherry-pick 1 commit to main' }).click();
   await expect(page.getByRole('dialog')).toBeHidden();
   await expect(page.locator('.toast.working')).toContainText('Cherry-picking');
   await finishGit(page);

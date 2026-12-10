@@ -1,5 +1,5 @@
 // This entry is served only by Playwright's intercepted index.html, never built.
-import { mockIPC } from '@tauri-apps/api/mocks';
+import { mockIPC, mockWindows } from '@tauri-apps/api/mocks';
 import { emit } from '@tauri-apps/api/event';
 import { demoCommits, demoSnapshot } from '../../src/demo';
 import type {
@@ -264,6 +264,8 @@ const transfer = () =>
 let finishCredentialOperation: (() => void) | null = null;
 Object.assign(window, { __gitkittenTest: state, isTauri: true });
 
+// The real desktop app knows its window and webview, which zooming reads.
+mockWindows('main');
 mockIPC(
   async (command, args: Record<string, unknown> = {}) => {
     state.commands.push(command);

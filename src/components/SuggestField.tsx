@@ -101,9 +101,11 @@ export function besideField(field: Element): CSSProperties {
   return {
     position: 'fixed',
     width,
+    // The room up to the window's edge, which _app.scss keeps the list within.
+    '--room': `${Math.max(80, (down ? innerHeight - rect.bottom : rect.top) - 12)}px`,
     left: Math.max(8, Math.min(rect.left, innerWidth - width - 8)),
     ...(down ? { top: rect.bottom + 4 } : { bottom: innerHeight - rect.top + 4 }),
-  };
+  } as unknown as CSSProperties;
 }
 
 type Field = HTMLTextAreaElement | HTMLInputElement;

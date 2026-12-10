@@ -169,10 +169,13 @@ export function BranchList({
   onPick,
   onRefMenu,
   pinnable = false,
+  include,
 }: {
   snapshot: Snapshot;
   query: string;
   label: string;
+  /** Only the branches this accepts; all of them without it. */
+  include?: (ref: Reference) => boolean;
   isSelected: (ref: Reference) => boolean;
   isDisabled: (ref: Reference) => boolean;
   onPick: (ref: Reference) => void;
@@ -182,8 +185,9 @@ export function BranchList({
 }) {
   const pins = usePins().branches[snapshot.root] ?? [];
   const list = useSlide<HTMLDivElement>(JSON.stringify(pins), snapshot.root);
-  const branches = switchableBranches(snapshot).filter((ref) =>
-    shortRef(ref.name).toLowerCase().includes(query.toLowerCase()),
+  const branches = switchableBranches(snapshot).filter(
+    (ref) =>
+      (!include || include(ref)) && shortRef(ref.name).toLowerCase().includes(query.toLowerCase()),
   );
   const defaultName = defaultBranch(snapshot);
   const isDefault = (ref: Reference) =>

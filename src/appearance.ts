@@ -159,9 +159,14 @@ export function useAppearance(appearance: Appearance) {
   const zoom = (appearance.zoom ?? 100) / 100;
   useLayoutEffect(() => {
     if (desktop && !inSandbox()) {
-      void getCurrentWebview()
-        .setZoom(zoom)
-        .catch(() => undefined);
+      // Zoom is only a preference: a webview that cannot be reached never stops the app.
+      try {
+        void getCurrentWebview()
+          .setZoom(zoom)
+          .catch(() => undefined);
+      } catch {
+        // getCurrentWebview throws at once when the window metadata is missing.
+      }
     } else document.documentElement.style.zoom = zoom === 1 ? '' : String(zoom);
   }, [zoom]);
   useLayoutEffect(() => {

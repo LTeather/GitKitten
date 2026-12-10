@@ -48,9 +48,9 @@ test('cherry-picks several commits, then undoes it', async ({ page }) => {
   await expect(page.locator('.commit-row.picked')).toHaveCount(2);
   await row(page, 'Add a flight status badge').click({ button: 'right' });
   await page.getByRole('menuitem', { name: 'Cherry-pick 2 commits…' }).click();
-  const confirm = page.getByRole('dialog', { name: 'Cherry-pick 2 commits?' });
-  await expect(confirm).toContainText('oldest first');
-  await confirm.getByRole('button', { name: 'Confirm' }).click();
+  const choose = page.getByRole('dialog', { name: 'Cherry-pick 2 commits to a branch' });
+  await choose.getByRole('option', { name: /^main/ }).click();
+  await choose.getByRole('button', { name: 'Cherry-pick 2 commits to main' }).click();
   await expect(toast(page, 'Cherry-picked 2 commits.')).toBeVisible();
   await expect(row(page, 'Stop passengers queueing at security')).toHaveCount(2);
   await expect(row(page, 'Add a flight status badge')).toHaveCount(2);

@@ -127,7 +127,8 @@ export function PeopleField({ label, names, chosen, avatars, busy, disabled, onT
               </li>
             ))}
           </ul>,
-          document.body,
+          // Inside a modal dialog, so the list shows above it rather than behind.
+          field.current?.closest('dialog') ?? document.body,
         )}
     </>
   );

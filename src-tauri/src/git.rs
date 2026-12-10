@@ -2160,7 +2160,43 @@ impl GitService {
         if matches!(request.action.as_str(), "pull" | "pull_ff_only") {
             return self.pull(&root, &snapshot, &args, request.changes.is_some());
         }
+        // Like GitHub Desktop, commits picked for another branch go there: switch to it first.
+        if matches!(request.action.as_str(), "cherry_pick" | "cherry_pick_many") {
+            if let Some(target) = cherry_pick_target(&request, &snapshot) {
+                self.switch_for_cherry_pick(&root, &snapshot, target)?;
+            }
+        }
         self.text(&root, &args)
+    }
+    /// Switches to the local branch `target` before commits are picked onto it.
+    /// Tracked changes would come along and could meet the picked commits, so
+    /// they must be committed or stashed first.
+    fn switch_for_cherry_pick(&self, root: &Path, snapshot: &Snapshot, target: &str) -> Result<()> {
+        validate_ref(target)?;
+        if self
+            .text(
+                root,
+                &[
+                    "rev-parse",
+                    "--verify",
+                    "--quiet",
+                    &format!("refs/heads/{target}"),
+                ],
+            )
+            .map_or(true, |oid| oid.is_empty())
+        {
+            return Err(AppError::new(
+                "invalid_ref",
+                "Choose an existing local branch to cherry-pick to.",
+            ));
+        }
+        if snapshot.files.iter().any(|f| f.index != "?") {
+            return Err(AppError::new(
+                "invalid_request",
+                format!("Commit or stash your changes before cherry-picking to {target}."),
+            ));
+        }
+        self.run(root, &["switch", target]).map(|_| ())
     }
     /// Does what `git pull` does in two steps, so that downloading can be
     /// cancelled while the merge or rebase after it always finishes. `args` is
@@ -3056,6 +3092,17 @@ fn hidden_exclusions(hidden: &[String]) -> Result<Vec<(&'static str, String)>> {
         .collect()
 }
 
+/// The other local branch a cherry-pick goes to, when it is not the current one.
+pub(crate) fn cherry_pick_target<'a>(
+    request: &'a Mutation,
+    snapshot: &Snapshot,
+) -> Option<&'a str> {
+    request
+        .target
+        .as_deref()
+        .filter(|target| !target.is_empty() && *target != snapshot.branch)
+}
+
 pub(crate) fn validate_ref(value: &str) -> Result<()> {
     if value.is_empty() || value.starts_with('-') || value.chars().any(char::is_control) {
         return Err(AppError::new("invalid_ref", "Invalid reference name"));
@@ -3356,7 +3403,8 @@ pub struct Mutation {
     /// How to preserve local changes during checkout.
     #[serde(default)]
     pub changes: Option<String>,
-    /// For `branch_rename`: the branch's new name.
+    /// For `branch_rename`: the branch's new name. For `cherry_pick` and
+    /// `cherry_pick_many`: the local branch to switch to and pick onto.
     #[serde(default)]
     pub target: Option<String>,
     /// For `commit_selected`: replace the tip named by `base` instead.
@@ -7067,6 +7115,45 @@ b
         assert!(!dir.path().parent().unwrap().join("x").exists());
         assert!(git.commit_patch(path, "nope").is_err());
         let _ = first;
+    }
+    #[test]
+    fn cherry_picks_onto_another_branch_and_undoes_it_there() {
+        let (dir, git, _, second) = diverged("dog");
+        let path = dir.path().to_str().unwrap();
+        let rev = |name: &str| git.text(dir.path(), &["rev-parse", name]).unwrap();
+        git.run(dir.path(), &["branch", "release"]).unwrap();
+        let main = rev("main");
+        let pick = |target: &str| {
+            let mut pick = request("cherry_pick", Some(&second), &[]);
+            pick.target = Some(target.into());
+            pick
+        };
+        // Only existing local branches, and never with tracked changes to carry along.
+        assert_eq!(
+            git.mutate(path, pick("missing")).unwrap_err().code,
+            "invalid_ref"
+        );
+        std::fs::write(dir.path().join("dog"), "changed").unwrap();
+        assert!(git.mutate(path, pick("release")).is_err());
+        git.run(dir.path(), &["checkout", "--", "dog"]).unwrap();
+        assert_eq!(git.snapshot(path).unwrap().branch, "main");
+
+        git.mutate(path, pick("release")).unwrap();
+        let snapshot = git.snapshot(path).unwrap();
+        assert_eq!(snapshot.branch, "release");
+        assert_eq!(
+            git.text(dir.path(), &["log", "--format=%s", "-2", "release"])
+                .unwrap(),
+            "feature-b\nmain"
+        );
+        assert_eq!(rev("main"), main);
+
+        // Undo moves the branch it went to back.
+        let undo = snapshot.undo.unwrap();
+        assert_eq!(undo.label, "cherry-pick");
+        git.mutate(path, request("undo", Some(&undo.id), &[]))
+            .unwrap();
+        assert_eq!(rev("release"), main);
     }
     #[test]
     fn cherry_picks_several_commits_and_undoes_the_last_operation() {

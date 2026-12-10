@@ -25,7 +25,6 @@ import { DateText } from './DateText';
 import { IssuesPanel } from './IssuesPanel';
 import { ItemCard } from './ItemCard';
 import { RefreshIcon } from './Spinner';
-import { useBrief } from '../hooks/useBrief';
 import { Pagination } from './Pagination';
 import { headBranch, PullRequestCreate, remoteBranches } from './PullRequestCreate';
 import { ChecksBadge } from './ChecksBadge';
@@ -116,8 +115,6 @@ export function GitHubPanel({
   const [loading, setLoading] = useState(false);
   // Issues and Actions load their own lists.
   const [listLoading, setListLoading] = useState(false);
-  // Quick refreshes still turn long enough to be seen.
-  const [pressed, setPressed] = useBrief(false, 600);
   const [checkingOut, setCheckingOut] = useState(false);
   const [error, setError] = useState('');
   const [selected, setSelected] = useState<number | null>(pullRequest);
@@ -266,12 +263,9 @@ export function GitHubPanel({
         <button
           data-tooltip="Refresh GitHub"
           aria-label="Refresh GitHub"
-          onClick={() => {
-            setPressed(true);
-            reloadList();
-          }}
+          onClick={() => reloadList()}
         >
-          <RefreshIcon size={14} busy={pressed || loading || (tab !== 'pulls' && listLoading)} />
+          <RefreshIcon size={14} busy={loading || (tab !== 'pulls' && listLoading)} />
         </button>
       </div>
       {error && (

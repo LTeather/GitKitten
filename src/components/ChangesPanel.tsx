@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { chosenChanges, type CommitSelection } from '../hooks/useCommitSelection';
 import { useChanged } from '../hooks/useChanged';
+import { reducedMotion } from '../motion';
 import { useDeparture, type Departure } from '../hooks/useDeparture';
 import { useSlide } from '../hooks/useSlide';
 import { useStableCallback } from '../hooks/useStableCallback';
@@ -183,6 +184,15 @@ function departure(
   };
 }
 
+const headOf = (snapshot: Snapshot) =>
+  snapshot.references.find((ref) => ref.current)?.oid ?? snapshot.branch;
+
+/** How long `count` rows take to leave, until the last of them has gone. */
+function departureLength(plan: Departure, count: number) {
+  const last = count > 0 ? plan.leave?.(Math.min(count - 1, STAGGER)) : null;
+  return last ? last.delay + last.duration : 0;
+}
+
 export function ChangesPanel({
   snapshot,
   selection,
@@ -258,12 +268,31 @@ export function ChangesPanel({
     () => (rows ? rows.flatMap((row) => (row.kind === 'file' ? [row.file] : [])) : visible),
     [rows, visible],
   );
+  // Where the rows stood when they last changed, to see how they leave.
+  const was = useRef({
+    head: headOf(snapshot),
+    stashes: snapshot.stashes.length,
+    rows: snapshot.files.length,
+  });
   // The kitten settles down when the last change goes and wakes up when the first one
   // comes, but not when another repository opens.
   const clean = `clean ${snapshot.root}`;
   const dirty = `dirty ${snapshot.root}`;
   const tree = snapshot.files.length ? dirty : clean;
-  const settling = useChanged(tree, (before) => before === dirty && tree === clean, 900);
+  // It waits for the last rows to finish leaving, so it never lands among them.
+  const settleDelay = useRef(0);
+  if (tree === clean && was.current.rows > 0)
+    settleDelay.current = reducedMotion()
+      ? 0
+      : departureLength(
+          departure(was.current, headOf(snapshot), snapshot.stashes.length),
+          was.current.rows,
+        );
+  const settling = useChanged(
+    tree,
+    (before) => before === dirty && tree === clean,
+    900 + settleDelay.current,
+  );
   const waking = useChanged(tree, (before) => before === clean && tree === dirty, 700);
   // Everything just went out in sync, so the kitten flicks an ear without waking.
   const inSync = useChanged(
@@ -286,15 +315,14 @@ export function ChangesPanel({
   );
   // Filtering, another layout or opening and closing folders changes rows instantly.
   const rowScope = JSON.stringify([snapshot.root, layout, filter, [...closedFolders]]);
-  const head = snapshot.references.find((ref) => ref.current)?.oid ?? snapshot.branch;
-  const was = useRef({ head, stashes: snapshot.stashes.length });
+  const head = headOf(snapshot);
   const rowOrder = useMemo(() => rowKeys.join('\n'), [rowKeys]);
   const list = useSlide<HTMLDivElement>(rowOrder, rowScope);
   useDeparture(list, rowKeys, rowScope, () =>
     departure(was.current, head, snapshot.stashes.length),
   );
   useLayoutEffect(() => {
-    was.current = { head, stashes: snapshot.stashes.length };
+    was.current = { head, stashes: snapshot.stashes.length, rows: rowKeys.length };
   }, [rowKeys, head, snapshot.stashes.length]);
   const stashBump = useChanged(snapshot.stashes.length, (before, now) => now > before, 500);
   const selectable = useMemo(() => visible.filter((file) => !isConflicted(file)), [visible]);
@@ -992,7 +1020,14 @@ ${description.trimEnd()}`
           (snapshot.files.length ? (
             <p className="subtle-empty">No matching files.</p>
           ) : (
-            <div className="changes-clean">
+            <div
+              className={`changes-clean${settling ? ' settling' : ''}`}
+              style={
+                settling
+                  ? ({ '--settle-delay': `${settleDelay.current}ms` } as React.CSSProperties)
+                  : undefined
+              }
+            >
               <SleepingKitten mood={settling ? 'settling' : inSync ? 'twitching' : undefined} />
               <p className="subtle-empty">No local changes.</p>
             </div>

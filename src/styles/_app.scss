@@ -706,8 +706,10 @@ summary::-webkit-details-marker {
   border: 1px dashed var(--lane, var(--accent));
   color: var(--lane, var(--accent));
 }
+/* Two whole pixels, like the label's line below: centred on the row's whole-pixel
+   middle, both cover the same pixel rows, where 1.5 would round differently. */
 .ref-connector {
-  stroke-width: 1.5;
+  stroke-width: 2;
   opacity: 0.75;
 }
 /* Branch and tag labels sit in their own column, joined to their commit by a
@@ -725,7 +727,8 @@ summary::-webkit-details-marker {
   content: '';
   flex: 1;
   min-width: 4px;
-  border-top: 1.5px solid var(--lane);
+  height: 2px;
+  background: var(--lane);
   opacity: 0.75;
 }
 .commit-summary {
@@ -2062,11 +2065,23 @@ summary::-webkit-details-marker {
 .run-meta > span {
   flex-shrink: 0;
 }
+/* The branch gives way first, then the workflow name, so the time and the status
+   beside it never overlap. */
+.run-meta > .run-name,
 .run-meta > .run-branch {
-  flex-shrink: 1;
   min-width: 24px;
   overflow: hidden;
   text-overflow: ellipsis;
+}
+.run-meta > .run-name {
+  flex-shrink: 1;
+}
+.run-meta > .run-branch {
+  flex-shrink: 1000;
+}
+.item-meta > span:first-child:has(> .run-meta) {
+  display: flex;
+  overflow: hidden;
 }
 .item-header > .issue-labels {
   grid-column: 1 / -1;
@@ -4314,6 +4329,9 @@ button.blame-commit:hover {
   background: var(--raised);
   box-shadow: 0 10px 30px var(--shadow-popover);
   font-size: 11px;
+  /* A long list scrolls rather than running past the window's edge. */
+  max-height: var(--room, none);
+  overflow-y: auto;
 }
 .suggestions li {
   display: flex;
@@ -4342,8 +4360,7 @@ button.blame-commit:hover {
   color: var(--tone-a8b6cb);
 }
 .suggestions.people {
-  max-height: 210px;
-  overflow: auto;
+  max-height: min(210px, var(--room, 210px));
 }
 /* Here a selected row is someone already chosen, marked with a tick. */
 .suggestions.people li:not(.active) {

@@ -67,7 +67,6 @@ import { RefreshIcon, Spinner } from './Spinner';
 import { SuggestField } from './SuggestField';
 import { Markdown } from './Markdown';
 import { ToggleList } from './ToggleList';
-import { useBrief } from '../hooks/useBrief';
 import { useRepositoryNames } from '../hooks/useRepositoryNames';
 
 /** Catching the local repository up with a merged pull request. */
@@ -192,7 +191,6 @@ export function PullRequestDetail({
   const request = useRef(0);
   const merged = useChanged(pr?.merged, (before, now) => before === false && !!now, 900);
   useGrowth(`${!!pr || !!loadError} ${!!checks} ${talk !== 'loading'}`);
-  const [pressed, setPressed] = useBrief(false, 600);
 
   function load() {
     const current = ++request.current;
@@ -500,12 +498,9 @@ export function PullRequestDetail({
             data-tooltip="Refresh pull request"
             aria-label="Refresh pull request"
             disabled={!!busy}
-            onClick={() => {
-              setPressed(true);
-              load();
-            }}
+            onClick={() => load()}
           >
-            <RefreshIcon size={13} busy={pressed || talk === 'loading'} />
+            <RefreshIcon size={13} busy={talk === 'loading'} />
           </button>
         </div>
         {editing ? (

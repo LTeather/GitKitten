@@ -216,9 +216,8 @@ export function ActionsPanel({
             meta={
               // One line: a long branch name is shortened, and shown whole on hover.
               <span className="run-meta">
-                <span>
-                  {run.name ?? 'Workflow'} #{run.run_number} ·&nbsp;
-                </span>
+                <span className="run-name">{run.name ?? 'Workflow'}</span>
+                <span>&nbsp;#{run.run_number} ·&nbsp;</span>
                 <span className="run-branch" data-tooltip={run.head_branch ?? run.event}>
                   {run.head_branch ?? run.event}
                 </span>

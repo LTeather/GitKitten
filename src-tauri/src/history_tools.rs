@@ -102,6 +102,34 @@ impl GitService {
         let value = request.value.as_deref().unwrap_or("");
         if head_label(&request.action, request.value.as_deref()).is_some() {
             let branch = self.text(root, &["symbolic-ref", "--quiet", "--short", "HEAD"]);
+            // Picked onto another branch, which becomes the current one: undo moves it back.
+            let target = request
+                .target
+                .as_deref()
+                .filter(|_| matches!(request.action.as_str(), "cherry_pick" | "cherry_pick_many"))
+                .filter(|target| {
+                    !target.is_empty()
+                        && validate_ref(target).is_ok()
+                        && branch.as_deref().map_or(true, |branch| branch != *target)
+                });
+            if let Some(target) = target {
+                let oid = self
+                    .text(
+                        root,
+                        &[
+                            "rev-parse",
+                            "--verify",
+                            "--quiet",
+                            &format!("refs/heads/{target}"),
+                        ],
+                    )
+                    .ok()
+                    .filter(|oid| !oid.is_empty());
+                return oid.map_or(Before::None, |oid| Before::Head {
+                    branch: target.to_string(),
+                    oid,
+                });
+            }
             return match (branch, self.head_oid(root)) {
                 (Ok(branch), Some(oid)) => Before::Head { branch, oid },
                 _ => Before::None,

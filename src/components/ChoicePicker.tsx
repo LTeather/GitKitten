@@ -70,12 +70,17 @@ export function ChoicePicker({
     const width = Math.min(Math.max(180, rect.width), innerWidth - 16);
     const below = innerHeight - rect.bottom - 14;
     const above = rect.top - 14;
-    const down = below >= Math.min(menu.current.scrollHeight, 240) || below >= above;
-    const height = Math.min(menu.current.scrollHeight, 320, down ? below : above);
+    // The whole list with its border, so a list that fits never gets a scroll bar
+    // over its ticks; it opens downwards unless only upwards has room for it.
+    const natural =
+      menu.current.scrollHeight + menu.current.offsetHeight - menu.current.clientHeight;
+    const wanted = Math.min(natural, 400);
+    const down = below >= wanted || below >= above;
+    const height = Math.max(80, Math.min(wanted, down ? below : above));
     setPosition({
       position: 'fixed',
       width,
-      maxHeight: Math.max(80, Math.min(320, down ? below : above)),
+      maxHeight: height,
       left: Math.max(8, Math.min(rect.left, innerWidth - width - 8)),
       top: down ? rect.bottom + 6 : Math.max(8, rect.top - height - 6),
       right: 'auto',

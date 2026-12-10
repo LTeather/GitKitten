@@ -1156,6 +1156,15 @@ ${commit.message.trimEnd()}
     this.reset(this.store.get(tip).tree, {});
     return '';
   }
+  /** The other local branch a cherry-pick goes to, when it is not the current one. */
+  private cherryPickTarget(request: Mutation) {
+    const target = request.target;
+    return ['cherry_pick', 'cherry_pick_many'].includes(request.action) &&
+      target &&
+      target !== this.branch()
+      ? target
+      : undefined;
+  }
   private requireClean(action: string) {
     if (this.status().some((file) => file.index !== '?'))
       fail(
@@ -1396,8 +1405,10 @@ ${commit.message.trimEnd()}
     if (request.action === 'undo') return this.undo(request.value ?? '');
     const value = request.value ?? '';
     const label = UNDO_LABELS[request.action]?.(value);
-    const branch = this.branch();
-    const before = this.headOid();
+    // Commits picked onto another branch move that one, which becomes current.
+    const target = this.cherryPickTarget(request);
+    const branch = target ?? this.branch();
+    const before = target ? this.refs.get(`refs/heads/${target}`) : this.headOid();
     const branches = (
       request.action === 'branch_delete'
         ? [{ name: value, oid: this.refs.get(`refs/heads/${value}`) ?? '' }]
@@ -2280,6 +2291,12 @@ error: failed to push some refs`,
             fail('Merge and root commits cannot be cherry-picked in GitKitten.', 'invalid_request');
         }
         this.requireClean('cherry-pick');
+        const target = this.cherryPickTarget(request);
+        if (target) {
+          if (!this.refs.has(`refs/heads/${target}`))
+            fail('Choose an existing local branch to cherry-pick to.', 'invalid_ref');
+          this.switchTo(target);
+        }
         head();
         return this.cherryPick(oids);
       }

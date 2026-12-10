@@ -210,6 +210,26 @@ describe('sandbox repository', () => {
     expect(r.history(1)[0].subject).toBe('Feature dog');
   });
 
+  it('cherry-picks onto another branch, switching to it first', () => {
+    const r = repo();
+    run(r, 'branch_create', 'feature');
+    commit(r, 'dog.txt', 'feature dog\n', 'Feature dog');
+    const pick = r.headOid()!;
+    run(r, 'checkout', 'main');
+    run(r, 'branch_create', 'release');
+    run(r, 'checkout', 'main');
+    const main = r.headOid();
+    expect(
+      error(() => r.mutate({ action: 'cherry_pick', value: pick, target: 'missing' })),
+    ).toMatch(/existing local branch/);
+    r.mutate({ action: 'cherry_pick', value: pick, target: 'release' });
+    expect(r.snapshot().branch).toBe('release');
+    expect(r.history(1, 'release')[0].subject).toBe('Feature dog');
+    expect(r.refs.get('refs/heads/main')).toBe(main);
+    r.mutate({ action: 'undo', value: r.snapshot().undo!.id });
+    expect(r.refs.get('refs/heads/release')).toBe(main);
+  });
+
   it('rebases a branch, stopping on conflicts and continuing or aborting', () => {
     const r = repo();
     run(r, 'branch_create', 'feature');

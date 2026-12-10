@@ -6,7 +6,8 @@ const region = (page: Page) => page.getByRole('region', { name: 'Notifications' 
 async function cherryPick(page: Page) {
   await page.getByRole('button', { name: /Add live departure status/ }).click({ button: 'right' });
   await page.getByRole('menuitem', { name: 'Cherry-pick commit…' }).click();
-  await page.getByRole('button', { name: 'Confirm' }).click();
+  await page.getByRole('option', { name: /^main/ }).click();
+  await page.getByRole('button', { name: 'Cherry-pick 1 commit to main' }).click();
 }
 
 test('a finished action shows a success toast that pauses on hover and then dismisses itself', async ({

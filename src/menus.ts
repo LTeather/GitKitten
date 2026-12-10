@@ -36,6 +36,8 @@ export interface MenuActions {
   rewriteCommits?: (commit: Commit) => void;
   /** Open the new pull request form for the current branch. */
   createPullRequest?: () => void;
+  /** Choose a branch to copy commits to, oldest first, as GitHub Desktop does. */
+  cherryPick?: (commits: Commit[]) => void;
   /** Copy a commit as a `git format-patch` patch. */
   copyPatch?: (commit: Commit) => void;
   /** Add the changes ticked for the next commit to an earlier one. */
@@ -559,13 +561,16 @@ export function commitMenu(
       disabled:
         unavailable ||
         (merge && 'Merge commits cannot be cherry-picked.') ||
-        (tip && 'This commit is already the tip of the current branch.'),
+        // The dialog can copy the tip to another branch; only the current one has it.
+        (tip && !actions.cherryPick && 'This commit is already the tip of the current branch.'),
       onSelect: () =>
-        actions.confirm(
-          'Cherry-pick commit?',
-          `Apply ${label} as a new commit on ${branch}? If it conflicts, resolve the files and continue, or abort.`,
-          { action: 'cherry_pick', value: commit.oid },
-        ),
+        actions.cherryPick
+          ? actions.cherryPick([commit])
+          : actions.confirm(
+              'Cherry-pick commit?',
+              `Apply ${label} as a new commit on ${branch}? If it conflicts, resolve the files and continue, or abort.`,
+              { action: 'cherry_pick', value: commit.oid },
+            ),
     },
     {
       label: 'Revert changes in commit…',
@@ -646,17 +651,22 @@ export function pickedMenu(
         blocked(snapshot, busy) ||
         (commits.some((commit) => commit.parents.length !== 1) &&
           'Merge and root commits cannot be cherry-picked.') ||
-        (commits.some((commit) => tips.has(commit.oid)) &&
+        (!actions.cherryPick &&
+          commits.some((commit) => tips.has(commit.oid)) &&
           'The tip of the current branch is already on it.') ||
         (commits.length > 100 && 'Pick at most 100 commits at a time.'),
       onSelect: () =>
-        actions.confirm(
-          `Cherry-pick ${count}?`,
-          `Apply ${count} to ${snapshot.branch} as new commits, oldest first: ${commits
-            .map((commit) => commit.oid.slice(0, 7))
-            .join(', ')}. If one conflicts, resolve it and continue, or abort to undo them all.`,
-          { action: 'cherry_pick_many', oids: commits.map((commit) => commit.oid) },
-        ),
+        actions.cherryPick
+          ? actions.cherryPick(commits)
+          : actions.confirm(
+              `Cherry-pick ${count}?`,
+              `Apply ${count} to ${snapshot.branch} as new commits, oldest first: ${commits
+                .map((commit) => commit.oid.slice(0, 7))
+                .join(
+                  ', ',
+                )}. If one conflicts, resolve it and continue, or abort to undo them all.`,
+              { action: 'cherry_pick_many', oids: commits.map((commit) => commit.oid) },
+            ),
     },
     ...(commits.length === 2
       ? [

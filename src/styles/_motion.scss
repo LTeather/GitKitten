@@ -389,7 +389,15 @@ button,
 .sleeping-kitten > .kitten-body.settling {
   animation:
     kitten-breathe 4s ease-in-out infinite,
-    kitten-settle 0.75s ease-out;
+    kitten-settle 0.75s ease-out var(--settle-delay, 0ms) backwards;
+}
+/* Nothing shows until the rows that went have finished leaving; the kitten's own
+   animation fades its body in, and this keeps its z's back with it. */
+.changes-clean.settling > .sleeping-kitten {
+  animation: fade-in 1ms linear var(--settle-delay, 0ms) backwards;
+}
+.changes-clean.settling > .subtle-empty {
+  animation: fade-in var(--motion-base) ease-out var(--settle-delay, 0ms) backwards;
 }
 /* It stretches and leaves, over the changes that woke it. */
 .sleeping-kitten > .kitten-body.waking {

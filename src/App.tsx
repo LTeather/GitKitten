@@ -149,6 +149,7 @@ import {
   type StarterFiles,
 } from './types';
 import { RefreshIcon, Spinner } from './components/Spinner';
+import { CherryPickDialog } from './components/CherryPickDialog';
 import { branchSwitch, findClone, type OpenRequest } from './openRequests';
 import { displayPath } from './paths';
 
@@ -290,6 +291,8 @@ export default function App() {
   const [confirmSignOut, setConfirmSignOut] = useState(false);
   const [remotesOpen, setRemotesOpen] = useState(false);
   const [rewording, setRewording] = useState<Commit | null>(null);
+  // Commits to copy to a branch the user chooses, oldest first.
+  const [cherryPicking, setCherryPicking] = useState<Commit[] | null>(null);
   const [deleting, setDeleting] = useState<{ branch: Reference; snapshot: Snapshot } | null>(null);
   const [tagging, setTagging] = useState<{ title: string; base?: string } | null>(null);
   const [patching, setPatching] = useState(false);
@@ -746,6 +749,7 @@ export default function App() {
       setGithubVisible(false);
       setSelectedStash(null);
       setPicked([]);
+      setCherryPicking(null);
       setPullRequest(null);
       setComparing(null);
       pendingCommit.current = null;
@@ -1060,6 +1064,7 @@ export default function App() {
         });
     },
     rewordCommit: setRewording,
+    cherryPick: setCherryPicking,
     rewriteCommits: (commit) => {
       if (snapshot) setRewriting(rewriteRange(commit, snapshot, commits));
     },
@@ -2364,6 +2369,15 @@ export default function App() {
           )}
           {patching && (
             <PatchDialog busy={!!repo.busy} onMutate={mutate} onClose={() => setPatching(false)} />
+          )}
+          {cherryPicking && snapshot && (
+            <CherryPickDialog
+              snapshot={snapshot}
+              commits={cherryPicking}
+              busy={!!repo.busy}
+              onMutate={mutate}
+              onClose={() => setCherryPicking(null)}
+            />
           )}
           {rewording && repo.path && (
             <RewordDialog
